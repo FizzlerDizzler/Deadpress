@@ -41,8 +41,254 @@ export class Wall3PneumaticScene implements BunkerWallScene {
     this.capsuleMarker = null;
     this.capsulePath = { x: 0, topY: 0, bottomY: 0, active: false };
 
-    drawBunkerBackdrop(this.view, width, height, HEX.brass, this.reducedFlashing);
+    const isJam = Boolean(this.engine.getJamSnapshot?.().jamRuleset ?? state.jamRuleset);
     const b = computeWallBounds(width, height);
+
+    if (isJam) {
+      // Pitch-black void + pneumatic brass pipes rising straight into #000000 + warm overhead cone
+      const bg = new Graphics();
+      bg.rect(0, 0, width, height).fill({ color: HEX.trueBlack });
+
+      const shopW = Math.min(780, Math.round(b.safeWidth * 0.72));
+      const shopX = Math.round(width * 0.5 - shopW * 0.5);
+      const topY = Math.round(Math.max(48, Math.min(64, height * 0.072)));
+
+      // Background brass pneumatic pipes vanishing straight into true black above & below
+      for (const px of [shopX + shopW * 0.2, shopX + shopW * 0.5, shopX + shopW * 0.8]) {
+        for (let s = 0; s < 6; s += 1) {
+          const yBot = topY + 6 - s * (topY / 6);
+          const segH = topY / 6 + 2;
+          const alpha = Math.max(0, 0.44 - s * 0.088);
+          if (alpha > 0.01) {
+            bg.rect(px - 14, yBot - segH, 28, segH).fill({ color: HEX.brassDark, alpha });
+            bg.rect(px - 4, yBot - segH, 7, segH).fill({ color: HEX.amber, alpha: alpha * 0.34 });
+          }
+        }
+        bg.rect(px - 12, topY, 24, height - topY).fill({ color: HEX.brassDark, alpha: 0.26 });
+      }
+      // Subtle overhead amber cone centered over Dumbwaiter shaft
+      bg.ellipse(width * 0.5, height * 0.44, shopW * 0.62, height * 0.48).fill({
+        color: HEX.amber,
+        alpha: 0.055,
+      });
+      this.view.addChild(bg);
+
+      this.view.addChild(
+        makeText(
+          'DUMBWAITER SERVICE SHAFT',
+          {
+            fontFamily: FONT_STACK.serif,
+            fontSize: 19,
+            fontWeight: 'bold',
+            letterSpacing: 3,
+            fill: HEX.lampHot,
+          },
+          width * 0.5,
+          topY + 12,
+        ),
+      );
+
+      // 1. Centered Edition Quota & Proof-Check Capsule Chute
+      const chuteY = topY + 34;
+      const chuteH = 128;
+      drawBrassPanel(this.view, shopX, chuteY, shopW, chuteH, {
+        fill: HEX.ironDark,
+        border: HEX.brass,
+        borderWidth: 2,
+      });
+      this.view.addChild(
+        makeText(
+          `${state.quota.editionTitle}  ·  FINAL QUOTA: ${state.quota.finalQuota} IMP`,
+          { fontSize: 11.5, fontWeight: 'bold', letterSpacing: 1.4, fill: HEX.lampHot },
+          width * 0.5,
+          chuteY + 24,
+        ),
+      );
+
+      const ckCount = state.quota.proofChecks.length;
+      const ckGap = 14;
+      const ckW = (shopW - 48 - ckGap * Math.max(0, ckCount - 1)) / Math.max(1, ckCount);
+      state.quota.proofChecks.forEach((pc, idx) => {
+        const cx = shopX + 24 + idx * (ckW + ckGap);
+        const cy = chuteY + 46;
+        const ch = 64;
+        const statusText = pc.passed ? 'PASSED' : pc.failed ? 'MISSED' : 'PENDING';
+        const border = pc.passed ? HEX.amber : pc.failed ? HEX.censorRed : HEX.brassDark;
+        const cg = new Graphics();
+        cg.roundRect(cx, cy, ckW, ch, 3)
+          .fill({ color: pc.failed ? HEX.censorRedDark : HEX.ironMid })
+          .stroke({ color: border, width: 1.5 });
+        this.view.addChild(cg);
+        this.view.addChild(
+          makeText(
+            `CYCLE ${pc.cycleNumber} · ${Math.round(pc.ratio * 100)}%`,
+            { fontSize: 9.5, fontWeight: 'bold', fill: HEX.brassLight },
+            cx + ckW / 2,
+            cy + 16,
+          ),
+        );
+        this.view.addChild(
+          makeText(
+            `${pc.targetImpressions} IMP`,
+            { fontSize: 11, fontWeight: 'bold', fill: HEX.newsprint },
+            cx + ckW / 2,
+            cy + 34,
+          ),
+        );
+        this.view.addChild(
+          makeText(
+            statusText,
+            {
+              fontSize: 9,
+              fontWeight: 'bold',
+              fill: pc.passed ? HEX.amber : pc.failed ? HEX.censorRed : HEX.newsprintDim,
+            },
+            cx + ckW / 2,
+            cy + 52,
+          ),
+        );
+      });
+
+      // 2. Centered Dumbwaiter Service Shaft (with live diegetic Stamps & Ink readout)
+      const shopLockedByHand = state.hands.penalties.dumbwaiterPurchaseDisabled;
+      const shopClosed = !state.dumbwaiter.canPurchase;
+      const shopDisabled = shopLockedByHand || shopClosed;
+
+      const shaftY = chuteY + chuteH + 18;
+      const shaftH = Math.min(Math.max(300, height - shaftY - 82), 450);
+      drawBrassPanel(this.view, shopX, shaftY, shopW, shaftH, {
+        fill: HEX.ironPanel,
+        border: shopLockedByHand ? HEX.censorRedDark : shopClosed ? HEX.brassDark : HEX.brass,
+        borderWidth: 2.5,
+      });
+
+      const rails = new Graphics();
+      rails.rect(shopX + 10, shaftY + 52, 4, shaftH - 70).fill({ color: HEX.brassDark });
+      rails.rect(shopX + shopW - 14, shaftY + 52, 4, shaftH - 70).fill({ color: HEX.brassDark });
+      this.view.addChild(rails);
+
+      // Diegetic brass currency readout strip in Dumbwaiter header
+      const totalInk = state.cycle.bankedImpressions + state.cycle.unbankedImpressions;
+      this.view.addChild(
+        makeText(
+          `STAMPS ★ ${state.economy.brassStamps}   ·   INK ${totalInk}   ·   MULT ×${state.economy.editionMult.toFixed(2)}`,
+          { fontSize: 11, fontWeight: 'bold', letterSpacing: 1.2, fill: HEX.lampHot },
+          shopX + 26,
+          shaftY + 28,
+          0,
+          0.5,
+        ),
+      );
+      const fumble = state.hands.penalties.restockStampFumble;
+      const restockLabel =
+        fumble > 0
+          ? `RESTOCK (${state.dumbwaiter.restockInkCost} INK · -${fumble}★)`
+          : `RESTOCK (${state.dumbwaiter.restockInkCost} INK)`;
+      const canAffordRestock = state.economy.impressions >= state.dumbwaiter.restockInkCost;
+      this.view.addChild(
+        makeBrassButton(restockLabel, shopX + shopW - 216, shaftY + 13, 192, 30, {
+          disabled: shopDisabled || !canAffordRestock,
+          danger: fumble > 0,
+          fontSize: 9.5,
+          onClick: () => {
+            this.juice.triggerCameraJolt(2.5);
+            this.engine.restockDumbwaiter();
+          },
+        }),
+      );
+
+      const hasBanner = shopLockedByHand || shopClosed;
+      const areaTop = shaftY + 54;
+      const areaH = Math.max(180, shaftH - 70 - (hasBanner ? 38 : 0));
+      const count = Math.max(1, state.dumbwaiter.offers.length);
+      const oGap = 10;
+      const oH = Math.floor((areaH - oGap * (count - 1)) / count);
+      state.dumbwaiter.offers.forEach((offer, idx) => {
+        const oy = areaTop + idx * (oH + oGap);
+        const ow = shopW - 52;
+        const ox = shopX + 26;
+        const canAfford =
+          offer.currency === 'stamps'
+            ? state.economy.brassStamps >= offer.cost
+            : state.economy.impressions >= offer.cost;
+        const og = new Graphics();
+        og.roundRect(ox, oy, ow, oH, 3)
+          .fill({ color: offer.sold || shopClosed ? HEX.ironDark : HEX.ironMid })
+          .stroke({ color: offer.sold || shopClosed ? HEX.brassDark : HEX.brass, width: 1.5 });
+        this.view.addChild(og);
+        this.view.addChild(
+          makeText(
+            offer.name.toUpperCase(),
+            { fontSize: 12, fontWeight: 'bold', fill: offer.sold || shopClosed ? HEX.newsprintDim : HEX.lampHot },
+            ox + 16,
+            oy + Math.round(oH * 0.3),
+            0,
+            0.5,
+          ),
+        );
+        this.view.addChild(
+          makeText(
+            offer.description,
+            {
+              fontSize: 10,
+              fill: offer.sold || shopClosed ? HEX.newsprintDim : HEX.newsprint,
+              wordWrap: true,
+              wordWrapWidth: ow - 170,
+            },
+            ox + 16,
+            oy + Math.round(oH * 0.66),
+            0,
+            0.5,
+          ),
+        );
+        const priceLabel = offer.sold
+          ? 'CLAIMED'
+          : `${offer.cost} ${offer.currency === 'stamps' ? '★ STAMPS' : 'INK'}`;
+        this.view.addChild(
+          makeBrassButton(priceLabel, ox + ow - 138, oy + Math.round((oH - 36) / 2), 122, 36, {
+            disabled: offer.sold || shopDisabled || !canAfford,
+            active: !offer.sold && !shopDisabled && canAfford,
+            fontSize: 10,
+            onClick: () => {
+              this.juice.triggerCameraJolt(3);
+              this.engine.purchaseDumbwaiterOffer(offer.offerId);
+            },
+          }),
+        );
+      });
+
+      if (shopLockedByHand || shopClosed) {
+        const bar = new Graphics();
+        bar
+          .roundRect(shopX + 26, shaftY + shaftH - 44, shopW - 52, 30, 3)
+          .fill({ color: shopLockedByHand ? HEX.censorRedDark : HEX.ironDark, alpha: 0.95 })
+          .stroke({ color: shopLockedByHand ? HEX.censorRed : HEX.brass, width: 1.5 });
+        this.view.addChild(bar);
+        this.view.addChild(
+          makeText(
+            shopLockedByHand
+              ? 'SHOP LOCKED — LEFT HAND CANNOT OPERATE CRANK'
+              : 'SHAFT SEALED — CLEAR A PROOF CHECK TO OPEN DUMBWAITER',
+            { fontSize: 9.8, fontWeight: 'bold', letterSpacing: 0.8, fill: shopLockedByHand ? HEX.newsprint : HEX.amber },
+            width * 0.5,
+            shaftY + shaftH - 29,
+          ),
+        );
+      }
+
+      // Small quiet sealed-valve note below shaft replacing the cut Dispatch Board
+      this.view.addChild(
+        makeText(
+          'DISPATCH MANIFOLD SEALED  ·  [A] RETURN TO PRESS',
+          { fontSize: 9.2, letterSpacing: 1.4, fill: HEX.brass },
+          width * 0.5,
+          shaftY + shaftH + 18,
+        ),
+      );
+      return;
+    }
+
+    drawBunkerBackdrop(this.view, width, height, HEX.brass, this.reducedFlashing);
 
     this.view.addChild(
       makeText(

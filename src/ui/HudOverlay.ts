@@ -1,5 +1,5 @@
 import type { AudioBus } from '../audio/audioBus';
-import type { BunkerWall, DeadpressEngine, GameState } from '../contracts';
+import type { BunkerWall, DeadpressEngine, GameState, HandSide } from '../contracts';
 import { getWallNeighbors } from '../scenes/BunkerStage';
 import { WALL_META } from './palette';
 import { TickerTapeBox } from './TickerTapeBox';
@@ -22,7 +22,9 @@ export interface HudCallbacks {
   onSwivelRight: () => void;
   onSelectWall: (wall: BunkerWall) => void;
   onPullShortcut: () => void;
+  onChooseHandShortcut?: (hand: HandSide) => void;
   onUserGesture: () => void;
+  jamMode?: boolean;
   stubControls?: StubControlsHook;
 }
 
@@ -69,6 +71,7 @@ export class HudOverlay {
 
   private activeWall: BunkerWall = 'press';
   private settingsOpen = false;
+  private readonly jamMode: boolean;
 
   public constructor(
     host: HTMLElement,
@@ -80,9 +83,11 @@ export class HudOverlay {
     this.engine = engine;
     this.audio = audio;
     this.callbacks = callbacks;
+    this.jamMode = Boolean(callbacks.jamMode);
 
     this.root = document.createElement('div');
     this.root.className = 'dp-hud-root';
+    this.root.dataset.jamDark = this.jamMode ? 'true' : 'false';
 
     // --- TOP BAR ---
     const topBar = document.createElement('header');
@@ -97,12 +102,14 @@ export class HudOverlay {
     tabStrip.className = 'dp-wall-tabs';
     tabStrip.setAttribute('aria-label', 'Bunker walls');
     for (const wall of WALL_ORDER_TABS) {
+      if (this.jamMode && wall === 'breaker') continue;
       const meta = WALL_META[wall];
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'dp-wall-tab';
       btn.dataset.wall = wall;
-      btn.textContent = `[${meta.index}] ${meta.shortName}`;
+      const label = this.jamMode && wall === 'pneumatic' ? 'SHOP' : meta.shortName;
+      btn.textContent = `[${meta.index}] ${label}`;
       btn.title = `${meta.code}: ${meta.title}`;
       btn.addEventListener('click', () => {
         this.callbacks.onUserGesture();
@@ -298,9 +305,13 @@ export class HudOverlay {
     for (const [w, btn] of this.wallButtons.entries()) {
       btn.classList.toggle('is-active', w === wall);
     }
-    const neighbors = getWallNeighbors(wall);
-    this.leftArrowLabel.textContent = `[A] ${WALL_META[neighbors.left].shortName}`;
-    this.rightArrowLabel.textContent = `[D] ${WALL_META[neighbors.right].shortName}`;
+    const neighbors = getWallNeighbors(wall, this.jamMode);
+    const leftName =
+      this.jamMode && neighbors.left === 'pneumatic' ? 'SHOP' : WALL_META[neighbors.left].shortName;
+    const rightName =
+      this.jamMode && neighbors.right === 'pneumatic' ? 'SHOP' : WALL_META[neighbors.right].shortName;
+    this.leftArrowLabel.textContent = `[A] ${leftName}`;
+    this.rightArrowLabel.textContent = `[D] ${rightName}`;
     this.root.dataset.activeWall = wall;
   }
 
@@ -410,9 +421,17 @@ export class HudOverlay {
     } else if (key === '3') {
       this.callbacks.onUserGesture();
       this.callbacks.onSelectWall('pneumatic');
-    } else if (key === '4') {
+    } else if (key === '4' && !this.jamMode) {
       this.callbacks.onUserGesture();
       this.callbacks.onSelectWall('breaker');
+    } else if (
+      (key === 'l' || key === 'r') &&
+      this.activeWall === 'press' &&
+      this.engine.getState().phase === 'guillotine_choice'
+    ) {
+      event.preventDefault();
+      this.callbacks.onUserGesture();
+      this.callbacks.onChooseHandShortcut?.(key === 'l' ? 'left' : 'right');
     } else if (event.key === 'Escape') {
       if (this.settingsOpen) {
         this.settingsOpen = false;

@@ -96,23 +96,53 @@ export class Wall2CrucibleScene implements BunkerWallScene {
     this.potRimGlow = null;
     this.dragGhost = null;
 
-    drawBunkerBackdrop(this.view, width, height, HEX.amber, this.reducedFlashing);
+    const isJam = Boolean(this.engine.getJamSnapshot?.().jamRuleset ?? state.jamRuleset);
     const b = computeWallBounds(width, height);
+
+    if (isJam) {
+      // Pitch-black void + warm molten glow pool + dark scarred iron workbench
+      const voidBg = new Graphics();
+      voidBg.rect(0, 0, width, height).fill({ color: HEX.trueBlack });
+      const glowX = b.safeLeft + Math.round((b.safeWidth - 24) * 0.21);
+      const glowY = height * 0.42;
+      voidBg.ellipse(glowX, glowY, width * 0.36, height * 0.42).fill({
+        color: HEX.amber,
+        alpha: 0.055,
+      });
+      voidBg.ellipse(b.centerX, height * 0.48, b.safeWidth * 0.55, height * 0.48).fill({
+        color: HEX.deskDark,
+        alpha: 0.45,
+      });
+      this.view.addChild(voidBg);
+    } else {
+      drawBunkerBackdrop(this.view, width, height, HEX.amber, this.reducedFlashing);
+    }
 
     this.view.addChild(
       makeText(
-        'WALL 2 — LEAD CRUCIBLE & WORKBENCH',
+        isJam ? 'LEAD CRUCIBLE & DIE RACK' : 'WALL 2 — LEAD CRUCIBLE & WORKBENCH',
         {
           fontFamily: FONT_STACK.serif,
           fontSize: 18,
           fontWeight: 'bold',
           letterSpacing: 3,
-          fill: HEX.amber,
+          fill: HEX.lampHot,
         },
         b.centerX,
-        b.safeTop + 14,
+        b.safeTop + (isJam ? -8 : 14),
       ),
     );
+    if (isJam) {
+      const imp = state.cycle.bankedImpressions + state.cycle.unbankedImpressions;
+      this.view.addChild(
+        makeText(
+          `ED.${state.editionNumber} · IMP ${imp}/${state.quota.finalQuota} · STAMPS ★ ${state.economy.brassStamps} · MULT ×${state.economy.editionMult.toFixed(2)}`,
+          { fontSize: 10, fontWeight: 'bold', letterSpacing: 1.2, fill: HEX.brassLight },
+          b.centerX,
+          b.safeTop + 16,
+        ),
+      );
+    }
 
     const colGap = 24;
     const leftW = Math.round((b.safeWidth - colGap) * 0.42);
@@ -404,7 +434,7 @@ export class Wall2CrucibleScene implements BunkerWallScene {
     // 2. Workbench 6-Slot Type-Die Rack (Right Column Upper)
     // -----------------------------------------------------------------------
     const rightX = b.safeLeft + leftW + colGap;
-    const rackH = Math.round(panelH * 0.53);
+    const rackH = Math.round(panelH * (isJam ? 0.64 : 0.53));
     drawBrassPanel(this.view, rightX, topY, rightW, rackH, {
       fill: HEX.ironPanel,
       border: HEX.brass,
@@ -588,10 +618,12 @@ export class Wall2CrucibleScene implements BunkerWallScene {
     }
 
     // -----------------------------------------------------------------------
-    // 3. 5-Column Brass Cylinder Mold Strip (Right Column Middle)
+    // 3. 5-Column Brass Cylinder Mold Strip (Right Column Middle / Lower in Jam)
     // -----------------------------------------------------------------------
     const colY = topY + rackH + 12;
-    const colPanelH = Math.max(106, Math.round(panelH * 0.215));
+    const colPanelH = isJam
+      ? Math.max(118, topY + panelH - colY)
+      : Math.max(106, Math.round(panelH * 0.215));
     const canPourColumn = Boolean(
       stagedDie && (stagedDie.etchings[0]?.graftableTo ?? 'both') !== 'die',
     );
@@ -673,8 +705,11 @@ export class Wall2CrucibleScene implements BunkerWallScene {
     }
 
     // -----------------------------------------------------------------------
-    // 4. Loose Brass Floor Plate (Right Column Lower)
+    // 4. Loose Brass Floor Plate (meta-puzzle — hidden in Jam Edition)
     // -----------------------------------------------------------------------
+    if (isJam) {
+      return;
+    }
     const plateY = colY + colPanelH + 12;
     const plateH = Math.max(82, topY + panelH - plateY);
     const opened = state.bunkerPuzzle.brassPlateOpened;

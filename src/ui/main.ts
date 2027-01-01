@@ -1,5 +1,6 @@
 import './styles.css';
 import { AudioBus } from '../audio/audioBus';
+import type { HeadlineReveal } from '../contracts';
 import { BunkerStage } from '../scenes/BunkerStage';
 import { BunkerOverlay } from '../shaders/bunkerOverlay';
 import {
@@ -7,6 +8,7 @@ import {
   loadPersistedSettings,
   savePersistedSettings,
 } from './engineLoader';
+import { HeadlineBroadsheet } from './HeadlineBroadsheet';
 import { HudOverlay } from './HudOverlay';
 
 async function bootstrap(): Promise<void> {
@@ -29,39 +31,117 @@ async function bootstrap(): Promise<void> {
   const overlay = new BunkerOverlay(appRoot);
 
   let hud: HudOverlay | null = null;
+  let stage: BunkerStage | null = null;
+  let lastShownHeadlineKey = '';
+  let latestHeadline: HeadlineReveal | null = null;
+  let pendingHeadline: HeadlineReveal | null = null;
 
-  const stage = new BunkerStage(stageHost, engine, audio, (wall) => {
-    hud?.setActiveWall(wall);
-    audio.playSwivel();
+  const broadsheet = new HeadlineBroadsheet(appRoot, audio, {
+    onDismiss: () => {
+      // Nothing extra needed; underlying state is already ready.
+    },
+    onOpenShop: () => {
+      stage?.goToWall('pneumatic');
+    },
+    onNewShift: () => {
+      lastShownHeadlineKey = '';
+      latestHeadline = null;
+      pendingHeadline = null;
+      engine.resetRun();
+    },
   });
+
+  const displayHeadlineNow = (reveal: HeadlineReveal): void => {
+    const st = engine.getState();
+    const isFinal = st.phase === 'true_ending' || st.phase === 'jam_complete';
+    audio.playInkStampHit();
+    stage?.triggerCameraJolt(9);
+    broadsheet.show(reveal, st, isFinal);
+  };
+
+  const queueOrShowHeadline = (reveal: HeadlineReveal): void => {
+    const key = `${reveal.editionNumber}:${reveal.seedStep}:${reveal.headline}`;
+    if (key === lastShownHeadlineKey) return;
+    lastShownHeadlineKey = key;
+    latestHeadline = reveal;
+    if (stage?.isPressBusy()) {
+      pendingHeadline = reveal;
+    } else {
+      displayHeadlineNow(reveal);
+    }
+  };
+
+  stage = new BunkerStage(
+    stageHost,
+    engine,
+    audio,
+    (wall) => {
+      hud?.setActiveWall(wall);
+      audio.playSwivel();
+    },
+    {
+      onPullVisualSettled: () => {
+        if (pendingHeadline) {
+          const reveal = pendingHeadline;
+          pendingHeadline = null;
+          displayHeadlineNow(reveal);
+        }
+      },
+      onViewHeadline: () => {
+        const reveal =
+          latestHeadline ??
+          engine.getJamSnapshot?.().lastHeadline ??
+          engine.getState().lastHeadline ??
+          null;
+        if (reveal) {
+          displayHeadlineNow(reveal);
+        }
+      },
+    },
+  );
 
   await stage.init();
 
   hud = new HudOverlay(appRoot, engine, audio, {
-    onSwivelLeft: () => stage.swivelLeft(),
-    onSwivelRight: () => stage.swivelRight(),
-    onSelectWall: (wall) => stage.goToWall(wall),
-    onPullShortcut: () => stage.triggerPullShortcut(),
+    onSwivelLeft: () => stage?.swivelLeft(),
+    onSwivelRight: () => stage?.swivelRight(),
+    onSelectWall: (wall) => stage?.goToWall(wall),
+    onPullShortcut: () => stage?.triggerPullShortcut(),
+    onChooseHandShortcut: (hand) => stage?.chooseGuillotineHandShortcut(hand),
     onUserGesture: () => audio.unlock(),
+    jamMode: stage.isJamMode(),
     stubControls,
   });
 
   const audioHooks = audio.createEngineHooks();
   engine.subscribe({
     ...audioHooks,
+    onHeadlineReveal: (reveal) => queueOrShowHeadline(reveal),
+    onEditorLine: (line) => stage?.showEditorReaction(line),
     onStateChanged: (state) => {
       savePersistedSettings(state.settings);
       audioHooks.onStateChanged?.(state);
       overlay.applySettings(state.settings);
-      stage.renderState(state);
+      if (state.pullHistoryCount === 0) {
+        lastShownHeadlineKey = '';
+        pendingHeadline = null;
+      }
+      stage?.renderState(state);
       hud?.update(state);
     },
+  });
+
+  const unsubscribeJam = engine.subscribeJam?.({
+    onHeadlineReveal: (reveal) => queueOrShowHeadline(reveal),
+    onEditorLine: (line) => stage?.showEditorReaction(line),
   });
 
   window.addEventListener(
     'beforeunload',
     () => {
-      stage.destroy();
+      unsubscribeJam?.();
+      broadsheet.destroy();
+      stage?.destroy();
       hud?.destroy();
       overlay.destroy();
       audio.destroy();

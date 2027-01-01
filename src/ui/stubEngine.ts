@@ -36,6 +36,8 @@ import {
   type HandPenalties,
   type HandSide,
   type HandState,
+  type HeadlineReveal,
+  type JamEngineEvents,
   type LivingSlugDef,
   type LivingSlugId,
   type LivingSlugInstance,
@@ -824,6 +826,8 @@ function createInitialState(seed: number): GameState {
       masterVolume: 0.65,
     },
     isStubMode: true,
+    jamRuleset: true,
+    lastHeadline: null,
   };
 }
 
@@ -845,6 +849,8 @@ export function createStubEngineWithControls(initialSeed = 192401): {
   let queueNearMiss = false;
   let state: GameState = createInitialState(seed);
   const listeners = new Set<EngineEvents>();
+  const jamListeners = new Set<JamEngineEvents>();
+  let lastHeadline: HeadlineReveal | null = null;
 
   const nextRand = (): number => {
     seedStep += 1;
@@ -1018,6 +1024,21 @@ export function createStubEngineWithControls(initialSeed = 192401): {
         listeners.delete(events);
       };
     },
+
+    subscribeJam: (events: JamEngineEvents) => {
+      jamListeners.add(events);
+      return () => {
+        jamListeners.delete(events);
+      };
+    },
+
+    getJamSnapshot: () => ({
+      jamRuleset: true,
+      awaitingHandChoice: state.phase === 'guillotine_choice',
+      lastHeadline,
+      leftFingers: state.hands.effectiveLeftFingers,
+      rightFingers: state.hands.effectiveRightFingers,
+    }),
 
     selectCycleMode: (mode: CycleMode) => {
       const cfg = state.cycle.availableModes.find((m) => m.mode === mode);
@@ -1933,6 +1954,18 @@ export function createStubEngineWithControls(initialSeed = 192401): {
       );
       for (const listener of listeners) {
         listener.onProofCheckFailed?.(state.quota.proofChecks[checkIndex], pendingChops);
+        listener.onHandChoiceRequired?.({
+          pendingChops,
+          leftFingers: state.hands.effectiveLeftFingers,
+          rightFingers: state.hands.effectiveRightFingers,
+        });
+      }
+      for (const jl of jamListeners) {
+        jl.onHandChoiceRequired?.({
+          pendingChops,
+          leftFingers: state.hands.effectiveLeftFingers,
+          rightFingers: state.hands.effectiveRightFingers,
+        });
       }
       emitState();
     },

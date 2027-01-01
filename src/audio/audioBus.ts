@@ -268,33 +268,82 @@ export class AudioBus {
     playMetallicBell(bus.ctx, bus.dest, 196, 0.45, 0.11, 0.04);
   }
 
+  /** Heavy iron clamp jaws slamming shut + slow ominous steel blade SHING rise. */
+  public playGuillotineClampLock(): void {
+    const bus = this.getReadyBus();
+    if (!bus) return;
+    // Heavy jaw lock slam
+    playImpactThump(bus.ctx, bus.dest, 165, 55, 0.12, 0.34);
+    playNoiseBurst(bus.ctx, bus.dest, {
+      durationSec: 0.08,
+      filterType: 'bandpass',
+      startFreqHz: 1100,
+      endFreqHz: 420,
+      q: 2.6,
+      gainPeak: 0.2,
+      attackSec: 0.004,
+    });
+    // Slow ominous steel blade draw-back SHING
+    playNoiseBurst(bus.ctx, bus.dest, {
+      durationSec: 0.34,
+      filterType: 'bandpass',
+      startFreqHz: 1800,
+      endFreqHz: 4800,
+      q: 3.8,
+      gainPeak: 0.22,
+      delaySec: 0.08,
+      attackSec: 0.04,
+    });
+    playMetallicBell(bus.ctx, bus.dest, 980, 0.36, 0.09, 0.09);
+  }
+
+  /** Brutal layered cast-iron blade strike THUNK synced to the exact impact frame. */
+  public playGuillotineImpact(): void {
+    const bus = this.getReadyBus();
+    if (!bus) return;
+    // Sub-bass cast-iron punch
+    playImpactThump(bus.ctx, bus.dest, 130, 22, 0.38, 0.62);
+    // Heavy anvil crunch
+    playNoiseBurst(bus.ctx, bus.dest, {
+      durationSec: 0.19,
+      filterType: 'lowpass',
+      startFreqHz: 2200,
+      endFreqHz: 110,
+      gainPeak: 0.42,
+      attackSec: 0.002,
+    });
+    // Crisp wet snap
+    playNoiseBurst(bus.ctx, bus.dest, {
+      durationSec: 0.075,
+      filterType: 'bandpass',
+      startFreqHz: 1400,
+      endFreqHz: 420,
+      q: 1.9,
+      gainPeak: 0.3,
+      attackSec: 0.002,
+    });
+    // Resonant low iron ring
+    playMetallicBell(bus.ctx, bus.dest, 140, 0.62, 0.22, 0.01);
+  }
+
   /** Signature Guillotine metallic SHING-THUNK sequence. */
   public playGuillotineChop(): void {
     const bus = this.getReadyBus();
     if (!bus) return;
-    // SHING — rapid steel blade slide
-    playNoiseBurst(bus.ctx, bus.dest, {
-      durationSec: 0.12,
-      filterType: 'bandpass',
-      startFreqHz: 2600,
-      endFreqHz: 5400,
-      q: 3.4,
-      gainPeak: 0.28,
-      attackSec: 0.004,
-    });
-    // Steel ring overtone
-    playMetallicBell(bus.ctx, bus.dest, 1180, 0.28, 0.12, 0.01);
-    // THUNK — heavy iron blade striking brass hand-rest at t+95ms
-    playImpactThump(bus.ctx, bus.dest, 145, 32, 0.28, 0.52, 0.095);
-    playNoiseBurst(bus.ctx, bus.dest, {
-      durationSec: 0.14,
+    this.playGuillotineClampLock();
+    const delayCtx = bus.ctx;
+    const delayDest = bus.dest;
+    playImpactThump(delayCtx, delayDest, 130, 22, 0.38, 0.56, 0.5);
+    playNoiseBurst(delayCtx, delayDest, {
+      durationSec: 0.19,
       filterType: 'lowpass',
-      startFreqHz: 1800,
-      endFreqHz: 150,
-      gainPeak: 0.34,
-      delaySec: 0.095,
+      startFreqHz: 2200,
+      endFreqHz: 110,
+      gainPeak: 0.38,
+      delaySec: 0.5,
       attackSec: 0.002,
     });
+    playMetallicBell(delayCtx, delayDest, 140, 0.55, 0.18, 0.51);
   }
 
   /** Warning metallic rattle for 1–2 Redacted Bars on the sheet. */

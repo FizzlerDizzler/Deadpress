@@ -600,7 +600,8 @@ export type GamePhase =
   | 'between_cycles'
   | 'dispatch_select'
   | 'game_over'
-  | 'true_ending';
+  | 'true_ending'
+  | 'jam_complete';
 
 /** Two-currency economy counters. */
 export interface EconomyState {
@@ -645,6 +646,10 @@ export interface GameState {
   readonly settings: AccessibilitySettings;
   /** Optional marker set by temporary Sprint 1 UI stub adapters. */
   readonly isStubMode?: boolean;
+  /** Optional flag indicating AI Game Jam streamlined ruleset (meta-puzzle sealed). */
+  readonly jamRuleset?: boolean;
+  /** Optional latest Edition front-page propaganda headline revealed. */
+  readonly lastHeadline?: HeadlineReveal | null;
 }
 
 /** Optional callbacks notified by the engine so UI, animations, and Web Audio react cleanly. */
@@ -666,13 +671,18 @@ export interface EngineEvents {
   onDispatchSelected?: (node: DispatchNode) => void;
   onBreakerChanged?: (puzzle: BunkerPuzzleState) => void;
   onTickerMessage?: (message: TickerMessage) => void;
-  onRunEnded?: (outcome: 'game_over' | 'true_ending', finalState: GameState) => void;
+  onHeadlineReveal?: (reveal: HeadlineReveal) => void;
+  onEditorLine?: (line: EditorLineEvent) => void;
+  onHandChoiceRequired?: (request: HandChoiceRequest) => void;
+  onRunEnded?: (outcome: 'game_over' | 'true_ending' | 'jam_complete', finalState: GameState) => void;
 }
 
 /** Common command contract implemented by both the Sprint 1 stub and Grok's real engine. */
 export interface DeadpressEngine {
   getState(): GameState;
   subscribe(events: EngineEvents): () => void;
+  subscribeJam?(events: JamEngineEvents): () => void;
+  getJamSnapshot?(): JamRunSnapshot;
   selectCycleMode(mode: CycleMode): void;
   pullLever(): PullResult | null;
   toggleColumnHold(col: PressCol): void;
@@ -689,4 +699,56 @@ export interface DeadpressEngine {
   armFinalOverride(): void;
   updateSettings(patch: Partial<AccessibilitySettings>): void;
   resetRun(seed?: number): void;
+}
+
+// ---------------------------------------------------------------------------
+// 11. Jam Sprint — Headlines, Reactive Editor & Hand Choice Contracts
+// ---------------------------------------------------------------------------
+
+/** Reactive event trigger tags emitted by the unseen Chief Editor. */
+export type EditorTrigger =
+  | 'run_start'
+  | 'near_miss'
+  | 'jam'
+  | 'big_hit'
+  | 'finger_lost'
+  | 'quota_barely'
+  | 'shop_buy';
+
+/** Absurd 1920s front-page propaganda headline composed from an Edition's hits. */
+export interface HeadlineReveal {
+  readonly editionNumber: number;
+  readonly words: readonly string[];
+  readonly headline: string;
+  readonly seedStep: number;
+}
+
+/** Reactive ticker reaction emitted by the Chief Editor for live events. */
+export interface EditorLineEvent {
+  readonly trigger: EditorTrigger;
+  readonly text: string;
+  readonly tone: 'neutral' | 'warning' | 'danger' | 'whisper' | 'triumph';
+}
+
+/** Explicit pause payload waiting for the operator to choose Left or Right hand. */
+export interface HandChoiceRequest {
+  readonly pendingChops: number;
+  readonly leftFingers: number;
+  readonly rightFingers: number;
+}
+
+/** Jam-sprint listener bundle matching Grok Build's `subscribeJam()` surface. */
+export interface JamEngineEvents {
+  onHeadlineReveal?: (reveal: HeadlineReveal) => void;
+  onEditorLine?: (line: EditorLineEvent) => void;
+  onHandChoiceRequired?: (request: HandChoiceRequest) => void;
+}
+
+/** Snapshot returned by `getJamSnapshot()` during the AI Game Jam build. */
+export interface JamRunSnapshot {
+  readonly jamRuleset: boolean;
+  readonly awaitingHandChoice: boolean;
+  readonly lastHeadline: HeadlineReveal | null;
+  readonly leftFingers: number;
+  readonly rightFingers: number;
 }

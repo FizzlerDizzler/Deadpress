@@ -4,7 +4,9 @@ import {
   BUNKER_WALL_CLOCKWISE,
   type BunkerWall,
   type DeadpressEngine,
+  type EditorLineEvent,
   type GameState,
+  type HandSide,
 } from '../contracts';
 import { PrintBunkerFilter } from '../shaders/printBunkerFilter';
 import { HEX } from '../ui/palette';
@@ -19,13 +21,20 @@ export interface WallNeighbors {
   readonly right: BunkerWall;
 }
 
+const JAM_WALL_ORDER: readonly [BunkerWall, BunkerWall, BunkerWall] = [
+  'press',
+  'pneumatic',
+  'crucible',
+] as const;
+
 /** Returns the adjacent walls when seated at the center swivel chair. */
-export function getWallNeighbors(wall: BunkerWall): WallNeighbors {
-  const idx = BUNKER_WALL_CLOCKWISE.indexOf(wall);
-  const len = BUNKER_WALL_CLOCKWISE.length;
+export function getWallNeighbors(wall: BunkerWall, jamMode = false): WallNeighbors {
+  const order: readonly BunkerWall[] = jamMode ? JAM_WALL_ORDER : BUNKER_WALL_CLOCKWISE;
+  const idx = Math.max(0, order.indexOf(wall));
+  const len = order.length;
   return {
-    left: BUNKER_WALL_CLOCKWISE[(idx - 1 + len) % len],
-    right: BUNKER_WALL_CLOCKWISE[(idx + 1) % len],
+    left: order[(idx - 1 + len) % len],
+    right: order[(idx + 1) % len],
   };
 }
 
@@ -57,6 +66,7 @@ export class BunkerStage {
 
   private currentState: GameState;
   private onWallChange?: (wall: BunkerWall) => void;
+  private readonly jamMode: boolean;
   private resizeObserver: ResizeObserver | null = null;
   private width = 1280;
   private height = 720;
@@ -67,12 +77,19 @@ export class BunkerStage {
     engine: DeadpressEngine,
     audio: AudioBus,
     onWallChange?: (wall: BunkerWall) => void,
+    options?: {
+      onPullVisualSettled?: () => void;
+      onViewHeadline?: () => void;
+    },
   ) {
     this.host = host;
     this.engine = engine;
     this.audio = audio;
     this.onWallChange = onWallChange;
     this.currentState = engine.getState();
+    this.jamMode = Boolean(
+      engine.getJamSnapshot?.().jamRuleset ?? this.currentState.jamRuleset,
+    );
 
     const juice: StageJuiceHooks = {
       audio: this.audio,
@@ -84,11 +101,38 @@ export class BunkerStage {
     };
 
     this.scenes = {
-      press: new Wall1PressScene(this.engine, juice),
+      press: new Wall1PressScene(this.engine, juice, {
+        onPullVisualSettled: options?.onPullVisualSettled,
+        onViewHeadline: options?.onViewHeadline,
+      }),
       crucible: new Wall2CrucibleScene(this.engine, juice),
       pneumatic: new Wall3PneumaticScene(this.engine, juice),
       breaker: new Wall4BreakerScene(this.engine, juice),
     };
+  }
+
+  public isJamMode(): boolean {
+    return this.jamMode;
+  }
+
+  public isPressBusy(): boolean {
+    const pressScene = this.scenes.press;
+    return pressScene instanceof Wall1PressScene ? pressScene.isBusy() : false;
+  }
+
+  public showEditorReaction(event: EditorLineEvent): void {
+    const pressScene = this.scenes.press;
+    if (pressScene instanceof Wall1PressScene) {
+      pressScene.showEditorReaction(event);
+    }
+  }
+
+  public chooseGuillotineHandShortcut(hand: HandSide): void {
+    if (this.activeWall !== 'press') return;
+    const pressScene = this.scenes.press;
+    if (pressScene instanceof Wall1PressScene) {
+      pressScene.chooseGuillotineHandShortcut(hand);
+    }
   }
 
   public async init(): Promise<void> {
@@ -120,7 +164,7 @@ export class BunkerStage {
     try {
       this.bunkerFilter = new PrintBunkerFilter();
       this.bunkerFilter.applySettings(this.currentState.settings);
-      this.bunkerFilter.spotlight = this.activeWall === 'press';
+      this.bunkerFilter.spotlight = this.jamMode || this.activeWall === 'press';
       this.syncFilters();
     } catch {
       this.bunkerFilter = null;
@@ -162,20 +206,21 @@ export class BunkerStage {
   }
 
   public swivelLeft(): BunkerWall {
-    const target = getWallNeighbors(this.activeWall).left;
+    const target = getWallNeighbors(this.activeWall, this.jamMode).left;
     this.transitionTo(target, -1);
     return target;
   }
 
   public swivelRight(): BunkerWall {
-    const target = getWallNeighbors(this.activeWall).right;
+    const target = getWallNeighbors(this.activeWall, this.jamMode).right;
     this.transitionTo(target, 1);
     return target;
   }
 
   public goToWall(wall: BunkerWall): void {
+    if (this.jamMode && wall === 'breaker') return;
     if (wall === this.activeWall) return;
-    const neighbors = getWallNeighbors(this.activeWall);
+    const neighbors = getWallNeighbors(this.activeWall, this.jamMode);
     const direction: -1 | 1 = neighbors.left === wall ? -1 : 1;
     this.transitionTo(wall, direction);
   }
@@ -227,7 +272,7 @@ export class BunkerStage {
     this.activeWall = target;
     this.transitionDirection = direction;
     if (this.bunkerFilter) {
-      this.bunkerFilter.spotlight = target === 'press';
+      this.bunkerFilter.spotlight = this.jamMode || target === 'press';
       this.syncFilters();
     }
 

@@ -46,6 +46,8 @@ export class FirstPersonHands {
   private rightBaseY = 0;
   private strainGraphics: Graphics | null = null;
   private dropletGraphics: Graphics | null = null;
+  private stainGraphics: Graphics | null = null;
+  private anvilStains: { dx: number; dy: number; r: number }[] = [];
   private handScale = 1;
 
   private handsState: HandState | null = null;
@@ -62,6 +64,7 @@ export class FirstPersonHands {
   private chopTargetHand: HandSide = 'left';
   private chopImpactFired = false;
   private chopOnImpact: (() => void) | null = null;
+  private chopOnComplete: (() => void) | null = null;
   private droplets: Droplet[] = [];
 
   public rebuild(
@@ -273,10 +276,40 @@ export class FirstPersonHands {
     this.strainGraphics = strainG;
     this.view.addChild(strainG);
 
-    // 8. Ink / Blood droplet burst layer
+    // 8. Persistent anvil blood-ink stain marks surviving chops until run reset
+    const stains = new Graphics();
+    this.stainGraphics = stains;
+    this.drawAnvilStains();
+    this.view.addChild(stains);
+
+    // 9. Ink / Blood droplet burst layer
     const drops = new Graphics();
     this.dropletGraphics = drops;
     this.view.addChild(drops);
+  }
+
+  public resetStains(): void {
+    this.anvilStains = [];
+    this.drawAnvilStains();
+  }
+
+  private drawAnvilStains(): void {
+    const sg = this.stainGraphics;
+    if (!sg) return;
+    sg.clear();
+    if (this.anvilStains.length === 0) return;
+    const { restY, restH, centerX } = this.layout;
+    const anvilY = restY + restH - 70;
+    for (const s of this.anvilStains) {
+      sg.ellipse(centerX + s.dx, anvilY + s.dy, s.r * 1.4, s.r * 0.65).fill({
+        color: HEX.censorRedDark,
+        alpha: 0.88,
+      });
+      sg.circle(centerX + s.dx, anvilY + s.dy, s.r * 0.55).fill({
+        color: HEX.censorRed,
+        alpha: 0.72,
+      });
+    }
   }
 
   private drawClampJaws(closedAmount: number): void {
@@ -450,23 +483,32 @@ export class FirstPersonHands {
             .stroke({ color: HEX.skinShadow, width: 1.6, alpha: 0.78 });
         }
       } else if (status === 'bandaged_stub') {
-        const stubH = Math.round(fh * 0.44);
-        // Raw bandaged stump
-        fg.roundRect(-hw, -stubH, spec.w, stubH + 14, 7)
-          .fill({ color: HEX.gauzeDirty })
-          .stroke({ color: HEX.censorRedDark, width: 2 });
-        // Vivid blood-ink seepage soaking top gauze tip
-        fg.roundRect(-hw + 1, -stubH + 1, spec.w - 2, Math.max(10, stubH * 0.38), 5).fill({
-          color: HEX.censorRed,
-          alpha: 0.92,
+        const stubH = Math.round(fh * 0.38);
+        // Dark crimson seepage smear on knuckle skin below the severed stump
+        fg.ellipse(0, 6, spec.w * 0.44, 8).fill({
+          color: HEX.censorRedDark,
+          alpha: 0.72,
         });
-        // Crossed gauze wraps
-        fg.moveTo(-hw + 1, -stubH * 0.58)
-          .lineTo(hw - 1, -stubH * 0.35)
-          .stroke({ color: HEX.censorRedDark, width: 1.6 });
-        fg.moveTo(hw - 1, -stubH * 0.66)
-          .lineTo(-hw + 1, -stubH * 0.25)
-          .stroke({ color: HEX.newsprint, width: 1.3, alpha: 0.82 });
+        // Raw truncated stump wrapped tightly in dirty newsprint gauze
+        fg.roundRect(-hw - 1, -stubH, spec.w + 2, stubH + 14, 7)
+          .fill({ color: HEX.gauzeDirty })
+          .stroke({ color: HEX.censorRedDark, width: 2.2 });
+        // Vivid censor-red blood-ink crown soaking through top of gauze
+        fg.roundRect(-hw + 1, -stubH + 1, spec.w - 2, Math.max(12, stubH * 0.46), 6).fill({
+          color: HEX.censorRed,
+          alpha: 0.96,
+        });
+        // Bold dark crimson drip bead hanging over the gauze edge
+        fg.circle(-hw * 0.25, -stubH + Math.max(14, stubH * 0.52), 3.6).fill({
+          color: HEX.censorRedDark,
+        });
+        // Crossed gauze bandage wrap lines
+        fg.moveTo(-hw, -stubH * 0.55)
+          .lineTo(hw, -stubH * 0.30)
+          .stroke({ color: HEX.censorRedDark, width: 1.9 });
+        fg.moveTo(hw, -stubH * 0.62)
+          .lineTo(-hw, -stubH * 0.20)
+          .stroke({ color: HEX.newsprint, width: 1.4, alpha: 0.9 });
       } else {
         // Riveted Brass Splint prosthetic digit
         fg.roundRect(-hw + 3, -fh, spec.w - 6, fh + 14, 4)
@@ -550,14 +592,15 @@ export class FirstPersonHands {
     }
   }
 
-  /** Plays the 0.85s Guillotine Clamp choice/chop sequence and calls `onImpact` at blade strike. */
-  public triggerChop(hand: HandSide, onImpact: () => void): void {
+  /** Plays the heavy 1.55s slow-motion-feeling Guillotine chop sequence and fires `onImpact` at blade strike. */
+  public triggerChop(hand: HandSide, onImpact: () => void, onComplete?: () => void): void {
     if (this.chopActive) return;
     this.chopActive = true;
     this.chopTimer = 0;
     this.chopTargetHand = hand;
     this.chopImpactFired = false;
     this.chopOnImpact = onImpact;
+    this.chopOnComplete = onComplete ?? null;
   }
 
   private spawnDroplets(hand: HandSide): void {
@@ -566,23 +609,33 @@ export class FirstPersonHands {
         ? this.leftBaseX + 132 * this.handScale
         : this.rightBaseX + 116 * this.handScale;
     const baseY = this.layout.restY + this.layout.restH - 86;
-    const count = this.reducedFlashing ? 8 : 20;
-    let seed = 0x7a31 + hand.length * 19;
+    const count = this.reducedFlashing ? 10 : 28;
+    let seed = 0x7a31 + hand.length * 19 + this.anvilStains.length * 31;
     const next = (): number => {
       seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
       return seed / 0xffffffff;
     };
     for (let i = 0; i < count; i += 1) {
       this.droplets.push({
-        x: baseX + (next() - 0.5) * 84,
+        x: baseX + (next() - 0.5) * 92,
         y: baseY + (next() - 0.5) * 18,
-        vx: (next() - 0.5) * 180,
-        vy: -85 - next() * 130,
-        radius: 2.2 + next() * 4.8,
-        alpha: 0.95,
-        color: this.reducedFlashing ? HEX.censorRedDark : HEX.censorRed,
+        vx: (next() - 0.5) * 230,
+        vy: -105 - next() * 175,
+        radius: 2.4 + next() * 5.6,
+        alpha: 0.98,
+        color: i % 4 === 0 ? HEX.trueBlack : this.reducedFlashing ? HEX.censorRedDark : HEX.censorRed,
       });
     }
+    // Deposit persistent blood-ink splatters onto the anvil rim
+    const sideOffset = hand === 'left' ? -68 : 68;
+    for (let s = 0; s < 4; s += 1) {
+      this.anvilStains.push({
+        dx: sideOffset + (next() - 0.5) * 76,
+        dy: -1 + next() * 14,
+        r: 4 + next() * 7.5,
+      });
+    }
+    this.drawAnvilStains();
   }
 
   public tick(deltaSec: number): void {
@@ -594,19 +647,27 @@ export class FirstPersonHands {
 
     let bladeOffsetY = -this.armProgress * 12;
     let clampClosed = 0;
+    let tensionShudder = 0;
 
     if (this.chopActive) {
       this.chopTimer += deltaSec;
-      if (this.chopTimer < 0.08) {
-        clampClosed = this.chopTimer / 0.08;
-        bladeOffsetY = -20;
-      } else if (this.chopTimer < 0.16) {
+      if (this.chopTimer < 0.34) {
+        // Phase 1 (0.00–0.34s): Iron jaws slam shut, blade draws taut & trembles
+        clampClosed = Math.min(1, this.chopTimer / 0.1);
+        const draw = Math.min(1, Math.max(0, (this.chopTimer - 0.06) / 0.28));
+        tensionShudder = this.reducedFlashing ? 0 : Math.sin(this.clock * 82) * 3.5;
+        bladeOffsetY = -12 - draw * 16 + Math.sin(this.clock * 64) * (this.reducedFlashing ? 0 : 1.4);
+      } else if (this.chopTimer < 0.52) {
+        // Phase 2 (0.34–0.52s): Cubic ease-in slow-motion hang into brutal slam
         clampClosed = 1;
-        const p = (this.chopTimer - 0.08) / 0.08;
-        bladeOffsetY = -20 + p * 82;
-      } else if (this.chopTimer < 0.34) {
+        const p = (this.chopTimer - 0.34) / 0.18;
+        const eased = p * p * p;
+        bladeOffsetY = -28 + eased * 94;
+      } else if (this.chopTimer < 0.78) {
+        // Phase 3 (0.52–0.78s): Impact strike & heavy hitstop freeze
         clampClosed = 1;
-        bladeOffsetY = 62;
+        bladeOffsetY = 66;
+        tensionShudder = this.reducedFlashing ? 0 : Math.sin(this.clock * 96) * 5.2;
         if (!this.chopImpactFired) {
           this.chopImpactFired = true;
           this.spawnDroplets(this.chopTargetHand);
@@ -614,14 +675,19 @@ export class FirstPersonHands {
           this.chopOnImpact = null;
           cb?.();
         }
-      } else if (this.chopTimer < 0.85) {
-        const p = (this.chopTimer - 0.34) / 0.51;
-        clampClosed = 1 - p;
-        bladeOffsetY = 62 * (1 - p) - this.armProgress * 12 * p;
+      } else if (this.chopTimer < 1.55) {
+        // Phase 4 (0.78–1.55s): Slow heavy winch retraction revealing the stump
+        const p = (this.chopTimer - 0.78) / 0.77;
+        const easeOut = 1 - (1 - p) * (1 - p);
+        clampClosed = 1 - easeOut;
+        bladeOffsetY = 66 * (1 - easeOut) - this.armProgress * 12 * easeOut;
       } else {
         this.chopActive = false;
         this.chopTimer = 0;
         clampClosed = 0;
+        const done = this.chopOnComplete;
+        this.chopOnComplete = null;
+        done?.();
       }
       this.drawClampJaws(clampClosed);
     } else if (this.armed && !this.reducedFlashing) {
@@ -650,25 +716,27 @@ export class FirstPersonHands {
         drag > 1.05 && !this.reducedFlashing && this.leverThrow > 0.02
           ? Math.sin(this.clock * 54) * (drag - 1) * 4.5
           : 0;
-      this.rightHandGroup.x = this.rightBaseX + tremor + (rightUnusable ? 0 : jamBuck);
+      const rightClampShake =
+        this.chopActive && this.chopTargetHand === 'right' ? tensionShudder : 0;
+      this.rightHandGroup.x =
+        this.rightBaseX + tremor + (rightUnusable ? 0 : jamBuck) + rightClampShake;
       this.rightHandGroup.y =
-        this.rightBaseY + breathe + (rightUnusable ? 0 : this.leverThrow * 20);
+        this.rightBaseY +
+        breathe +
+        (rightUnusable ? 0 : this.leverThrow * 20) +
+        Math.abs(rightClampShake) * 0.4;
     }
 
     if (this.leftHandGroup) {
-      const chopShake =
-        this.chopActive &&
-        this.chopTargetHand === 'left' &&
-        this.chopTimer > 0.08 &&
-        this.chopTimer < 0.34 &&
-        !this.reducedFlashing
-          ? Math.sin(this.clock * 70) * 3.5
-          : 0;
+      const leftClampShake =
+        this.chopActive && this.chopTargetHand === 'left' ? tensionShudder : 0;
       const reachDistance = rightUnusable
         ? this.leverThrow * Math.min(280, (this.layout.restW - 260) * 0.48)
         : 0;
-      this.leftHandGroup.x = this.leftBaseX + reachDistance + (rightUnusable ? jamBuck : 0);
-      this.leftHandGroup.y = this.leftBaseY + breathe * 0.9 + (chopShake > 0 ? chopShake : 0);
+      this.leftHandGroup.x =
+        this.leftBaseX + reachDistance + (rightUnusable ? jamBuck : 0) + leftClampShake;
+      this.leftHandGroup.y =
+        this.leftBaseY + breathe * 0.9 + Math.abs(leftClampShake) * 0.4;
     }
 
     // Radial amber/red strain lines around gripping hand under heavy drag or jam

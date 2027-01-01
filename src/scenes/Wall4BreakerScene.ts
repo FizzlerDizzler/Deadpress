@@ -29,6 +29,51 @@ export class Wall4BreakerScene implements BunkerWallScene {
     this.view.removeChildren().forEach((child) => child.destroy({ children: true }));
     this.energizedGlow = null;
 
+    const isJam = Boolean(this.engine.getJamSnapshot?.().jamRuleset ?? state.jamRuleset);
+    if (isJam) {
+      const bg = new Graphics();
+      bg.rect(0, 0, width, height).fill({ color: HEX.trueBlack });
+      this.view.addChild(bg);
+      const mw = Math.min(540, width - 120);
+      const mh = 154;
+      const mx = Math.round(width / 2 - mw / 2);
+      const my = Math.round(height / 2 - mh / 2);
+      drawBrassPanel(this.view, mx, my, mw, mh, {
+        fill: HEX.ironDark,
+        border: HEX.brassDark,
+        borderWidth: 2,
+      });
+      this.view.addChild(
+        makeText(
+          'META-CONDUIT DECOMMISSIONED',
+          {
+            fontFamily: FONT_STACK.serif,
+            fontSize: 18,
+            fontWeight: 'bold',
+            letterSpacing: 2,
+            fill: HEX.amber,
+          },
+          mx + mw / 2,
+          my + 52,
+        ),
+      );
+      this.view.addChild(
+        makeText(
+          'Sealed for the Jam Edition. Press, Crucible, and Dumbwaiter Shop remain active.',
+          {
+            fontSize: 10.5,
+            fill: HEX.newsprintDim,
+            wordWrap: true,
+            wordWrapWidth: mw - 60,
+            align: 'center',
+          },
+          mx + mw / 2,
+          my + 98,
+        ),
+      );
+      return;
+    }
+
     const solved = state.bunkerPuzzle.breakerSequenceSolved;
     drawBunkerBackdrop(
       this.view,
