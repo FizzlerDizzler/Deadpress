@@ -193,7 +193,7 @@ export class HudOverlay {
     this.root.appendChild(this.rightArrowBtn);
 
     // --- BOTTOM TICKER-TAPE PRINTER & EXPANDABLE DIALOGUE LOG ---
-    this.tickerBox = new TickerTapeBox(this.audio);
+    this.tickerBox = new TickerTapeBox(this.audio, this.jamMode);
     this.root.appendChild(this.tickerBox.root);
 
     // --- SETTINGS DRAWER ---

@@ -63,10 +63,16 @@ export interface PressCell {
 /** Canonical starter Glyph IDs matching `src/data/glyphs.json`. */
 export type CoreGlyphId =
   | 'slug_dot'
+  | 'slug_fleuron'
   | 'slug_sec'
   | 'slug_cog'
   | 'slug_amp'
   | 'slug_dag'
+  | 'slug_ddag'
+  | 'slug_bolt'
+  | 'slug_manicule'
+  | 'slug_sunburst'
+  | 'slug_asterism'
   | 'slug_eye'
   | 'slug_crown'
   | 'hazard_red';
@@ -631,7 +637,7 @@ export interface GameState {
   readonly cycle: CycleState;
   readonly hands: HandState;
   /** Data-driven Glyph lookup catalog sourced from engine/data. */
-  readonly glyphCatalog: Readonly<Record<GlyphId, GlyphDef>>;
+  readonly glyphCatalog: Readonly<Record<string, GlyphDef>>;
   /** Data-driven Pattern lookup catalog sourced from engine/data. */
   readonly patternCatalog: Readonly<Record<PatternId, PatternDef>>;
   readonly equippedDies: readonly DieInstance[];
@@ -674,6 +680,8 @@ export interface EngineEvents {
   onHeadlineReveal?: (reveal: HeadlineReveal) => void;
   onEditorLine?: (line: EditorLineEvent) => void;
   onHandChoiceRequired?: (request: HandChoiceRequest) => void;
+  onHoldRefused?: (reason: string) => void;
+  onQuotaReveal?: (reveal: QuotaRevealEvent) => void;
   onRunEnded?: (outcome: 'game_over' | 'true_ending' | 'jam_complete', finalState: GameState) => void;
 }
 
@@ -713,7 +721,9 @@ export type EditorTrigger =
   | 'big_hit'
   | 'finger_lost'
   | 'quota_barely'
-  | 'shop_buy';
+  | 'shop_buy'
+  | 'manicule_hit'
+  | 'asterism_jackpot';
 
 /** Absurd 1920s front-page propaganda headline composed from an Edition's hits. */
 export interface HeadlineReveal {
@@ -737,11 +747,21 @@ export interface HandChoiceRequest {
   readonly rightFingers: number;
 }
 
+/** Escalating Edition quota reveal emitted when an Edition clears. */
+export interface QuotaRevealEvent {
+  readonly editionNumber: number;
+  readonly oldQuota: number;
+  readonly newQuota: number;
+  readonly jump: number;
+}
+
 /** Jam-sprint listener bundle matching Grok Build's `subscribeJam()` surface. */
 export interface JamEngineEvents {
   onHeadlineReveal?: (reveal: HeadlineReveal) => void;
   onEditorLine?: (line: EditorLineEvent) => void;
   onHandChoiceRequired?: (request: HandChoiceRequest) => void;
+  onHoldRefused?: (reason: string) => void;
+  onQuotaReveal?: (reveal: QuotaRevealEvent) => void;
 }
 
 /** Snapshot returned by `getJamSnapshot()` during the AI Game Jam build. */
@@ -751,4 +771,19 @@ export interface JamRunSnapshot {
   readonly lastHeadline: HeadlineReveal | null;
   readonly leftFingers: number;
   readonly rightFingers: number;
+  readonly lastProofCheckPassed?: boolean | null;
+  readonly fingersRemaining?: number;
+  readonly maniculeStrength?: number;
+  readonly maniculeValue?: number;
+  readonly lastHoldRefusal?: string | null;
+  readonly heldColumnCount?: number;
+  readonly maxHeldColumns?: number;
+  readonly lastQuotaReveal?: QuotaRevealEvent | null;
+  readonly lastSurplusScrip?: number;
+  readonly clampsOwned?: number;
+  readonly clampsMax?: number;
+  readonly holdHeatPerClamp?: number;
+  readonly holdJamChance?: number;
+  readonly clampPrice?: number;
+  readonly clampReadout?: string;
 }

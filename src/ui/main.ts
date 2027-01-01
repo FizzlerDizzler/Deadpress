@@ -71,7 +71,7 @@ async function bootstrap(): Promise<void> {
     audio.duckMusic(1.8);
     audio.playInkStampHit();
     stage?.triggerCameraJolt(9);
-    broadsheet.show(reveal, st, isFinal);
+    broadsheet.show(reveal, st, isFinal, engine.getJamSnapshot?.());
   };
 
   const queueOrShowHeadline = (reveal: HeadlineReveal): void => {
@@ -129,17 +129,28 @@ async function bootstrap(): Promise<void> {
     stubControls,
   });
 
+  let lastQuotaKey = '';
+  const handleQuotaReveal = (reveal: { editionNumber: number; oldQuota: number; newQuota: number; jump: number }): void => {
+    const key = `${reveal.editionNumber}:${reveal.oldQuota}:${reveal.newQuota}`;
+    if (key === lastQuotaKey) return;
+    lastQuotaKey = key;
+    stage?.showQuotaReveal(reveal);
+  };
+
   const audioHooks = audio.createEngineHooks();
   engine.subscribe({
     ...audioHooks,
     onHeadlineReveal: (reveal) => queueOrShowHeadline(reveal),
     onEditorLine: (line) => stage?.showEditorReaction(line),
+    onHoldRefused: (reason) => stage?.showHoldRefusal(reason),
+    onQuotaReveal: (reveal) => handleQuotaReveal(reveal),
     onStateChanged: (state) => {
       savePersistedSettings(state.settings);
       audioHooks.onStateChanged?.(state);
       overlay.applySettings(state.settings);
       if (state.pullHistoryCount === 0) {
         lastShownHeadlineKey = '';
+        lastQuotaKey = '';
         pendingHeadline = null;
       }
       stage?.renderState(state);
@@ -151,6 +162,8 @@ async function bootstrap(): Promise<void> {
   const unsubscribeJam = engine.subscribeJam?.({
     onHeadlineReveal: (reveal) => queueOrShowHeadline(reveal),
     onEditorLine: (line) => stage?.showEditorReaction(line),
+    onHoldRefused: (reason) => stage?.showHoldRefusal(reason),
+    onQuotaReveal: (reveal) => handleQuotaReveal(reveal),
   });
 
   window.addEventListener(

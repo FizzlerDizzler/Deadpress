@@ -82,13 +82,14 @@ export class FirstPersonHands {
     this.droplets = [];
 
     const { restX, restY, restW, restH, centerX } = layout;
-    this.handScale = Math.min(1.08, Math.max(0.84, restH / 186));
+    this.handScale = Math.min(1.06, Math.max(0.76, restH / 206));
+    const s = Math.min(1.08, Math.max(0.70, restH / 240));
 
     // 1. Center-Front Cast-Iron Guillotine Clamp & Anvil bolted onto the desk
-    const bladeW = Math.min(320, restW * 0.34);
+    const bladeW = Math.min(390, restW * 0.38);
     const bladeLeft = centerX - bladeW / 2;
-    const anvilY = restY + restH - 76;
-    const anvilH = 62;
+    const anvilH = Math.round(74 * s);
+    const anvilY = restY + restH - anvilH - 12;
 
     const anvil = new Graphics();
     // Heavy cast shadow on workbench desk
@@ -196,52 +197,55 @@ export class FirstPersonHands {
     this.bladeGroup = bladeGroup;
     this.view.addChild(bladeGroup);
 
-    // 4. Riveted Brass Nameplate bolted to the front of the Anvil (diegetic Blood-Ink readout)
-    const plateW = bladeW - 18;
+    // 4. Giant Riveted Brass Nameplate bolted to the front of the Anvil (BIG diegetic Fingers readout)
+    const plateW = bladeW - 14;
     const plateX = centerX - plateW / 2;
-    const plateY = anvilY + 20;
+    const plateY = anvilY + 14;
+    const plateH = Math.max(48, anvilH - 14);
     const plateG = new Graphics();
     plateG
-      .roundRect(plateX, plateY, plateW, 38, 3)
-      .fill({ color: HEX.deskDark })
-      .stroke({ color: hands.totalFingersLost > 0 ? HEX.censorRed : HEX.brass, width: 1.4 });
-    plateG.circle(plateX + 7, plateY + 7, 1.8).fill({ color: HEX.brassLight });
-    plateG.circle(plateX + plateW - 7, plateY + 7, 1.8).fill({ color: HEX.brassLight });
-    plateG.circle(plateX + 7, plateY + 31, 1.8).fill({ color: HEX.brassLight });
-    plateG.circle(plateX + plateW - 7, plateY + 31, 1.8).fill({ color: HEX.brassLight });
+      .roundRect(plateX, plateY, plateW, plateH, 3)
+      .fill({ color: HEX.trueBlack })
+      .stroke({ color: hands.totalFingersLost > 0 ? HEX.censorRed : HEX.lampHot, width: 2 });
+    plateG.circle(plateX + 8, plateY + 8, 2).fill({ color: HEX.brassLight });
+    plateG.circle(plateX + plateW - 8, plateY + 8, 2).fill({ color: HEX.brassLight });
+    plateG.circle(plateX + 8, plateY + plateH - 8, 2).fill({ color: HEX.brassLight });
+    plateG.circle(plateX + plateW - 8, plateY + plateH - 8, 2).fill({ color: HEX.brassLight });
     this.view.addChild(plateG);
 
+    const totalLeft = hands.effectiveLeftFingers + hands.effectiveRightFingers;
     this.view.addChild(
       makeText(
-        `BLOOD INK ×${hands.bloodInkMult.toFixed(2)} · LOST ${hands.totalFingersLost}/10`,
+        `FINGERS ${totalLeft}/10`,
         {
-          fontSize: 10,
+          fontSize: Math.round(28 * s),
           fontWeight: 'bold',
-          letterSpacing: 1,
+          letterSpacing: 1.4,
           fill: hands.totalFingersLost > 0 ? HEX.censorRed : HEX.lampHot,
         },
         centerX,
-        plateY + 12,
+        plateY + plateH * 0.35,
       ),
     );
-    const statusLine =
+    const subStatus =
       hands.penalties.activePenalties.length > 0
-        ? hands.penalties.activePenalties.map((p) => p.label).join(' · ')
+        ? `L${hands.effectiveLeftFingers}·R${hands.effectiveRightFingers} · ${hands.penalties.activePenalties[0].label}`
         : armed
-          ? 'CLAMP ARMED — PROOF CHECK AT RISK'
-          : 'GUILLOTINE CLAMP — STANDBY';
+          ? `L${hands.effectiveLeftFingers}·R${hands.effectiveRightFingers} · CLAMP ARMED`
+          : `L${hands.effectiveLeftFingers}·R${hands.effectiveRightFingers} · BLOOD ×${hands.bloodInkMult.toFixed(2)}`;
     this.view.addChild(
       makeText(
-        statusLine,
+        subStatus,
         {
-          fontSize: 8.5,
+          fontSize: Math.max(12, Math.round(17 * s)),
+          fontWeight: 'bold',
           fill:
             hands.penalties.activePenalties.length > 0 || armed
               ? HEX.amber
-              : HEX.newsprintDim,
+              : HEX.newsprint,
         },
         centerX,
-        plateY + 26,
+        plateY + plateH * 0.77,
       ),
     );
 
@@ -315,9 +319,11 @@ export class FirstPersonHands {
   private drawClampJaws(closedAmount: number): void {
     if (!this.clampJaws) return;
     const { restY, restW, restH, centerX } = this.layout;
-    const bladeW = Math.min(320, restW * 0.34);
+    const s = Math.min(1.08, Math.max(0.70, restH / 240));
+    const bladeW = Math.min(390, restW * 0.38);
     const bladeLeft = centerX - bladeW / 2;
-    const anvilY = restY + restH - 76;
+    const anvilH = Math.round(74 * s);
+    const anvilY = restY + restH - anvilH - 12;
     const spread = (1 - closedAmount) * 14;
     const g = this.clampJaws;
     g.clear();
@@ -535,9 +541,9 @@ export class FirstPersonHands {
     const tagX = isLeft ? 114 : 134;
     const tagG = new Graphics();
     tagG
-      .roundRect(tagX - 54, 150 + offsetY, 108, 17, 2)
-      .fill({ color: HEX.deskDark, alpha: 0.88 })
-      .stroke({ color: retractedUnusable ? HEX.censorRed : HEX.brassDark, width: 1 });
+      .roundRect(tagX - 66, 146 + offsetY, 132, 23, 2)
+      .fill({ color: HEX.trueBlack, alpha: 0.92 })
+      .stroke({ color: retractedUnusable ? HEX.censorRed : HEX.brass, width: 1.2 });
     target.addChild(tagG);
     target.addChild(
       makeText(
@@ -547,13 +553,13 @@ export class FirstPersonHands {
             ? 'RIGHT · LOST'
             : 'RIGHT · LEVER',
         {
-          fontSize: 8.5,
+          fontSize: 13,
           fontWeight: 'bold',
-          letterSpacing: 0.9,
-          fill: retractedUnusable ? HEX.censorRed : HEX.brassLight,
+          letterSpacing: 0.8,
+          fill: retractedUnusable ? HEX.censorRed : HEX.lampHot,
         },
         tagX,
-        158.5 + offsetY,
+        157.5 + offsetY,
       ),
     );
   }

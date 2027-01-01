@@ -24,7 +24,7 @@ export class TickerTapeBox {
   private typewriterTimer: number | null = null;
   private lastLogSignature = '';
 
-  public constructor(audio: AudioBus) {
+  public constructor(audio: AudioBus, jamMode = false) {
     this.audio = audio;
 
     this.root = document.createElement('footer');
@@ -51,7 +51,9 @@ export class TickerTapeBox {
 
     const keyHint = document.createElement('span');
     keyHint.className = 'dp-key-hint';
-    keyHint.textContent = 'A / D SWIVEL · 1-4 WALL · SPACE PULL';
+    keyHint.textContent = jamMode
+      ? 'A / D SWIVEL · 1-3 WALL · SPACE PULL'
+      : 'A / D SWIVEL · 1-4 WALL · SPACE PULL';
 
     this.root.append(tag, this.speakerEl, this.textEl, this.logBtn, keyHint);
 

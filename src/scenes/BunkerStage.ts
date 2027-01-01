@@ -7,6 +7,7 @@ import {
   type EditorLineEvent,
   type GameState,
   type HandSide,
+  type QuotaRevealEvent,
 } from '../contracts';
 import { PrintBunkerFilter } from '../shaders/printBunkerFilter';
 import { HEX } from '../ui/palette';
@@ -124,6 +125,20 @@ export class BunkerStage {
     const pressScene = this.scenes.press;
     if (pressScene instanceof Wall1PressScene) {
       pressScene.showEditorReaction(event);
+    }
+  }
+
+  public showHoldRefusal(reason: string): void {
+    const pressScene = this.scenes.press;
+    if (pressScene instanceof Wall1PressScene) {
+      pressScene.showHoldRefusal(reason);
+    }
+  }
+
+  public showQuotaReveal(reveal: QuotaRevealEvent): void {
+    const pressScene = this.scenes.press;
+    if (pressScene instanceof Wall1PressScene) {
+      pressScene.showQuotaReveal(reveal);
     }
   }
 

@@ -51,6 +51,19 @@ export const HEX = {
   skinMid: 0xaa9272,
   skinShadow: 0x5c4a38,
   gauzeDirty: 0xc9bfa8,
+
+  // 1920s Linotype operator cockpit & molten lead pot tones
+  moltenCore: 0xffa63d,
+  moltenOrange: 0xe86a17,
+  moltenDeep: 0x8f2808,
+  keyBlack: 0x111114,
+  keyBlackHi: 0x262529,
+  keyBlue: 0x22384c,
+  keyBlueHi: 0x35536e,
+  keyIvory: 0xd4c8ae,
+  keyIvoryShadow: 0x9b8e75,
+  leadHot: 0xf49b38,
+  leadCool: 0x6c6a66,
 } as const;
 
 export interface WallMetadata {
@@ -100,4 +113,6 @@ export const WALL_META: Readonly<Record<BunkerWall, WallMetadata>> = {
 export const FONT_STACK = {
   mono: '"Courier New", Courier, monospace',
   serif: 'Georgia, "Times New Roman", serif',
+  glyph:
+    'Georgia, "Times New Roman", "Segoe UI Symbol", "Cambria Math", "Apple Symbols", "Noto Serif", "DejaVu Serif", serif',
 } as const;

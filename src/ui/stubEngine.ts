@@ -65,7 +65,7 @@ function mulberry32(seed: number): () => number {
   };
 }
 
-const STUB_GLYPH_CATALOG: Record<GlyphId, GlyphDef> = {
+const STUB_GLYPH_CATALOG: Record<string, GlyphDef> = {
   slug_dot: {
     id: 'slug_dot',
     name: 'Lead Period',

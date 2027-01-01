@@ -98,6 +98,8 @@ export class Wall2CrucibleScene implements BunkerWallScene {
 
     const isJam = Boolean(this.engine.getJamSnapshot?.().jamRuleset ?? state.jamRuleset);
     const b = computeWallBounds(width, height);
+    const uiScale = Math.max(0.68, Math.min(1.08, Math.min(width / 1920, height / 1080)));
+    const fs = (px1080: number): number => Math.max(11, Math.round(px1080 * uiScale));
 
     if (isJam) {
       // Pitch-black void + warm molten glow pool + dark scarred iron workbench
@@ -106,8 +108,8 @@ export class Wall2CrucibleScene implements BunkerWallScene {
       const glowX = b.safeLeft + Math.round((b.safeWidth - 24) * 0.21);
       const glowY = height * 0.42;
       voidBg.ellipse(glowX, glowY, width * 0.36, height * 0.42).fill({
-        color: HEX.amber,
-        alpha: 0.055,
+        color: HEX.moltenOrange,
+        alpha: 0.065,
       });
       voidBg.ellipse(b.centerX, height * 0.48, b.safeWidth * 0.55, height * 0.48).fill({
         color: HEX.deskDark,
@@ -123,9 +125,9 @@ export class Wall2CrucibleScene implements BunkerWallScene {
         isJam ? 'LEAD CRUCIBLE & DIE RACK' : 'WALL 2 — LEAD CRUCIBLE & WORKBENCH',
         {
           fontFamily: FONT_STACK.serif,
-          fontSize: 18,
+          fontSize: fs(26),
           fontWeight: 'bold',
-          letterSpacing: 3,
+          letterSpacing: 2.5,
           fill: HEX.lampHot,
         },
         b.centerX,
@@ -134,12 +136,17 @@ export class Wall2CrucibleScene implements BunkerWallScene {
     );
     if (isJam) {
       const imp = state.cycle.bankedImpressions + state.cycle.unbankedImpressions;
+      const snap = this.engine.getJamSnapshot?.();
+      const clampSeg =
+        typeof snap?.clampsOwned === 'number' && typeof snap?.clampsMax === 'number'
+          ? ` · CLAMPS ${snap.clampsOwned}/${snap.clampsMax}`
+          : '';
       this.view.addChild(
         makeText(
-          `ED.${state.editionNumber} · IMP ${imp}/${state.quota.finalQuota} · STAMPS ★ ${state.economy.brassStamps} · MULT ×${state.economy.editionMult.toFixed(2)}`,
-          { fontSize: 10, fontWeight: 'bold', letterSpacing: 1.2, fill: HEX.brassLight },
+          `ED.${state.editionNumber} · IMP ${imp}/${state.quota.finalQuota} · STAMPS ★ ${state.economy.brassStamps} · MULT ×${state.economy.editionMult.toFixed(2)}${clampSeg}`,
+          { fontSize: fs(18), fontWeight: 'bold', letterSpacing: 1, fill: HEX.amber },
           b.centerX,
-          b.safeTop + 16,
+          b.safeTop + 18,
         ),
       );
     }
@@ -168,7 +175,7 @@ export class Wall2CrucibleScene implements BunkerWallScene {
     this.view.addChild(
       makeText(
         'SMELTING POT · MOLTEN LEAD',
-        { fontSize: 12, fontWeight: 'bold', letterSpacing: 2, fill: HEX.brassLight },
+        { fontSize: fs(17), fontWeight: 'bold', letterSpacing: 1.8, fill: HEX.brassLight },
         b.safeLeft + leftW / 2,
         topY + 24,
       ),
@@ -186,9 +193,9 @@ export class Wall2CrucibleScene implements BunkerWallScene {
       makeText(
         statusLabel,
         {
-          fontSize: 9.5,
+          fontSize: fs(14),
           fontWeight: 'bold',
-          letterSpacing: 0.8,
+          letterSpacing: 0.7,
           fill: graftingDisabled
             ? HEX.censorRed
             : alreadyUsed
@@ -444,7 +451,7 @@ export class Wall2CrucibleScene implements BunkerWallScene {
     this.view.addChild(
       makeText(
         `TYPE-DIE RACK · ${activeMax}/6 SLOTS OPEN`,
-        { fontSize: 12, fontWeight: 'bold', letterSpacing: 2, fill: HEX.brassLight },
+        { fontSize: fs(17), fontWeight: 'bold', letterSpacing: 1.8, fill: HEX.brassLight },
         rightX + rightW / 2,
         topY + 22,
       ),
@@ -547,7 +554,7 @@ export class Wall2CrucibleScene implements BunkerWallScene {
         this.view.addChild(
           makeText(
             die.name.toUpperCase(),
-            { fontSize: 10.5, fontWeight: 'bold', fill: HEX.amber },
+            { fontSize: fs(16), fontWeight: 'bold', fill: HEX.amber },
             sx + slotW / 2,
             sy + 38,
           ),
@@ -556,14 +563,14 @@ export class Wall2CrucibleScene implements BunkerWallScene {
           makeText(
             die.description,
             {
-              fontSize: 9,
+              fontSize: fs(13),
               fill: HEX.newsprint,
               wordWrap: true,
               wordWrapWidth: slotW - 16,
               align: 'center',
             },
             sx + slotW / 2,
-            sy + 66,
+            sy + 68,
           ),
         );
 

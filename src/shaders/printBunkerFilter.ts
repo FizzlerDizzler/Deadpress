@@ -81,20 +81,27 @@ void main(void) {
     col /= src.a;
   }
 
-  // 0. Wall 1 pitch-dark overhead tungsten spotlight falling hard to true black
+  // 0. Molten Lead Pot warm key light + Linotype workspace falling hard to true black
   if (uSpotlight > 0.5) {
-    // Wide enough to illuminate the Press, crown ticker, flank dials & lever/QUEUED lamp
-    // while keeping far corners and upper/rear void crushed to pure #000000.
-    float dPress = length((vScreenUv - vec2(0.50, 0.42)) * vec2(1.04, 1.32));
-    float pressPool = 1.0 - smoothstep(0.32, 0.64, dPress);
-    float dHands = length((vScreenUv - vec2(0.50, 0.80)) * vec2(1.08, 1.92));
-    float handsPool = (1.0 - smoothstep(0.24, 0.58, dHands)) * 0.94;
-    float light = clamp(max(pressPool, handsPool), 0.0, 1.0);
-    // Keep the top void pitch-black while cleanly lighting the Press crown ticker below y=0.06
-    float topFade = smoothstep(0.015, 0.085, vScreenUv.y);
-    light *= mix(0.22, 1.0, topFade);
-    vec3 warmTint = mix(vec3(0.90, 0.83, 0.78), vec3(1.10, 0.99, 0.86), light);
-    col = col * warmTint * pow(light, 1.05);
+    float furnacePulse = (uReducedFlashing > 0.5) ? 0.0 : sin(uTime * 3.1) * 0.024 + sin(uTime * 7.4) * 0.01;
+    // Left-flank Molten Lead Pot acting as the single warm orange-amber light source
+    float dPot = length((vScreenUv - vec2(0.19, 0.42)) * vec2(1.25, 1.38));
+    float potPool = clamp((1.0 - smoothstep(0.16, 0.62, dPot)) * (0.98 + furnacePulse), 0.0, 1.0);
+    // Main Linotype matrix / Quota register workspace pool fed by furnace spill
+    float dPress = length((vScreenUv - vec2(0.50, 0.40)) * vec2(0.92, 1.24));
+    float pressPool = 1.0 - smoothstep(0.30, 0.68, dPress);
+    // Operator keyboard & weathered hands spill
+    float dHands = length((vScreenUv - vec2(0.50, 0.80)) * vec2(0.96, 1.85));
+    float handsPool = (1.0 - smoothstep(0.24, 0.60, dHands)) * 0.94;
+    float light = clamp(max(max(pressPool, handsPool), potPool * 0.96), 0.0, 1.0);
+    // Keep top outer corners pitch-black while lighting giant Quota Register & center Editor toast
+    float topCenterMask = 1.0 - smoothstep(0.24, 0.42, abs(vScreenUv.x - 0.5));
+    float topFade = smoothstep(0.01, 0.055, vScreenUv.y);
+    light *= mix(mix(0.22, 0.96, topCenterMask), 1.0, topFade);
+    float potTintWeight = clamp(potPool * (1.0 - smoothstep(0.18, 0.68, vScreenUv.x)), 0.0, 1.0);
+    vec3 warmTint = mix(vec3(0.92, 0.84, 0.78), vec3(1.10, 0.99, 0.86), light);
+    warmTint = mix(warmTint, vec3(1.16, 0.96, 0.78), potTintWeight * 0.55);
+    col = col * warmTint * pow(light, 1.02);
     col *= smoothstep(0.008, 0.055, light);
   }
 

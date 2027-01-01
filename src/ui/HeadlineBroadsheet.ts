@@ -1,5 +1,5 @@
 import type { AudioBus } from '../audio/audioBus';
-import type { GameState, HeadlineReveal } from '../contracts';
+import type { GameState, HeadlineReveal, JamRunSnapshot } from '../contracts';
 
 export interface HeadlineBroadsheetCallbacks {
   onDismiss: () => void;
@@ -145,7 +145,12 @@ export class HeadlineBroadsheet {
     return this.open;
   }
 
-  public show(reveal: HeadlineReveal, state: GameState, isFinal: boolean): void {
+  public show(
+    reveal: HeadlineReveal,
+    state: GameState,
+    isFinal: boolean,
+    jamSnapshot?: JamRunSnapshot,
+  ): void {
     this.isFinal = isFinal;
     this.open = true;
 
@@ -177,10 +182,20 @@ export class HeadlineBroadsheet {
       ? 'FINAL EDITION — SHIFT SURVIVED'
       : 'CLEARED FOR DISTRIBUTION';
 
+    const extras: string[] = [];
+    if (jamSnapshot?.lastSurplusScrip && jamSnapshot.lastSurplusScrip > 0) {
+      extras.push(`SURPLUS SCRIP: +${jamSnapshot.lastSurplusScrip} ★`);
+    }
+    if (jamSnapshot?.lastQuotaReveal && jamSnapshot.lastQuotaReveal.jump > 0) {
+      extras.push(
+        `NEXT QUOTA: ${jamSnapshot.lastQuotaReveal.newQuota} (+${jamSnapshot.lastQuotaReveal.jump})`,
+      );
+    }
     this.statsEl.textContent =
       `FINGERS LOST: ${state.hands.totalFingersLost}/10  ·  ` +
       `BRASS STAMPS: ${state.economy.brassStamps} ★  ·  ` +
-      `EDITION MULT: ×${state.economy.editionMult.toFixed(2)}`;
+      `EDITION MULT: ×${state.economy.editionMult.toFixed(2)}` +
+      (extras.length > 0 ? `  ·  ${extras.join('  ·  ')}` : '');
 
     if (isFinal) {
       this.primaryBtn.textContent = 'BEGIN NEW SHIFT [ENTER]';

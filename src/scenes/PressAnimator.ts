@@ -65,6 +65,7 @@ export class PressAnimator {
   private readonly juice: StageJuiceHooks;
   private readonly onRollingTally?: (deltaImpressions: number) => void;
   private readonly onSequenceComplete?: () => void;
+  private readonly onPullPayout?: (pull: PullResult) => void;
 
   private geom: MatrixGeometry | null = null;
   private reels: ReelColumnVisual[] = [];
@@ -76,6 +77,7 @@ export class PressAnimator {
 
   private glyphCatalog: Partial<Readonly<Record<GlyphId, GlyphDef>>> = {};
   private glyphOrder: GlyphId[] = [];
+  private maniculeValueOverride: number | null = null;
   private reducedFlashing = false;
 
   private phase: PressAnimPhase = 'idle';
@@ -98,10 +100,12 @@ export class PressAnimator {
     juice: StageJuiceHooks,
     onRollingTally?: (deltaImpressions: number) => void,
     onSequenceComplete?: () => void,
+    onPullPayout?: (pull: PullResult) => void,
   ) {
     this.juice = juice;
     this.onRollingTally = onRollingTally;
     this.onSequenceComplete = onSequenceComplete;
+    this.onPullPayout = onPullPayout;
   }
 
   public getPhase(): PressAnimPhase {
@@ -132,10 +136,11 @@ export class PressAnimator {
   }
 
   /** Rebuilds reel geometry whenever the viewport resizes or Wall 1 redraws. */
-  public build(state: GameState, geom: MatrixGeometry): void {
+  public build(state: GameState, geom: MatrixGeometry, maniculeValue?: number): void {
     this.geom = geom;
     this.glyphCatalog = state.glyphCatalog;
     this.glyphOrder = Object.keys(state.glyphCatalog);
+    this.maniculeValueOverride = typeof maniculeValue === 'number' ? maniculeValue : null;
     this.reducedFlashing = state.settings.reducedFlashing;
 
     // Reset display list cleanly (preserving animation phase timers if mid-pull).
@@ -210,19 +215,23 @@ export class PressAnimator {
         const symbol = makeText(
           '•',
           {
-            fontFamily: FONT_STACK.serif,
-            fontSize: Math.max(18, Math.min(36, Math.round(geom.cellH * 0.45))),
+            fontFamily: FONT_STACK.glyph,
+            fontSize: Math.max(24, Math.min(54, Math.round(geom.cellH * 0.5))),
             fontWeight: 'bold',
             fill: HEX.amber,
           },
           geom.colW / 2,
-          geom.cellH * 0.4,
+          geom.cellH * 0.42,
         );
         const label = makeText(
           '',
-          { fontSize: geom.cellH < 72 ? 7.5 : 8.5, fill: HEX.newsprintDim },
+          {
+            fontSize: Math.max(11, Math.min(16, Math.round(geom.cellH * 0.145))),
+            fontWeight: 'bold',
+            fill: HEX.newsprintDim,
+          },
           geom.colW / 2,
-          geom.cellH - (geom.cellH < 72 ? 9 : 12),
+          geom.cellH - Math.max(11, Math.round(geom.cellH * 0.135)),
         );
         const rowWrap = new Container();
         rowWrap.position.set(0, slot * (geom.cellH + geom.rowGap));
@@ -253,17 +262,23 @@ export class PressAnimator {
     const col5X = geom.x + 4 * (geom.colW + geom.colGap);
     const slowTag = new Container();
     const tagBg = new Graphics();
+    const tagH = Math.max(20, Math.round(geom.cellAreaY - geom.y - 3));
     tagBg
-      .roundRect(col5X, geom.y, geom.colW, 19, 2)
+      .roundRect(col5X, geom.y, geom.colW, tagH, 2)
       .fill({ color: HEX.amber })
       .stroke({ color: HEX.ironDark, width: 1 });
     slowTag.addChild(
       tagBg,
       makeText(
         'SLOW ROLL 65%',
-        { fontSize: 8.5, fontWeight: 'bold', fill: HEX.ironDark, letterSpacing: 0.6 },
+        {
+          fontSize: Math.max(10, Math.min(14, Math.round(geom.cellH * 0.13))),
+          fontWeight: 'bold',
+          fill: HEX.ironDark,
+          letterSpacing: 0.5,
+        },
         col5X + geom.colW / 2,
-        geom.y + 9.5,
+        geom.y + tagH / 2,
       ),
     );
     slowTag.visible = this.slowRollActive;
@@ -277,11 +292,14 @@ export class PressAnimator {
   }
 
   /** Kicks off the animated pull sequence whenever `state.lastPull.pullIndex` advances. */
-  public startPull(result: PullResult, state: GameState): void {
+  public startPull(result: PullResult, state: GameState, maniculeValue?: number): void {
     this.lastKnownPullIndex = result.pullIndex;
     this.activePull = result;
     this.glyphCatalog = state.glyphCatalog;
     this.glyphOrder = Object.keys(state.glyphCatalog);
+    if (typeof maniculeValue === 'number') {
+      this.maniculeValueOverride = maniculeValue;
+    }
     this.reducedFlashing = state.settings.reducedFlashing;
     this.rollingTotal = 0;
     this.cascadeIndex = -1;
@@ -338,39 +356,67 @@ export class PressAnimator {
     const h = this.geom.cellH;
 
     cell.bg.clear();
+    // Notched brass Linotype matrix block inside machined iron drop channel
     cell.bg
-      .roundRect(4, 3, w - 8, h - 6, 2)
+      .roundRect(4, 3, w - 8, h - 6, 3)
       .fill({
         color: isHazard ? HEX.censorRedDark : highlighted ? HEX.amberDim : HEX.ironMid,
       })
       .stroke({
         color: isHazard ? HEX.censorRed : highlighted ? HEX.lampHot : HEX.brassDark,
-        width: highlighted || isHazard ? 2 : 1.2,
+        width: highlighted || isHazard ? 2.4 : 1.4,
       });
-    // Crisp top bevel catching warm overhead tungsten key light
-    cell.bg.rect(6, 4, w - 12, 2).fill({
+
+    // Brass matrix upper alignment lugs & center V-notch teeth
+    const toothY = 3;
+    cell.bg.rect(8, toothY, Math.max(10, w * 0.16), 4).fill({
       color: isHazard ? HEX.censorRed : highlighted ? HEX.lampHot : HEX.brass,
-      alpha: highlighted ? 0.55 : 0.24,
+      alpha: 0.72,
     });
+    cell.bg.rect(w - 8 - Math.max(10, w * 0.16), toothY, Math.max(10, w * 0.16), 4).fill({
+      color: isHazard ? HEX.censorRed : highlighted ? HEX.lampHot : HEX.brass,
+      alpha: 0.72,
+    });
+    cell.bg
+      .poly([w / 2 - 10, toothY, w / 2 + 10, toothY, w / 2, toothY + 7])
+      .fill({ color: HEX.trueBlack, alpha: 0.8 });
+
+    // Molten-pot warm rim light kissing the left bevel of each brass matrix
+    cell.bg.rect(5, 5, 3, h - 10).fill({
+      color: isHazard ? HEX.censorRed : HEX.moltenOrange,
+      alpha: highlighted ? 0.55 : 0.28,
+    });
+
+    // Bold diagonal censor smear stripes on Redacted Bar hazards
+    if (isHazard) {
+      for (let sx = 12; sx < w - 12; sx += 18) {
+        cell.bg
+          .moveTo(sx, 8)
+          .lineTo(sx - 8, h - 8)
+          .stroke({ color: HEX.trueBlack, width: 4, alpha: 0.52 });
+      }
+    }
+
     // Bottom recessed seam shadow
-    cell.bg.rect(6, h - 6, w - 12, 2).fill({
+    cell.bg.rect(6, h - 6, w - 12, 2.5).fill({
       color: HEX.trueBlack,
-      alpha: 0.5,
+      alpha: 0.58,
     });
 
     // Subtle vertical motion streak while spinning
     if (isSpinning) {
-      cell.bg.rect(10, 8, w - 20, h - 16).fill({ color: HEX.amber, alpha: 0.04 });
+      cell.bg.rect(10, 8, w - 20, h - 16).fill({ color: HEX.moltenOrange, alpha: 0.05 });
     }
 
     const symText = def?.symbol ?? '?';
-    const baseFont = Math.max(18, Math.min(36, Math.round(h * 0.45)));
+    const baseFont = Math.max(24, Math.min(54, Math.round(h * 0.5)));
     cell.symbol.text = symText;
+    cell.symbol.style.fontFamily = FONT_STACK.glyph;
     cell.symbol.style.fontSize =
       symText.length >= 3
-        ? Math.round(baseFont * 0.56)
+        ? Math.round(baseFont * 0.54)
         : symText.length === 2
-          ? Math.round(baseFont * 0.76)
+          ? Math.round(baseFont * 0.78)
           : baseFont;
     cell.symbol.style.fill = isHazard
       ? HEX.censorRed
@@ -378,12 +424,29 @@ export class PressAnimator {
         ? HEX.newsprint
         : HEX.lampHot;
 
-    cell.label.text = isSpinning
-      ? ''
-      : def
-        ? `${def.name.toUpperCase()} (${def.baseValue})`
-        : glyphId;
-    cell.label.style.fill = isHazard ? HEX.newsprint : HEX.newsprintDim;
+    const displayedVal =
+      glyphId === 'slug_manicule' && this.maniculeValueOverride !== null
+        ? this.maniculeValueOverride
+        : def?.baseValue;
+    const rawName = def ? def.name.toUpperCase() : glyphId.toUpperCase();
+    cell.label.text = isSpinning ? '' : `${rawName} (${displayedVal ?? 0})`;
+    const baseLabelSize = Math.max(11, Math.min(16, Math.round(h * 0.145)));
+    cell.label.style.fontSize = baseLabelSize;
+    cell.label.style.fill = isHazard || highlighted ? HEX.newsprint : HEX.brassLight;
+    // Clamp label font size dynamically so long names like DOUBLE DAGGER (9) never clip
+    if (!isSpinning) {
+      const maxLabelW = w - 16;
+      if (cell.label.width > maxLabelW && cell.label.width > 0) {
+        const fitted = Math.max(9, Math.floor((baseLabelSize * maxLabelW) / cell.label.width));
+        cell.label.style.fontSize = fitted;
+      }
+      if (highlighted) {
+        const pillH = Math.max(14, Number(cell.label.style.fontSize) + 5);
+        cell.bg
+          .roundRect(7, cell.label.y - pillH / 2, w - 14, pillH, 2)
+          .fill({ color: HEX.trueBlack, alpha: 0.72 });
+      }
+    }
   }
 
   private paintColumnRest(
@@ -449,23 +512,24 @@ export class PressAnimator {
     const summary = pull.triggeredEffects
       .map((e) => `${e.label}: ${e.deltaDescription}`)
       .join('  ·  ');
-    const clipped = summary.length > 78 ? `${summary.slice(0, 75)}…` : summary;
+    const clipped = summary.length > 74 ? `${summary.slice(0, 71)}…` : summary;
     const totalW =
       PRESS_COLS * this.geom.colW + (PRESS_COLS - 1) * this.geom.colGap;
+    const fontSize = Math.max(12, Math.min(16, Math.round(this.geom.cellAreaH * 0.044)));
     const bx = this.geom.x + totalW / 2;
-    const by = this.geom.cellAreaY + this.geom.cellAreaH - 54;
-    const bw = Math.min(totalW - 24, Math.max(220, clipped.length * 6.8 + 30));
-    const bh = 22;
+    const by = this.geom.cellAreaY + this.geom.cellAreaH - 64;
+    const bw = Math.min(totalW - 24, Math.max(260, clipped.length * (fontSize * 0.62) + 32));
+    const bh = fontSize + 14;
 
     const g = new Graphics();
     g.roundRect(bx - bw / 2, by - bh / 2, bw, bh, 3)
-      .fill({ color: HEX.ironDark, alpha: 0.94 })
-      .stroke({ color: HEX.brass, width: 1.2 });
+      .fill({ color: HEX.ironDark, alpha: 0.96 })
+      .stroke({ color: HEX.brass, width: 1.5 });
     this.effectsGroup.addChild(g);
     this.effectsGroup.addChild(
       makeText(
         clipped,
-        { fontSize: 9.5, fontWeight: 'bold', letterSpacing: 0.5, fill: HEX.amber },
+        { fontSize, fontWeight: 'bold', letterSpacing: 0.5, fill: HEX.amber },
         bx,
         by,
       ),
@@ -477,20 +541,21 @@ export class PressAnimator {
     if (!this.geom) return;
     const totalW =
       PRESS_COLS * this.geom.colW + (PRESS_COLS - 1) * this.geom.colGap;
+    const fontSize = Math.max(14, Math.min(20, Math.round(this.geom.cellAreaH * 0.056)));
     const bx = this.geom.x + totalW / 2;
-    const by = this.geom.cellAreaY + this.geom.cellAreaH - 22;
-    const bw = Math.min(totalW - 24, Math.max(250, text.length * 9.5 + 42));
-    const bh = 32;
+    const by = this.geom.cellAreaY + this.geom.cellAreaH - 26;
+    const bw = Math.min(totalW - 24, Math.max(290, text.length * (fontSize * 0.66) + 46));
+    const bh = fontSize + 18;
 
     const g = new Graphics();
     g.roundRect(bx - bw / 2, by - bh / 2, bw, bh, 4)
-      .fill({ color: bgHex, alpha: 0.96 })
-      .stroke({ color: borderHex, width: 2 });
+      .fill({ color: bgHex, alpha: 0.97 })
+      .stroke({ color: borderHex, width: 2.2 });
     this.bannerGroup.addChild(g);
     this.bannerGroup.addChild(
       makeText(
         text,
-        { fontSize: 11.5, fontWeight: 'bold', letterSpacing: 1.4, fill: HEX.newsprint },
+        { fontSize, fontWeight: 'bold', letterSpacing: 1.2, fill: HEX.newsprint },
         bx,
         by,
       ),
@@ -502,7 +567,7 @@ export class PressAnimator {
     const g = this.highlightLayer;
     g.clear();
 
-    // Connecting ink line through hit cells
+    // Hot glowing brass assembler lock-up bar connecting matched matrices
     if (hit.cells.length >= 2) {
       for (let i = 0; i < hit.cells.length - 1; i += 1) {
         const a = hit.cells[i];
@@ -515,30 +580,41 @@ export class PressAnimator {
           this.geom.x + b.col * (this.geom.colW + this.geom.colGap) + this.geom.colW / 2;
         const by =
           this.geom.cellAreaY + b.row * (this.geom.cellH + this.geom.rowGap) + this.geom.cellH / 2;
+        // Outer molten-orange glow rail
         g.moveTo(ax, ay).lineTo(bx, by).stroke({
-          color: HEX.amber,
-          width: 4,
-          alpha: 0.45,
+          color: HEX.moltenOrange,
+          width: 14,
+          alpha: this.reducedFlashing ? 0.18 : 0.3,
+        });
+        // Inner bright brass assembler composing rail
+        g.moveTo(ax, ay).lineTo(bx, by).stroke({
+          color: HEX.lampHot,
+          width: 5,
+          alpha: 0.78,
         });
       }
     }
 
-    // Glowing amber brass brackets on each matched cell
+    // Glowing molten-amber lock-up brackets on every matched matrix cell
     for (const c of hit.cells) {
       const cx = this.geom.x + c.col * (this.geom.colW + this.geom.colGap) + 2;
       const cy = this.geom.cellAreaY + c.row * (this.geom.cellH + this.geom.rowGap) + 2;
       const cw = this.geom.colW - 4;
       const ch = this.geom.cellH - 4;
-      g.roundRect(cx, cy, cw, ch, 3).stroke({ color: HEX.amber, width: 3 });
-      g.roundRect(cx + 3, cy + 3, cw - 6, ch - 6, 2).fill({
-        color: HEX.amber,
-        alpha: this.reducedFlashing ? 0.1 : 0.18,
+      g.roundRect(cx, cy, cw, ch, 3).stroke({ color: HEX.moltenCore, width: 4 });
+      g.roundRect(cx + 3, cy + 3, cw - 6, ch - 6, 2).stroke({
+        color: HEX.lampHot,
+        width: 1.6,
+      });
+      g.roundRect(cx + 4, cy + 4, cw - 8, ch - 8, 2).fill({
+        color: HEX.moltenOrange,
+        alpha: this.reducedFlashing ? 0.1 : 0.2,
       });
     }
 
     // Floating score tally plate
     const banner = `+${hit.score}  ·  ${hit.patternName.toUpperCase()} (×${hit.patternMult})`;
-    this.showCenterBanner(banner, HEX.amber, HEX.ironDark);
+    this.showCenterBanner(banner, HEX.lampHot, HEX.ironDark);
   }
 
   private renderBlackoutShutter(pull: PullResult): void {
@@ -567,26 +643,28 @@ export class PressAnimator {
       ? `+${pull.bonusPullsGranted} BONUS PULLS GRANTED`
       : `${pull.impressionsBurned} UNBANKED IMPRESSIONS BURNED (${pull.redactedCount} REDACTED BARS)`;
 
+    const titleSize = Math.max(17, Math.min(26, Math.round(this.geom.cellAreaH * 0.072)));
+    const subSize = Math.max(13, Math.min(18, Math.round(this.geom.cellAreaH * 0.05)));
     this.blackoutLayer.addChild(
       makeText(
         title,
         {
           fontFamily: FONT_STACK.serif,
-          fontSize: 18,
+          fontSize: titleSize,
           fontWeight: 'bold',
           letterSpacing: 2,
           fill: pull.blackoutBypassedByDieId ? HEX.amber : HEX.censorRed,
         },
         cx,
-        cy - 14,
+        cy - 18,
       ),
     );
     this.blackoutLayer.addChild(
       makeText(
         sub,
-        { fontSize: 11.5, fontWeight: 'bold', fill: HEX.newsprint, letterSpacing: 1 },
+        { fontSize: subSize, fontWeight: 'bold', fill: HEX.newsprint, letterSpacing: 1 },
         cx,
-        cy + 16,
+        cy + 18,
       ),
     );
   }
@@ -618,10 +696,12 @@ export class PressAnimator {
       this.juice.triggerCameraJolt(12);
       this.juice.triggerRedFlash(pull.blackoutBypassedByDieId ? 0.2 : 0.72);
       this.renderBlackoutShutter(pull);
+      this.onPullPayout?.(pull);
       return;
     }
 
     if (pull.patternHits.length === 0) {
+      this.onPullPayout?.(pull);
       this.finishSequence();
       return;
     }
@@ -647,9 +727,10 @@ export class PressAnimator {
       this.showEffectsBanner(pull);
       this.showCenterBanner(
         `STAMPED +${pull.totalImpressions} IMP · ${pull.patternHits.length} PATTERN${pull.patternHits.length > 1 ? 'S' : ''}`,
-        HEX.amber,
+        HEX.lampHot,
         HEX.amberDim,
       );
+      this.onPullPayout?.(pull);
       this.phase = 'final_hold';
       this.phaseTimer = 0;
     } else {

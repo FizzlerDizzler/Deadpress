@@ -465,6 +465,39 @@ export class AudioBus {
     });
   }
 
+  /** Metallic galley-chute slide clank + hot lead steam hiss when a slug ejects. */
+  public playSlugEjectHiss(scored = true): void {
+    const bus = this.getReadyBus();
+    if (!bus) return;
+    playImpactThump(bus.ctx, bus.dest, scored ? 168 : 118, 52, 0.09, scored ? 0.28 : 0.16);
+    playMetallicBell(bus.ctx, bus.dest, scored ? 490 : 280, scored ? 0.14 : 0.08, scored ? 0.1 : 0.05, 0.015);
+    playNoiseBurst(bus.ctx, bus.dest, {
+      durationSec: scored ? 0.34 : 0.12,
+      filterType: 'bandpass',
+      startFreqHz: scored ? 3200 : 1900,
+      endFreqHz: scored ? 1600 : 900,
+      q: 1.7,
+      gainPeak: scored ? 0.16 : 0.08,
+      delaySec: 0.04,
+      attackSec: 0.02,
+    });
+  }
+
+  /** Crisp mechanical Linotype keycap clack for HOLD keys & keyboard controls. */
+  public playKeyClack(): void {
+    const bus = this.getReadyBus();
+    if (!bus) return;
+    playNoiseBurst(bus.ctx, bus.dest, {
+      durationSec: 0.022,
+      filterType: 'highpass',
+      startFreqHz: 2200,
+      q: 1.4,
+      gainPeak: 0.14,
+      attackSec: 0.001,
+    });
+    playImpactThump(bus.ctx, bus.dest, 320, 120, 0.032, 0.1);
+  }
+
   /** Heavy iron toggle switch snap for Wall 4 Breaker Panel. */
   public playBreakerSnap(): void {
     const bus = this.getReadyBus();
