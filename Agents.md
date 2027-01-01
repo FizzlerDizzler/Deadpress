@@ -1,0 +1,28 @@
+# AGENTS.md — DEADPRESS Dual-Agent Coordination Contract
+
+## Project Summary
+DEADPRESS is a TypeScript + Vite + PixiJS first-person industrial print-bunker roguelite.
+Read `DEADPRESS_GDD.md` before writing code. Never reuse casino/fruit slot, cabin, or animal-card motifs.
+
+## Shared Repository
+- GitHub Repo: https://github.com/FizzlerDizzler/Deadpress
+- Git Remote: https://github.com/FizzlerDizzler/Deadpress.git
+- VS Code Web: https://vscode.dev/github/FizzlerDizzler/Deadpress
+
+## Strict Folder Ownership (No Cross-Boundary Edits Without PR)
+- **Google Antigravity** owns: `src/contracts/` (lead), `src/scenes/`, `src/ui/`, `src/audio/`, `src/shaders/`, `index.html`.
+- **Grok Build** owns: `src/engine/`, `src/data/`, `sim/`, `tests/`.
+
+## Architectural Rules
+1. `src/engine/` MUST remain 100% pure TypeScript with ZERO DOM, Canvas, PixiJS, or Web Audio imports so headless Vitest simulations run in Node.
+2. All engine randomness MUST use the seeded PRNG in `src/engine/rng.ts` (never `Math.random()`).
+3. All communication between `src/ui/` and `src/engine/` MUST use the types in `src/contracts/types.ts` (including `HandState` and finger-penalty hooks).
+4. Never hardcode Glyph values, Die effects, Finger penalties, or Quota numbers in UI components; read everything from engine state and `src/data/*.json`.
+
+## Branching & Verification Commands
+- Antigravity branch prefix: `feat/ag-*` or `fix/ag-*`
+- Grok Build branch prefix: `feat/gb-*` or `fix/gb-*`
+- Before opening any PR, run:
+  - `npm run typecheck`
+  - `npm run test` (Grok Build must also run `npm run test:sim`)
+  - `npm run build` (Antigravity must verify rendered output in browser)
