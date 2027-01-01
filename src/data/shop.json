@@ -24,5 +24,11 @@
     "name": "Bypass Fuse",
     "description": "Absorbs 1 Censor Blackout this Edition and grants +3 Pulls.",
     "stampCost": 3
+  },
+  "brassClamp": {
+    "id": "brass_clamp",
+    "name": "Brass Clamp",
+    "description": "+1 column clamp, up to 5. Each held column adds jam heat.",
+    "quotaFraction": 0.02
   }
 }

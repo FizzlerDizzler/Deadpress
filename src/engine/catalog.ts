@@ -18,15 +18,56 @@ import type {
 } from '../contracts/types';
 
 export const CORE_GLYPH_IDS = [
-  'slug_dot',
+  'slug_fleuron',
   'slug_sec',
-  'slug_cog',
   'slug_amp',
   'slug_dag',
-  'slug_eye',
-  'slug_crown',
+  'slug_ddag',
+  'slug_bolt',
+  'slug_manicule',
+  'slug_sunburst',
+  'slug_asterism',
   'hazard_red',
 ] as const;
+
+export const FILLER_GLYPH_ID: GlyphId = 'slug_fleuron';
+export const MANICULE_GLYPH_ID: GlyphId = 'slug_manicule';
+export const ASTERISM_GLYPH_ID: GlyphId = 'slug_asterism';
+export const BOLT_GLYPH_ID: GlyphId = 'slug_bolt';
+export const DAGGER_GLYPH_ID: GlyphId = 'slug_dag';
+export const DOUBLE_DAGGER_GLYPH_ID: GlyphId = 'slug_ddag';
+export const STARTING_CLAMPS = 2;
+export const MAX_CLAMPS = 5;
+export const HOLD_HEAT_PER_CLAMP = 0.12;
+export const HOLD_JAM_BY_COUNT = [0, 0.08, 0.18, 0.34, 0.55, 0.86] as const;
+export const CLAMP_QUOTA_FRACTION = 0.02;
+
+export function holdRefusalReason(clampCount: number): string {
+  return `CLAMP LIMIT: ${clampCount}`;
+}
+
+export function clampPriceForQuota(quota: number): number {
+  return Math.max(2, Math.round(quota * CLAMP_QUOTA_FRACTION));
+}
+
+export function holdJamChance(heldCount: number): number {
+  const n = Math.max(0, Math.min(5, Math.floor(heldCount)));
+  return HOLD_JAM_BY_COUNT[n] ?? 0;
+}
+
+/** Typical unheld pull pays about 30 Impressions. A locked full sheet is priced against that. */
+export const FULL_SCREEN_REPRINT_TARGET = 34;
+
+export function fullScreenReprintJam(fullScreenScore: number): number {
+  if (fullScreenScore <= 0) return holdJamChance(5);
+  const jam = 1 - FULL_SCREEN_REPRINT_TARGET / fullScreenScore;
+  return Math.min(0.985, Math.max(holdJamChance(5), jam));
+}
+
+export function clampReadout(clampsOwned: number, heldCount: number, jamChance = holdJamChance(heldCount)): string {
+  const pct = Math.round(jamChance * 100);
+  return `CLAMP ${clampsOwned}/${MAX_CLAMPS} — +${pct}% JAM`;
+}
 
 export const CORE_PATTERN_IDS = [
   'row_3',
@@ -92,6 +133,13 @@ export interface QuotaCatalogFile {
   maxTriggerSteps: number;
   modes: CycleModeConfig[];
   editions: QuotaEditionDef[];
+  quotaCurve?: {
+    firstQuota: number;
+    baseJump: number;
+    quadraticDivisor: number;
+    swing: number;
+    surplusScripDivisor: number;
+  };
 }
 
 function assert(condition: unknown, message: string): asserts condition {
@@ -212,6 +260,10 @@ export interface TickerCatalog {
   finger_lost: string[];
   quota_barely: string[];
   shop_buy: string[];
+  manicule_hit: string[];
+  asterism_jackpot: string[];
+  hold_refused: string[];
+  quota_reveal: string[];
   editionStart: string[];
   cycleCommit: string[];
   proofWarn: string[];
@@ -241,6 +293,7 @@ export interface ShopCatalog {
   restockInkCost: number;
   cylinderUpgrades: CylinderUpgradeDef[];
   bypassFuse: { id: string; name: string; description: string; stampCost: number };
+  brassClamp?: { id: string; name: string; description: string; quotaFraction: number };
 }
 
 export const TICKER: TickerCatalog = tickerJson as TickerCatalog;

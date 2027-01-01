@@ -37,7 +37,13 @@ export {
   severFinger,
 } from './handState';
 export { createDeadpressEngine, createRunManager } from './runManager';
-export { composeHeadline } from './headline';
+export { composeHeadline, headlineBankSize } from './headline';
+export {
+  rollFirstQuota,
+  rollNextQuota,
+  surplusScrip,
+} from './quotaCurve';
+export type { QuotaReveal } from './quotaCurve';
 export type {
   EditorLineEvent,
   EditorTrigger,
@@ -45,6 +51,7 @@ export type {
   HeadlineReveal,
   JamEngineEvents,
   JamRunSnapshot,
+  QuotaRevealEvent,
 } from './jamTypes';
 export type { RunManager } from './runManager';
 export { DIE_CATALOG, DIE_LIST, QUOTAS, getDie, validateDieCatalog, validateQuotaCatalog } from './catalog';

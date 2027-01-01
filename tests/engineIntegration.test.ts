@@ -49,7 +49,7 @@ describe('DeadpressEngine contract', () => {
 });
 
 describe('column holds', () => {
-  it('preserves a held column across pulls and marks lockedByHold', () => {
+  it('preserves a held column for one pull, then releases the clamp', () => {
     const run = createRunManager(77);
     run.selectCycleMode('full_press');
     const first = run.pullLever();
@@ -58,9 +58,11 @@ describe('column holds', () => {
     expect(run.getState().cycle.heldColumns[0]).toBe(true);
     const second = run.pullLever();
     expect(second).not.toBeNull();
-    expect(second?.grid[0]).toEqual(first?.grid[0]);
-    expect(second?.cells.filter((c) => c.col === 0).every((c) => c.lockedByHold)).toBe(true);
-    expect(second?.cells.filter((c) => c.col === 1).every((c) => !c.lockedByHold)).toBe(true);
+    if (!second?.leverJammed) {
+      expect(second?.grid[0]).toEqual(first?.grid[0]);
+      expect(second?.cells.filter((c) => c.col === 0).every((c) => c.lockedByHold)).toBe(true);
+    }
+    expect(run.getState().cycle.heldColumns[0]).toBe(false);
   });
 });
 

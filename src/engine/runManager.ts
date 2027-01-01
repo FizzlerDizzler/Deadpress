@@ -26,10 +26,41 @@ import {
   type ScoringPatternHit,
   type TriggeredEffectLog,
 } from '../contracts/types';
-import { DIE_CATALOG, DIE_LIST, GLYPH_CATALOG, PATTERN_CATALOG, QUOTAS, SHOP, getDie } from './catalog';
+import {
+  ASTERISM_GLYPH_ID,
+  DIE_CATALOG,
+  DIE_LIST,
+  GLYPH_CATALOG,
+  MANICULE_GLYPH_ID,
+  MAX_CLAMPS,
+  PATTERN_CATALOG,
+  fullScreenReprintJam,
+  QUOTAS,
+  SHOP,
+  STARTING_CLAMPS,
+  clampPriceForQuota,
+  clampReadout,
+  getDie,
+  holdJamChance,
+  holdRefusalReason,
+} from './catalog';
+import {
+  DEFAULT_QUOTA_CURVE,
+  rollFirstQuota,
+  rollNextQuota,
+  surplusScrip,
+  type QuotaCurveDef,
+} from './quotaCurve';
+import { maniculeScaledValue, maniculeStrength } from './pressResolver';
 import { makeTickerMessage, pickTickerLine, type TickerPool } from './ticker';
 import { composeHeadline } from './headline';
-import type { EditorTrigger, HeadlineReveal, JamEngineEvents, JamRunSnapshot } from './jamTypes';
+import type {
+  EditorTrigger,
+  HeadlineReveal,
+  JamEngineEvents,
+  JamRunSnapshot,
+  QuotaRevealEvent,
+} from './jamTypes';
 import type { TickerMessage, TickerSpeaker } from '../contracts/types';
 import {
   applyBloodInkRate,
@@ -37,7 +68,7 @@ import {
   createHandState,
   severFinger,
 } from './handState';
-import { resolvePressPull } from './pressResolver';
+import { resolvePressPull, scorePressGrid } from './pressResolver';
 import { createRng, type SeededRng } from './rng';
 
 const DEFAULT_SETTINGS: AccessibilitySettings = {
@@ -84,7 +115,12 @@ function createDispatchBoard(edition: number): DispatchBoardState {
   return { visible: false, currentEdition: edition, nodes, selectedNodeId: null };
 }
 
-function rollShopOffers(rng: SeededRng, restocksUsed: number, canPurchase: boolean): DumbwaiterState {
+function rollShopOffers(
+  rng: SeededRng,
+  restocksUsed: number,
+  canPurchase: boolean,
+  clampOffer?: DumbwaiterOffer | null,
+): DumbwaiterState {
   const pool: DumbwaiterOffer[] = [
     ...DIE_LIST.map((die) => ({
       offerId: `offer_${die.id}`,
@@ -126,6 +162,9 @@ function rollShopOffers(rng: SeededRng, restocksUsed: number, canPurchase: boole
     used.add(offer.offerId);
     picked.push(offer);
   }
+  if (clampOffer && picked.length > 0) {
+    picked[picked.length - 1] = clampOffer;
+  }
   return {
     offers: picked,
     restockInkCost: SHOP.restockInkCost,
@@ -154,12 +193,14 @@ function instantiateDie(dieId: string, slotIndex: number, seq: number): DieInsta
   };
 }
 
-function makeQuota(editionNumber: number): EditionQuota {
+function quotaCurve(): QuotaCurveDef {
+  return QUOTAS.quotaCurve ?? DEFAULT_QUOTA_CURVE;
+}
+
+function makeQuota(editionNumber: number, finalQuota: number): EditionQuota {
   const row =
     QUOTAS.editions.find((e) => e.editionNumber === editionNumber) ??
     QUOTAS.editions[QUOTAS.editions.length - 1];
-  const scale = editionNumber > QUOTAS.editions.length ? editionNumber / QUOTAS.editions.length : 1;
-  const finalQuota = Math.round(row.finalQuota * scale);
   const t1 = Math.round(finalQuota * QUOTAS.proofCheckCycle1Ratio);
   const t2 = Math.round(finalQuota * QUOTAS.proofCheckCycle2Ratio);
   const proofChecks: ProofCheck[] = [
@@ -246,6 +287,7 @@ function effectAmount(
 
 export interface RunManager extends DeadpressEngine {
   grantDie(dieId: string): boolean;
+  grantClamp(): boolean;
   startNextCycle(mode?: CycleMode): void;
   subscribeJam(events: JamEngineEvents): () => void;
   getJamSnapshot(): JamRunSnapshot;
@@ -266,6 +308,13 @@ export function createRunManager(initialSeed = 192401): RunManager {
   let cylinderEditionBonus = 0;
   let editionHits: ScoringPatternHit[] = [];
   let lastHeadline: HeadlineReveal | null = null;
+  let usedHeadlines = new Set<string>();
+  let clampsOwned = STARTING_CLAMPS;
+  let lastHoldRefusal: string | null = null;
+  let lastQuotaReveal: QuotaRevealEvent | null = null;
+  let lastSurplusScrip = 0;
+  let boltPullsThisCycle = 0;
+  let timesFulfilled = 0;
   let state: GameState = createInitialState(seed);
   const listeners = new Set<EngineEvents>();
   const jamListeners = new Set<JamEngineEvents>();
@@ -275,8 +324,38 @@ export function createRunManager(initialSeed = 192401): RunManager {
     for (const listener of listeners) listener.onStateChanged?.(state);
   }
 
+  function fingersRemaining(): number {
+    return state.hands.effectiveLeftFingers + state.hands.effectiveRightFingers;
+  }
+
+  function currentHoldJam(held: number): number {
+    const grid = state.lastPull?.grid;
+    const full = held >= 5 && grid && grid.every((col) => col.every((cell) => cell === grid[0][0]));
+    if (full && grid) {
+      return fullScreenReprintJam(
+        scorePressGrid(grid, { pullIndex: 1, fingersRemaining: fingersRemaining() }).rawImpressions,
+      );
+    }
+    return holdJamChance(held);
+  }
+
+  function currentClampOffer(): DumbwaiterOffer | null {
+    if (clampsOwned >= MAX_CLAMPS || !SHOP.brassClamp) return null;
+    return {
+      offerId: 'offer_brass_clamp',
+      kind: 'cylinder_upgrade',
+      name: SHOP.brassClamp.name,
+      description: `${SHOP.brassClamp.description} Price scales with the quota.`,
+      currency: 'stamps',
+      cost: clampPriceForQuota(state?.quota.finalQuota ?? quotaCurve().firstQuota),
+      sold: false,
+    };
+  }
+
   function createInitialState(runSeed: number): GameState {
-    const quota = makeQuota(1);
+    const firstQuota = rollFirstQuota(rng, quotaCurve());
+    const quota = makeQuota(1, firstQuota);
+    lastQuotaReveal = { editionNumber: 1, oldQuota: 0, newQuota: firstQuota, jump: firstQuota };
     return {
       seed: runSeed,
       phase: 'cycle_select',
@@ -296,7 +375,15 @@ export function createRunManager(initialSeed = 192401): RunManager {
       equippedDies: [],
       columnGrafts: [],
       livingSlugs: [],
-      dumbwaiter: rollShopOffers(rng, 0, false),
+      dumbwaiter: rollShopOffers(rng, 0, false, {
+        offerId: 'offer_brass_clamp',
+        kind: 'cylinder_upgrade',
+        name: SHOP.brassClamp?.name ?? 'Brass Clamp',
+        description: SHOP.brassClamp?.description ?? '+1 column clamp',
+        currency: 'stamps',
+        cost: clampPriceForQuota(quota.finalQuota),
+        sold: false,
+      }),
       dispatchBoard: createDispatchBoard(1),
       bunkerPuzzle: createPuzzleState(),
       lastPull: null,
@@ -347,7 +434,7 @@ export function createRunManager(initialSeed = 192401): RunManager {
   }
 
   function revealHeadline(): void {
-    lastHeadline = composeHeadline(rng, state.editionNumber, editionHits);
+    lastHeadline = composeHeadline(rng, state.editionNumber, editionHits, usedHeadlines);
     editionHits = [];
     pushTicker('chief_editor', 'FRONT PAGE', 'jamWin', 'triumph');
     state = {
@@ -501,6 +588,8 @@ export function createRunManager(initialSeed = 192401): RunManager {
     const cap = state.hands.penalties.maxPullsPerCycleCap;
     const pullsTotal = cap !== null ? Math.min(cfg.pulls, cap) : cfg.pulls;
     const cycleNumber = state.cycle.cycleNumber;
+    boltPullsThisCycle = 0;
+    lastHoldRefusal = null;
     state = {
       ...state,
       phase: 'press_active',
@@ -540,13 +629,15 @@ export function createRunManager(initialSeed = 192401): RunManager {
         QUOTAS.modes.find((m) => m.mode === state.cycle.selectedMode)?.stampReward ?? 1;
       const editionClear = cycleNumber >= 3;
       const remaining = Math.max(0, banked - target);
+      const scrip = editionClear ? surplusScrip(remaining, quotaCurve().surplusScripDivisor) : 0;
+      lastSurplusScrip = scrip;
       state = {
         ...state,
         phase: editionClear ? 'cycle_select' : 'between_cycles',
         economy: {
           ...state.economy,
           impressions: remaining,
-          brassStamps: state.economy.brassStamps + reward,
+          brassStamps: state.economy.brassStamps + reward + scrip,
         },
         quota: { ...state.quota, proofChecks },
         cycle: {
@@ -562,6 +653,7 @@ export function createRunManager(initialSeed = 192401): RunManager {
           pendingGuillotineChops: 0,
           pullsTotal: QUOTAS.modes.find((m) => m.mode === 'full_press')?.pulls ?? 7,
           pullsRemaining: QUOTAS.modes.find((m) => m.mode === 'full_press')?.pulls ?? 7,
+          heldColumns: [false, false, false, false, false],
         },
       };
       pushTicker('chief_editor', 'CHIEF EDITOR', 'proofPass', 'triumph', {
@@ -590,6 +682,7 @@ export function createRunManager(initialSeed = 192401): RunManager {
         currentCheckpointPassed: false,
         pendingGuillotineChops: penalty,
         guillotineArmed: true,
+        heldColumns: [false, false, false, false, false],
       },
     };
     pushTicker('chief_editor', 'CHIEF EDITOR', 'proofFail', 'danger', { target });
@@ -604,7 +697,8 @@ export function createRunManager(initialSeed = 192401): RunManager {
 
   function advanceEdition(): void {
     const nextEdition = state.editionNumber + 1;
-      revealHeadline();
+    revealHeadline();
+    timesFulfilled += 1;
     if (nextEdition > state.totalEditions) {
       if (jamRuleset) {
         state = { ...state, phase: 'true_ending' };
@@ -614,9 +708,13 @@ export function createRunManager(initialSeed = 192401): RunManager {
       }
       return;
     }
-    const quota = makeQuota(nextEdition);
+    const reveal = rollNextQuota(rng, state.quota.finalQuota, timesFulfilled, quotaCurve());
+    lastQuotaReveal = reveal;
+    const quota = makeQuota(nextEdition, reveal.newQuota);
     bypassUsedThisEdition = false;
     shopOpen = true;
+    boltPullsThisCycle = 0;
+    lastHoldRefusal = null;
     state = {
       ...state,
       phase: 'cycle_select',
@@ -629,8 +727,29 @@ export function createRunManager(initialSeed = 192401): RunManager {
         roomSwivelUnlocked: true,
       },
       dispatchBoard: createDispatchBoard(nextEdition),
-      dumbwaiter: rollShopOffers(rng, 0, true),
+      dumbwaiter: rollShopOffers(
+        rng,
+        0,
+        true,
+        clampsOwned >= MAX_CLAMPS
+          ? null
+          : {
+              offerId: 'offer_brass_clamp',
+              kind: 'cylinder_upgrade',
+              name: SHOP.brassClamp?.name ?? 'Brass Clamp',
+              description: SHOP.brassClamp?.description ?? '+1 column clamp',
+              currency: 'stamps',
+              cost: clampPriceForQuota(quota.finalQuota),
+              sold: false,
+            },
+      ),
     };
+    pushTicker('chief_editor', 'CHIEF EDITOR', 'quota_reveal', 'warning', {
+      old: reveal.oldQuota,
+      quota: reveal.newQuota,
+      jump: reveal.jump,
+    });
+    for (const listener of jamListeners) listener.onQuotaReveal?.(reveal);
     pushTicker('chief_editor', 'CHIEF EDITOR', 'editionStart', 'warning', {
       edition: nextEdition,
       quota: quota.finalQuota,
@@ -669,6 +788,7 @@ export function createRunManager(initialSeed = 192401): RunManager {
           pullsUsed: 0,
           currentCheckpointTarget: state.quota.finalQuota,
           guillotineArmed: false,
+          heldColumns: [false, false, false, false, false],
         },
       };
       pushTicker('chief_editor', 'CHIEF EDITOR', 'overtime', 'danger');
@@ -704,13 +824,32 @@ export function createRunManager(initialSeed = 192401): RunManager {
       };
     },
 
-    getJamSnapshot: () => ({
-      jamRuleset,
-      awaitingHandChoice: state.phase === 'guillotine_choice',
-      lastHeadline,
-      leftFingers: state.hands.effectiveLeftFingers,
-      rightFingers: state.hands.effectiveRightFingers,
-    }),
+    getJamSnapshot: () => {
+      const held = state.cycle.heldColumns.filter(Boolean).length;
+      const fingers = fingersRemaining();
+      const manicule = GLYPH_CATALOG[MANICULE_GLYPH_ID];
+      return {
+        jamRuleset,
+        awaitingHandChoice: state.phase === 'guillotine_choice',
+        lastHeadline,
+        leftFingers: state.hands.effectiveLeftFingers,
+        rightFingers: state.hands.effectiveRightFingers,
+        fingersRemaining: fingers,
+        maniculeStrength: maniculeStrength(fingers),
+        maniculeValue: maniculeScaledValue(manicule?.baseValue ?? 14, fingers),
+        lastHoldRefusal,
+        heldColumnCount: held,
+        maxHeldColumns: clampsOwned,
+        lastQuotaReveal,
+        lastSurplusScrip,
+        clampsOwned,
+        clampsMax: MAX_CLAMPS,
+        holdHeatPerClamp: held > 0 ? holdJamChance(held) / held : holdJamChance(1),
+        holdJamChance: currentHoldJam(held),
+        clampPrice: clampPriceForQuota(state.quota.finalQuota),
+        clampReadout: clampReadout(clampsOwned, held, currentHoldJam(held)),
+      };
+    },
 
     selectCycleMode: (mode) => {
       if (state.phase === 'game_over' || state.phase === 'true_ending' || state.phase === 'guillotine_choice') {
@@ -759,6 +898,16 @@ export function createRunManager(initialSeed = 192401): RunManager {
       const bonus = typeCase ? state.editionNumber : 0;
       pullSeq += 1;
 
+      const heldCount = state.cycle.heldColumns.filter(Boolean).length;
+      const previous = state.lastPull?.grid;
+      const fullHeld =
+        heldCount >= 5 &&
+        previous &&
+        previous.every((col) => col.every((cell) => cell === previous[0][0]));
+      const reprintJam = fullHeld
+        ? fullScreenReprintJam(scorePressGrid(previous, { pullIndex: pullSeq, fingersRemaining: fingersRemaining() }).rawImpressions)
+        : holdJamChance(heldCount);
+
       const result = resolvePressPull({
         rng,
         pullIndex: pullSeq,
@@ -775,19 +924,51 @@ export function createRunManager(initialSeed = 192401): RunManager {
           ? [false, false, false, false, false]
           : state.cycle.heldColumns,
         previousGrid: state.lastPull?.grid ?? null,
-        leverJamChance: state.hands.penalties.leverJamChance,
+        leverJamChance: Math.min(0.985, state.hands.penalties.leverJamChance + reprintJam),
         glyphBaseBonus: typeCase ? { slug_sec: bonus, slug_amp: bonus } : undefined,
         hazardWildFor: pamphlet ? 'slug_dag' : null,
+        fingersRemaining: fingersRemaining(),
+        boltPullsGrantedThisCycle: boltPullsThisCycle,
+        maxHeldColumns: clampsOwned,
       });
 
+      const heldThisPull = state.cycle.heldColumns.filter(Boolean).length;
       if (result.leverJammed) {
         for (const listener of listeners) {
           listener.onLeverJammed?.(state.hands.penalties.rightHandUnusable ? 'left' : 'right');
           listener.onLeverPulled?.(result);
         }
-        state = { ...state, lastPull: result };
+        const consumeHoldJam = heldThisPull > 0;
+        const pullsRemaining = consumeHoldJam
+          ? Math.max(0, state.cycle.pullsRemaining - 1)
+          : state.cycle.pullsRemaining;
+        const spoiled =
+          consumeHoldJam
+            ? resolvePressPull({
+                rng,
+                pullIndex: pullSeq,
+                pressure: 0,
+                consecutiveMisses: state.cycle.consecutiveMisses,
+                heldColumns: [false, false, false, false, false],
+                previousGrid: null,
+                fingersRemaining: fingersRemaining(),
+              })
+            : result;
+        state = {
+          ...state,
+          lastPull: consumeHoldJam
+            ? { ...spoiled, leverJammed: true, totalImpressions: 0, patternHits: [], bonusPullsGranted: 0 }
+            : result,
+          cycle: {
+            ...state.cycle,
+            pullsRemaining,
+            pullsUsed: consumeHoldJam ? state.cycle.pullsUsed + 1 : state.cycle.pullsUsed,
+            heldColumns: [false, false, false, false, false],
+          },
+        };
         pushTicker('system', 'IMPRESSION LEVER', 'jam', 'warning');
         emitEditor('jam', 'warning');
+        if (consumeHoldJam && pullsRemaining <= 0) finishProofCheck();
         emit();
         return result;
       }
@@ -827,6 +1008,7 @@ export function createRunManager(initialSeed = 192401): RunManager {
           pityValvePressure: pity,
           consecutiveMisses: result.consecutiveMisses,
           consecutiveHits: result.consecutiveHits,
+          heldColumns: [false, false, false, false, false],
           guillotineArmed: pullsRemaining === 1 && state.cycle.bankedImpressions + unbanked < state.cycle.currentCheckpointTarget,
         },
         lastPull: finalResult,
@@ -859,6 +1041,21 @@ export function createRunManager(initialSeed = 192401): RunManager {
       }
       if (!finalResult.leverJammed && finalResult.column5SlowRoll) emitEditor('near_miss', 'warning');
       if (!finalResult.leverJammed && finalResult.totalImpressions >= 40) emitEditor('big_hit', 'triumph');
+      if (!wipe && finalResult.patternHits.some((hit) => hit.glyphId === MANICULE_GLYPH_ID || hit.cells.some((c) => finalResult.grid[c.col][c.row] === MANICULE_GLYPH_ID))) {
+        emitEditor('manicule_hit', 'triumph');
+      }
+      if (!wipe && finalResult.patternHits.some((hit) => hit.glyphId === ASTERISM_GLYPH_ID)) {
+        emitEditor('asterism_jackpot', 'triumph');
+      }
+      if (
+        !wipe &&
+        boltPullsThisCycle < 2 &&
+        finalResult.patternHits.some((hit) =>
+          hit.cells.some((c) => finalResult.grid[c.col][c.row] === 'slug_bolt'),
+        )
+      ) {
+        boltPullsThisCycle += 1;
+      }
       if (!wipe) editionHits.push(...finalResult.patternHits);
 
       if (pullsRemaining <= 0) {
@@ -883,7 +1080,18 @@ export function createRunManager(initialSeed = 192401): RunManager {
       if (state.hands.penalties.columnHoldDisabled) return;
       if (state.phase !== 'press_active') return;
       const next = [...state.cycle.heldColumns] as [boolean, boolean, boolean, boolean, boolean];
+      if (!next[col]) {
+        const held = next.filter(Boolean).length;
+        if (held >= clampsOwned) {
+          lastHoldRefusal = holdRefusalReason(clampsOwned);
+          pushTicker('system', 'COLUMN CLAMP', 'hold_refused', 'warning');
+          for (const listener of jamListeners) listener.onHoldRefused?.(lastHoldRefusal);
+          emit();
+          return;
+        }
+      }
       next[col] = !next[col];
+      lastHoldRefusal = null;
       state = { ...state, cycle: { ...state.cycle, heldColumns: next } };
       emit();
     },
@@ -999,7 +1207,10 @@ export function createRunManager(initialSeed = 192401): RunManager {
       if (!offer || offer.sold) return;
       if (state.economy.brassStamps < offer.cost) return;
 
-      if (offer.kind === 'cylinder_upgrade') {
+      if (offer.offerId === 'offer_brass_clamp') {
+        if (clampsOwned >= MAX_CLAMPS) return;
+        clampsOwned += 1;
+      } else if (offer.kind === 'cylinder_upgrade') {
         const up = SHOP.cylinderUpgrades.find((u) => offer.offerId === `offer_${u.id}`);
         if (!up) return;
         if (up.effectKey === 'add_pressure') cylinderPressureBonus += up.amount;
@@ -1047,6 +1258,7 @@ export function createRunManager(initialSeed = 192401): RunManager {
           rng,
           state.dumbwaiter.restocksUsedThisEdition + 1,
           true,
+          currentClampOffer(),
         ),
       };
       for (const listener of listeners) listener.onDumbwaiterRestocked?.(costInk, fumble);
@@ -1140,9 +1352,22 @@ export function createRunManager(initialSeed = 192401): RunManager {
       cylinderEditionBonus = 0;
       editionHits = [];
       lastHeadline = null;
+      usedHeadlines = new Set<string>();
+      clampsOwned = STARTING_CLAMPS;
+      lastHoldRefusal = null;
+      lastQuotaReveal = null;
+      lastSurplusScrip = 0;
+      boltPullsThisCycle = 0;
+      timesFulfilled = 0;
       state = createInitialState(seed);
       emitEditor('run_start', 'warning');
       emit();
+    },
+
+    grantClamp: () => {
+      if (clampsOwned >= MAX_CLAMPS) return false;
+      clampsOwned += 1;
+      return true;
     },
 
     grantDie: (dieId) => {

@@ -12,14 +12,16 @@ import {
 import type { GlyphDef, PatternDef } from '../src/contracts/types';
 
 const GDD_GLYPHS: Record<string, { baseValue: number; baseWeight: number }> = {
-  slug_dot: { baseValue: 2, baseWeight: 22 },
-  slug_sec: { baseValue: 3, baseWeight: 18 },
-  slug_cog: { baseValue: 4, baseWeight: 15 },
-  slug_amp: { baseValue: 6, baseWeight: 12 },
-  slug_dag: { baseValue: 8, baseWeight: 10 },
-  slug_eye: { baseValue: 12, baseWeight: 7 },
-  slug_crown: { baseValue: 20, baseWeight: 4 },
-  hazard_red: { baseValue: 0, baseWeight: 2 },
+  slug_fleuron: { baseValue: 2, baseWeight: 18 },
+  slug_sec: { baseValue: 4, baseWeight: 15 },
+  slug_amp: { baseValue: 6, baseWeight: 13 },
+  slug_dag: { baseValue: 8, baseWeight: 11 },
+  slug_ddag: { baseValue: 9, baseWeight: 9 },
+  slug_bolt: { baseValue: 7, baseWeight: 8 },
+  slug_manicule: { baseValue: 14, baseWeight: 6 },
+  slug_sunburst: { baseValue: 18, baseWeight: 4 },
+  slug_asterism: { baseValue: 28, baseWeight: 2 },
+  hazard_red: { baseValue: 0, baseWeight: 3 },
 };
 
 const GDD_PATTERN_MULT: Record<string, number> = {
@@ -37,9 +39,9 @@ const GDD_PATTERN_MULT: Record<string, number> = {
 };
 
 describe('glyphs.json schema', () => {
-  it('loads 7 core print glyphs plus hazard_red', () => {
+  it('loads 9 printer ornaments plus hazard_red', () => {
     expect(GLYPH_LIST.map((g) => g.id)).toEqual([...CORE_GLYPH_IDS]);
-    expect(GLYPH_LIST).toHaveLength(8);
+    expect(GLYPH_LIST).toHaveLength(10);
   });
 
   it('matches GDD base values and weights', () => {
@@ -60,7 +62,7 @@ describe('glyphs.json schema', () => {
 
   it('rejects a catalog missing hazard_red', () => {
     const broken = GLYPH_LIST.filter((g) => g.id !== 'hazard_red') as GlyphDef[];
-    expect(() => validateGlyphCatalog(broken)).toThrow(/expected 8 glyphs/);
+    expect(() => validateGlyphCatalog(broken)).toThrow(/expected 10 glyphs/);
   });
 
   it('validates the JSON module', () => {
