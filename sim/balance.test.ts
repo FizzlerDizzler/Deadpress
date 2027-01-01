@@ -19,5 +19,10 @@ describe('balance simulation', () => {
       expect(row.avgFingersLost).toBeGreaterThanOrEqual(0);
     }
     expect(report.trueEndingRate + report.gameOverRate).toBeGreaterThan(0.99);
-  }, 120_000);
+    expect(shop.trueEndingRate).toBeGreaterThanOrEqual(0.45);
+    expect(shop.trueEndingRate).toBeLessThanOrEqual(0.55);
+    expect(noShop.trueEndingRate).toBeLessThan(0.15);
+    expect(shop.symbolFrequency.slug_fleuron).toBeLessThanOrEqual(0.25);
+    expect(shop.fullScreenRate).toBeLessThan(1 / 5000);
+  }, 180_000);
 });

@@ -72,10 +72,11 @@ describe('Pressure guarantees', () => {
       const result = pull(4242 + pressure, { pressure });
       expect(result.pressureApplied).toBe(pressure);
       expect(result.pressureTargetGlyphId).not.toBeNull();
+      const forced = Math.min(pressure, 12);
       expect(countMatching(result.grid, result.pressureTargetGlyphId!)).toBeGreaterThanOrEqual(
-        pressure,
+        forced,
       );
-      expect(result.cells.filter((c) => c.forcedByPressure)).toHaveLength(pressure);
+      expect(result.cells.filter((c) => c.forcedByPressure)).toHaveLength(forced);
     }
   });
 
@@ -97,24 +98,24 @@ describe('Pressure guarantees', () => {
   it('stamps unique cells when applying Pressure', () => {
     const rng = createRng(5);
     const cols = [
-      ['slug_dot', 'slug_dot', 'slug_dot'],
-      ['slug_dot', 'slug_dot', 'slug_dot'],
-      ['slug_dot', 'slug_dot', 'slug_dot'],
-      ['slug_dot', 'slug_dot', 'slug_dot'],
-      ['slug_dot', 'slug_dot', 'slug_dot'],
+      ['slug_fleuron', 'slug_fleuron', 'slug_fleuron'],
+      ['slug_fleuron', 'slug_fleuron', 'slug_fleuron'],
+      ['slug_fleuron', 'slug_fleuron', 'slug_fleuron'],
+      ['slug_fleuron', 'slug_fleuron', 'slug_fleuron'],
+      ['slug_fleuron', 'slug_fleuron', 'slug_fleuron'],
     ];
-    const forced = applyPressure(cols, 8, 'slug_crown', rng);
+    const forced = applyPressure(cols, 8, 'slug_sunburst', rng);
     expect(forced.size).toBe(8);
-    expect(countMatching(toPressGrid(cols), 'slug_crown')).toBe(8);
+    expect(countMatching(toPressGrid(cols), 'slug_sunburst')).toBe(8);
   });
 });
 
 describe('overlapping pattern math', () => {
   it('scores a 5-long row plus its 4-long and 3-long sub-patterns', () => {
     const grid = gridFromRows([
-      ['slug_dot', 'slug_dot', 'slug_dot', 'slug_dot', 'slug_dot'],
-      ['slug_sec', 'slug_cog', 'slug_amp', 'slug_dag', 'slug_eye'],
-      ['slug_cog', 'slug_amp', 'slug_dag', 'slug_eye', 'slug_crown'],
+      ['slug_fleuron', 'slug_fleuron', 'slug_fleuron', 'slug_fleuron', 'slug_fleuron'],
+      ['slug_sec', 'slug_amp', 'slug_amp', 'slug_dag', 'slug_manicule'],
+      ['slug_amp', 'slug_amp', 'slug_dag', 'slug_manicule', 'slug_sunburst'],
     ]);
     const hits = detectPatternHits(grid, { pullIndex: 1, editionMult: 1, glyphMult: 1 });
     const ids = hits.map((h) => h.patternId);
@@ -122,7 +123,7 @@ describe('overlapping pattern math', () => {
     expect(ids.filter((id) => id === 'row_4')).toHaveLength(2);
     expect(ids.filter((id) => id === 'row_3')).toHaveLength(3);
 
-    const rowHits = hits.filter((h) => h.glyphId === 'slug_dot');
+    const rowHits = hits.filter((h) => h.glyphId === 'slug_fleuron');
     const expected =
       Math.round(2 * 1 * 3.5 * 1) +
       Math.round(2 * 1 * 2.0 * 1) * 2 +
@@ -133,21 +134,21 @@ describe('overlapping pattern math', () => {
 
   it('uses Glyph Base × Glyph Mult × Pattern Mult × Edition Mult', () => {
     const grid = gridFromRows([
-      ['slug_crown', 'slug_crown', 'slug_crown', 'slug_sec', 'slug_cog'],
-      ['slug_amp', 'slug_dag', 'slug_eye', 'slug_dot', 'slug_sec'],
-      ['slug_cog', 'slug_amp', 'slug_dag', 'slug_eye', 'slug_dot'],
+      ['slug_sunburst', 'slug_sunburst', 'slug_sunburst', 'slug_sec', 'slug_amp'],
+      ['slug_amp', 'slug_dag', 'slug_manicule', 'slug_fleuron', 'slug_sec'],
+      ['slug_amp', 'slug_amp', 'slug_dag', 'slug_manicule', 'slug_fleuron'],
     ]);
     const hits = detectPatternHits(grid, { pullIndex: 4, editionMult: 1.5, glyphMult: 2 });
-    const row3 = hits.find((h) => h.patternId === 'row_3' && h.glyphId === 'slug_crown');
+    const row3 = hits.find((h) => h.patternId === 'row_3' && h.glyphId === 'slug_sunburst');
     expect(row3).toBeDefined();
-    expect(row3?.score).toBe(Math.round(20 * 2 * 1.0 * 1.5));
+    expect(row3?.score).toBe(Math.round(18 * 2 * 1.0 * 1.5));
   });
 
   it('does not score Redacted Bar lines', () => {
     const grid = gridFromRows([
-      ['hazard_red', 'hazard_red', 'hazard_red', 'slug_dot', 'slug_sec'],
-      ['slug_cog', 'slug_amp', 'slug_dag', 'slug_eye', 'slug_crown'],
-      ['slug_sec', 'slug_cog', 'slug_amp', 'slug_dag', 'slug_eye'],
+      ['hazard_red', 'hazard_red', 'hazard_red', 'slug_fleuron', 'slug_sec'],
+      ['slug_amp', 'slug_amp', 'slug_dag', 'slug_manicule', 'slug_sunburst'],
+      ['slug_sec', 'slug_amp', 'slug_amp', 'slug_dag', 'slug_manicule'],
     ]);
     const hits = detectPatternHits(grid, { pullIndex: 1 });
     expect(hits.every((h) => h.glyphId !== 'hazard_red')).toBe(true);
@@ -155,9 +156,9 @@ describe('overlapping pattern math', () => {
 
   it('scores a full masthead as every overlapping pattern on identical cells', () => {
     const grid = gridFromRows([
-      ['slug_eye', 'slug_eye', 'slug_eye', 'slug_eye', 'slug_eye'],
-      ['slug_eye', 'slug_eye', 'slug_eye', 'slug_eye', 'slug_eye'],
-      ['slug_eye', 'slug_eye', 'slug_eye', 'slug_eye', 'slug_eye'],
+      ['slug_manicule', 'slug_manicule', 'slug_manicule', 'slug_manicule', 'slug_manicule'],
+      ['slug_manicule', 'slug_manicule', 'slug_manicule', 'slug_manicule', 'slug_manicule'],
+      ['slug_manicule', 'slug_manicule', 'slug_manicule', 'slug_manicule', 'slug_manicule'],
     ]);
     const scored = scorePressGrid(grid, { pullIndex: 1 });
     const ids = new Set(scored.patternHits.map((h) => h.patternId));
@@ -172,9 +173,9 @@ describe('overlapping pattern math', () => {
 describe('Redacted Bar Blackout', () => {
   it('warns on 1–2 bars without wiping', () => {
     const grid = gridFromRows([
-      ['hazard_red', 'slug_dot', 'slug_dot', 'slug_dot', 'slug_sec'],
-      ['slug_cog', 'slug_amp', 'slug_dag', 'slug_eye', 'slug_crown'],
-      ['hazard_red', 'slug_cog', 'slug_amp', 'slug_dag', 'slug_eye'],
+      ['hazard_red', 'slug_fleuron', 'slug_fleuron', 'slug_fleuron', 'slug_sec'],
+      ['slug_amp', 'slug_amp', 'slug_dag', 'slug_manicule', 'slug_sunburst'],
+      ['hazard_red', 'slug_amp', 'slug_amp', 'slug_dag', 'slug_manicule'],
     ]);
     const scored = scorePressGrid(grid, { pullIndex: 1 });
     expect(scored.redactedCount).toBe(2);
@@ -185,9 +186,9 @@ describe('Redacted Bar Blackout', () => {
 
   it('detects a 3+ Blackout and wipes unbanked Impressions', () => {
     const grid = gridFromRows([
-      ['hazard_red', 'hazard_red', 'hazard_red', 'slug_dot', 'slug_dot'],
-      ['slug_dot', 'slug_sec', 'slug_cog', 'slug_amp', 'slug_dag'],
-      ['slug_eye', 'slug_crown', 'slug_sec', 'slug_cog', 'slug_amp'],
+      ['hazard_red', 'hazard_red', 'hazard_red', 'slug_fleuron', 'slug_fleuron'],
+      ['slug_fleuron', 'slug_sec', 'slug_amp', 'slug_amp', 'slug_dag'],
+      ['slug_manicule', 'slug_sunburst', 'slug_sec', 'slug_amp', 'slug_amp'],
     ]);
     const scored = scorePressGrid(grid, { pullIndex: 1 });
     expect(scored.redactedCount).toBe(3);
@@ -229,9 +230,9 @@ describe('Redacted Bar Blackout', () => {
 describe('Column 5 slow-roll', () => {
   it('flags slow-roll when Columns 1–4 line up and Column 5 completes the row', () => {
     const grid = gridFromRows([
-      ['slug_dot', 'slug_dot', 'slug_dot', 'slug_dot', 'slug_dot'],
-      ['slug_sec', 'slug_cog', 'slug_amp', 'slug_dag', 'slug_eye'],
-      ['slug_cog', 'slug_amp', 'slug_dag', 'slug_eye', 'slug_crown'],
+      ['slug_fleuron', 'slug_fleuron', 'slug_fleuron', 'slug_fleuron', 'slug_fleuron'],
+      ['slug_sec', 'slug_amp', 'slug_amp', 'slug_dag', 'slug_manicule'],
+      ['slug_amp', 'slug_amp', 'slug_dag', 'slug_manicule', 'slug_sunburst'],
     ]);
     const near = detectNearMisses(grid);
     expect(near).toContain('row_5');
@@ -239,9 +240,9 @@ describe('Column 5 slow-roll', () => {
 
   it('flags slow-roll when Columns 1–4 line up and Column 5 misses by one', () => {
     const grid = gridFromRows([
-      ['slug_dot', 'slug_dot', 'slug_dot', 'slug_dot', 'slug_sec'],
-      ['slug_sec', 'slug_cog', 'slug_amp', 'slug_dag', 'slug_eye'],
-      ['slug_cog', 'slug_amp', 'slug_dag', 'slug_eye', 'slug_crown'],
+      ['slug_fleuron', 'slug_fleuron', 'slug_fleuron', 'slug_fleuron', 'slug_sec'],
+      ['slug_sec', 'slug_amp', 'slug_amp', 'slug_dag', 'slug_manicule'],
+      ['slug_amp', 'slug_amp', 'slug_dag', 'slug_manicule', 'slug_sunburst'],
     ]);
     const near = detectNearMisses(grid);
     expect(near).toContain('row_5');
@@ -249,9 +250,9 @@ describe('Column 5 slow-roll', () => {
 
   it('does not flag slow-roll when Columns 1–4 are not lined up', () => {
     const grid = gridFromRows([
-      ['slug_dot', 'slug_dot', 'slug_sec', 'slug_dot', 'slug_dot'],
-      ['slug_sec', 'slug_cog', 'slug_amp', 'slug_dag', 'slug_eye'],
-      ['slug_cog', 'slug_amp', 'slug_dag', 'slug_eye', 'slug_crown'],
+      ['slug_fleuron', 'slug_fleuron', 'slug_sec', 'slug_fleuron', 'slug_fleuron'],
+      ['slug_sec', 'slug_amp', 'slug_amp', 'slug_dag', 'slug_manicule'],
+      ['slug_amp', 'slug_amp', 'slug_dag', 'slug_manicule', 'slug_sunburst'],
     ]);
     expect(detectNearMisses(grid)).not.toContain('row_5');
   });

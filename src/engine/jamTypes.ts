@@ -9,7 +9,9 @@ export type EditorTrigger =
   | 'big_hit'
   | 'finger_lost'
   | 'quota_barely'
-  | 'shop_buy';
+  | 'shop_buy'
+  | 'manicule_hit'
+  | 'asterism_jackpot';
 
 export interface HeadlineReveal {
   readonly editionNumber: number;
@@ -30,10 +32,19 @@ export interface HandChoiceRequest {
   readonly rightFingers: number;
 }
 
+export interface QuotaRevealEvent {
+  readonly editionNumber: number;
+  readonly oldQuota: number;
+  readonly newQuota: number;
+  readonly jump: number;
+}
+
 export interface JamEngineEvents {
   onHeadlineReveal?: (reveal: HeadlineReveal) => void;
   onEditorLine?: (line: EditorLineEvent) => void;
   onHandChoiceRequired?: (request: HandChoiceRequest) => void;
+  onHoldRefused?: (reason: string) => void;
+  onQuotaReveal?: (reveal: QuotaRevealEvent) => void;
 }
 
 export interface JamRunSnapshot {
@@ -42,4 +53,18 @@ export interface JamRunSnapshot {
   readonly lastHeadline: HeadlineReveal | null;
   readonly leftFingers: number;
   readonly rightFingers: number;
+  readonly fingersRemaining: number;
+  readonly maniculeStrength: number;
+  readonly maniculeValue: number;
+  readonly lastHoldRefusal: string | null;
+  readonly heldColumnCount: number;
+  readonly maxHeldColumns: number;
+  readonly lastQuotaReveal: QuotaRevealEvent | null;
+  readonly lastSurplusScrip: number;
+  readonly clampsOwned: number;
+  readonly clampsMax: number;
+  readonly holdHeatPerClamp: number;
+  readonly holdJamChance: number;
+  readonly clampPrice: number;
+  readonly clampReadout: string;
 }

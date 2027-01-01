@@ -20,7 +20,10 @@ describe('run manager economy and proof checks', () => {
     expect(quota.proofCheckCycle2Ratio).toBe(0.6);
     expect(quota.proofCheckCycle1Target).toBe(Math.round(quota.finalQuota * 0.25));
     expect(quota.proofCheckCycle2Target).toBe(Math.round(quota.finalQuota * 0.6));
-    expect(quota.finalQuota).toBe(QUOTAS.editions[0].finalQuota);
+    const first = QUOTAS.quotaCurve?.firstQuota ?? QUOTAS.editions[0].finalQuota;
+    const swing = QUOTAS.quotaCurve?.swing ?? 0.32;
+    expect(quota.finalQuota).toBeGreaterThanOrEqual(Math.round(first * (1 - swing)));
+    expect(quota.finalQuota).toBeLessThanOrEqual(Math.round(first * (1 + swing)));
   });
 
   it('awards 1 Stamp for Full Press and 3 for Short Edition on a passed cycle', () => {

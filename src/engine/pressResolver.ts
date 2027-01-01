@@ -21,7 +21,19 @@ import {
   type PullResult,
   type ScoringPatternHit,
 } from '../contracts/types';
-import { GLYPH_CATALOG, GLYPH_LIST, HAZARD_GLYPH_ID, PATTERN_LIST, getGlyph } from './catalog';
+import {
+  BOLT_GLYPH_ID,
+  DAGGER_GLYPH_ID,
+  DOUBLE_DAGGER_GLYPH_ID,
+  FILLER_GLYPH_ID,
+  GLYPH_CATALOG,
+  GLYPH_LIST,
+  HAZARD_GLYPH_ID,
+  MANICULE_GLYPH_ID,
+  MAX_CLAMPS,
+  PATTERN_LIST,
+  getGlyph,
+} from './catalog';
 import type { SeededRng } from './rng';
 
 export const PRESS_CELL_COUNT = PRESS_COLS * PRESS_ROWS;
@@ -53,6 +65,43 @@ export interface ResolvePressPullOptions {
   glyphBaseBonus?: Readonly<Record<string, number>>;
   hazardWildFor?: GlyphId | null;
   bonusPullsOnBypass?: number;
+  /** Functional fingers remaining (0–10). Scales manicule value. */
+  fingersRemaining?: number;
+  boltPullsGrantedThisCycle?: number;
+  boltPullCapPerCycle?: number;
+  maxHeldColumns?: number;
+}
+
+export const BOLT_PULL_CAP_PER_CYCLE = 2;
+export const DAGGER_PAIR_MULT = 1.6;
+
+export function maniculeStrength(fingersRemaining: number): number {
+  const fingers = Math.max(0, Math.min(10, fingersRemaining));
+  return fingers / 10;
+}
+
+export function maniculeScaledValue(baseValue: number, fingersRemaining: number): number {
+  return Math.max(2, Math.round(baseValue * Math.max(0.2, maniculeStrength(fingersRemaining))));
+}
+
+export function clampHeldColumns(
+  held: readonly boolean[] | undefined,
+  maxHeld = MAX_CLAMPS,
+): [boolean, boolean, boolean, boolean, boolean] {
+  const next: [boolean, boolean, boolean, boolean, boolean] = [false, false, false, false, false];
+  let kept = 0;
+  const cap = Math.max(0, Math.min(MAX_CLAMPS, maxHeld));
+  for (let col = 0; col < 5; col += 1) {
+    if (held?.[col] && kept < cap) {
+      next[col] = true;
+      kept += 1;
+    }
+  }
+  return next;
+}
+
+export function countHeld(held: readonly boolean[] | undefined): number {
+  return (held ?? []).filter(Boolean).length;
 }
 
 export interface ScoredSheet {
@@ -104,7 +153,7 @@ export function pickWeightedGlyph(
 }
 
 export function emptyMutableGrid(): GlyphId[][] {
-  return Array.from({ length: PRESS_COLS }, () => Array<GlyphId>(PRESS_ROWS).fill('slug_dot'));
+  return Array.from({ length: PRESS_COLS }, () => Array<GlyphId>(PRESS_ROWS).fill(FILLER_GLYPH_ID));
 }
 
 export function toPressGrid(cols: GlyphId[][]): PressGrid {
@@ -140,7 +189,8 @@ export function applyPressure(
 ): Set<string> {
   const forced = new Set<string>();
   const open = ALL_COORDS.filter((coord) => !heldColumns[coord.col]);
-  const stamps = Math.max(0, Math.min(open.length, Math.floor(pressure)));
+  // Leave open cells unforced so Pressure alone cannot paint a full sheet.
+  const stamps = Math.max(0, Math.min(Math.max(0, open.length - 3), Math.floor(pressure)));
   if (stamps === 0) return forced;
 
   const order = open.map((_, i) => i);
@@ -163,8 +213,24 @@ export function countGlyph(grid: PressGrid, glyphId: GlyphId): number {
   return n;
 }
 
-function cellCountsAs(cell: GlyphId, target: GlyphId, hazardWildFor: GlyphId | null): boolean {
+function isManicule(cell: GlyphId): boolean {
+  return cell === MANICULE_GLYPH_ID;
+}
+
+function isDaggerFamily(cell: GlyphId): boolean {
+  return cell === DAGGER_GLYPH_ID || cell === DOUBLE_DAGGER_GLYPH_ID;
+}
+
+function cellCountsAs(
+  cell: GlyphId,
+  target: GlyphId,
+  hazardWildFor: GlyphId | null,
+  pairMode: boolean,
+): boolean {
   if (cell === target) return true;
+  if (isManicule(cell) && target !== HAZARD_GLYPH_ID) return true;
+  if (pairMode && isDaggerFamily(cell) && isDaggerFamily(target)) return true;
+  if (pairMode && isManicule(cell) && isDaggerFamily(target)) return true;
   return Boolean(hazardWildFor && cell === HAZARD_GLYPH_ID && target === hazardWildFor);
 }
 
@@ -172,13 +238,25 @@ function resolveShapeGlyph(
   grid: PressGrid,
   shape: readonly GridCoord[],
   hazardWildFor: GlyphId | null,
-): GlyphId | null {
-  for (const cell of shape) {
-    const id = grid[cell.col][cell.row];
-    if (id !== HAZARD_GLYPH_ID) return id;
+): { glyphId: GlyphId; pair: boolean } | null {
+  const ids = shape.map((cell) => grid[cell.col][cell.row]);
+  const concrete = ids.filter((id) => id !== HAZARD_GLYPH_ID && !isManicule(id));
+  const hasDag = concrete.includes(DAGGER_GLYPH_ID);
+  const hasDdag = concrete.includes(DOUBLE_DAGGER_GLYPH_ID);
+  const onlyDaggers = concrete.length > 0 && concrete.every((id) => isDaggerFamily(id));
+  if (onlyDaggers && hasDag && hasDdag) {
+    return { glyphId: DAGGER_GLYPH_ID, pair: true };
   }
-  if (hazardWildFor && shape.every((cell) => grid[cell.col][cell.row] === HAZARD_GLYPH_ID)) {
-    return hazardWildFor;
+  if (concrete.length > 0) {
+    const target = concrete[0];
+    if (concrete.every((id) => id === target)) return { glyphId: target, pair: false };
+    return null;
+  }
+  if (ids.every((id) => isManicule(id) || id === HAZARD_GLYPH_ID) && ids.some(isManicule)) {
+    return { glyphId: MANICULE_GLYPH_ID, pair: false };
+  }
+  if (hazardWildFor && ids.every((id) => id === HAZARD_GLYPH_ID)) {
+    return { glyphId: hazardWildFor, pair: false };
   }
   return null;
 }
@@ -188,8 +266,11 @@ function shapeMatchesWild(
   shape: readonly GridCoord[],
   glyphId: GlyphId,
   hazardWildFor: GlyphId | null,
+  pairMode: boolean,
 ): boolean {
-  return shape.every((cell) => cellCountsAs(grid[cell.col][cell.row], glyphId, hazardWildFor));
+  return shape.every((cell) =>
+    cellCountsAs(grid[cell.col][cell.row], glyphId, hazardWildFor, pairMode),
+  );
 }
 
 export function detectPatternHits(
@@ -202,6 +283,7 @@ export function detectPatternHits(
     patterns?: readonly PatternDef[];
     glyphBaseBonus?: Readonly<Record<string, number>>;
     hazardWildFor?: GlyphId | null;
+    fingersRemaining?: number;
   },
 ): ScoringPatternHit[] {
   const editionMult = options.editionMult ?? 1;
@@ -212,22 +294,31 @@ export function detectPatternHits(
   );
   const glyphBaseBonus = options.glyphBaseBonus ?? {};
   const hazardWildFor = options.hazardWildFor ?? null;
+  const fingersRemaining = options.fingersRemaining ?? 10;
 
   const hits: ScoringPatternHit[] = [];
   let idx = 0;
   for (const pattern of patterns) {
     for (const shape of pattern.shapes) {
-      const target = resolveShapeGlyph(grid, shape, hazardWildFor);
-      if (!target) continue;
-      if (!shapeMatchesWild(grid, shape, target, hazardWildFor)) continue;
+      const resolved = resolveShapeGlyph(grid, shape, hazardWildFor);
+      if (!resolved) continue;
+      const target = resolved.glyphId;
+      if (!shapeMatchesWild(grid, shape, target, hazardWildFor, resolved.pair)) continue;
       const def = glyphs[target] ?? getGlyph(target);
-      const baseValue = def.baseValue + (glyphBaseBonus[target] ?? 0);
+      let baseValue = def.baseValue + (glyphBaseBonus[target] ?? 0);
+      if (target === MANICULE_GLYPH_ID) {
+        baseValue = maniculeScaledValue(baseValue, fingersRemaining);
+      }
+      if (resolved.pair) {
+        const ddag = glyphs[DOUBLE_DAGGER_GLYPH_ID] ?? getGlyph(DOUBLE_DAGGER_GLYPH_ID);
+        baseValue = Math.round(((def.baseValue + ddag.baseValue) / 2) * DAGGER_PAIR_MULT);
+      }
       const score = Math.round(baseValue * glyphMult * pattern.multiplier * editionMult);
       hits.push({
         hitId: `hit_${options.pullIndex}_${idx}`,
         patternId: pattern.id,
         patternName: pattern.name,
-        glyphId: target,
+        glyphId: resolved.pair ? DOUBLE_DAGGER_GLYPH_ID : target,
         cells: shape,
         glyphBaseValue: baseValue,
         glyphMult,
@@ -251,10 +342,19 @@ export function detectNearMisses(
       const col5Cells = shape.filter((c) => c.col === 4);
       const earlier = shape.filter((c) => c.col !== 4);
       if (col5Cells.length === 0 || earlier.length === 0) continue;
-      const glyphId = grid[earlier[0].col][earlier[0].row];
+      const rawId = grid[earlier[0].col][earlier[0].row];
+      const glyphId =
+        rawId === MANICULE_GLYPH_ID
+          ? earlier.map((c) => grid[c.col][c.row]).find((id) => id !== MANICULE_GLYPH_ID && id !== HAZARD_GLYPH_ID) ??
+            MANICULE_GLYPH_ID
+          : rawId;
       if (glyphId === HAZARD_GLYPH_ID) continue;
-      if (!earlier.every((c) => grid[c.col][c.row] === glyphId)) continue;
-      const missing = col5Cells.filter((c) => grid[c.col][c.row] !== glyphId).length;
+      if (!earlier.every((c) => cellCountsAs(grid[c.col][c.row], glyphId, null, isDaggerFamily(glyphId)))) {
+        continue;
+      }
+      const missing = col5Cells.filter(
+        (c) => !cellCountsAs(grid[c.col][c.row], glyphId, null, isDaggerFamily(glyphId)),
+      ).length;
       // Slow-roll whenever Columns 1–4 already line up. Column 5 may complete
       // the pattern (missing 0) or miss by one cell — never telegraph a miss.
       if (missing <= 1) {
@@ -275,6 +375,7 @@ export function scorePressGrid(
     patterns?: readonly PatternDef[];
     glyphBaseBonus?: Readonly<Record<string, number>>;
     hazardWildFor?: GlyphId | null;
+    fingersRemaining?: number;
   },
 ): ScoredSheet {
   const patternHits = detectPatternHits(grid, options);
@@ -331,11 +432,11 @@ export function resolvePressPull(options: ResolvePressPullOptions): PullResult {
     const jamGrid =
       held ??
       toPressGrid([
-        ['slug_dot', 'slug_dot', 'slug_dot'],
+        ['slug_fleuron', 'slug_fleuron', 'slug_fleuron'],
         ['slug_sec', 'slug_sec', 'slug_sec'],
-        ['slug_cog', 'slug_cog', 'slug_cog'],
         ['slug_amp', 'slug_amp', 'slug_amp'],
         ['slug_dag', 'slug_dag', 'slug_dag'],
+        ['slug_ddag', 'slug_ddag', 'slug_ddag'],
       ]);
     return {
       pullIndex: options.pullIndex,
@@ -364,7 +465,7 @@ export function resolvePressPull(options: ResolvePressPullOptions): PullResult {
     };
   }
 
-  const heldColumns = options.heldColumns ?? [false, false, false, false, false];
+  const heldColumns = clampHeldColumns(options.heldColumns, options.maxHeldColumns ?? MAX_CLAMPS);
   const cols = emptyMutableGrid();
   for (let col = 0; col < PRESS_COLS; col += 1) {
     if (heldColumns[col] && options.previousGrid) {
@@ -396,6 +497,7 @@ export function resolvePressPull(options: ResolvePressPullOptions): PullResult {
     patterns,
     glyphBaseBonus: options.glyphBaseBonus,
     hazardWildFor: options.hazardWildFor,
+    fingersRemaining: options.fingersRemaining,
   });
 
   const bypassed = Boolean(options.blackoutBypassDieId) && scored.triggeredBlackout;
@@ -403,6 +505,15 @@ export function resolvePressPull(options: ResolvePressPullOptions): PullResult {
   const unbanked = options.unbankedImpressions ?? 0;
   const totalImpressions = wipe ? 0 : scored.rawImpressions;
   const impressionsBurned = wipe ? unbanked + scored.rawImpressions : 0;
+  const boltCap = options.boltPullCapPerCycle ?? BOLT_PULL_CAP_PER_CYCLE;
+  const boltUsed = options.boltPullsGrantedThisCycle ?? 0;
+  const boltInWinningLine =
+    !wipe &&
+    scored.patternHits.some((hit) =>
+      hit.cells.some((cell) => grid[cell.col][cell.row] === BOLT_GLYPH_ID),
+    );
+  const boltPull = boltInWinningLine && boltUsed < boltCap ? 1 : 0;
+  const bonusPullsGranted = (bypassed ? (options.bonusPullsOnBypass ?? 0) : 0) + boltPull;
 
   const hit = scored.patternHits.length > 0;
   const consecutiveMisses = hit ? 0 : options.consecutiveMisses + 1;
@@ -428,7 +539,7 @@ export function resolvePressPull(options: ResolvePressPullOptions): PullResult {
     triggeredBlackout: scored.triggeredBlackout,
     blackoutBypassedByDieId: bypassed ? (options.blackoutBypassDieId ?? null) : null,
     impressionsBurned,
-    bonusPullsGranted: bypassed ? (options.bonusPullsOnBypass ?? 0) : 0,
+    bonusPullsGranted,
     inkCost: options.inkCost ?? 0,
     consecutiveMisses,
     consecutiveHits,
