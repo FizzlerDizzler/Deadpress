@@ -5,7 +5,15 @@
 
 import glyphsJson from '../data/glyphs.json';
 import patternsJson from '../data/patterns.json';
-import type { GlyphDef, GlyphId, PatternDef } from '../contracts/types';
+import diesJson from '../data/dies.json';
+import quotasJson from '../data/quotas.json';
+import type {
+  CycleModeConfig,
+  DieDef,
+  GlyphDef,
+  GlyphId,
+  PatternDef,
+} from '../contracts/types';
 
 export const CORE_GLYPH_IDS = [
   'slug_dot',
@@ -34,12 +42,53 @@ export const CORE_PATTERN_IDS = [
 
 export const HAZARD_GLYPH_ID: GlyphId = 'hazard_red';
 
+export const CORE_DIE_IDS = [
+  'brass_caliper',
+  'steam_regulator',
+  'heavy_flywheel',
+  'double_strike_roller',
+  'lead_type_case',
+  'halftone_screen',
+  'slag_ladle',
+  'hot_mold',
+  'tourniquet_clamp',
+  'censors_razor',
+  'bypass_fuse',
+  'underground_pamphlet',
+] as const;
+
 interface GlyphCatalogFile {
   glyphs: GlyphDef[];
 }
 
 interface PatternCatalogFile {
   patterns: PatternDef[];
+}
+
+interface DieCatalogFile {
+  dies: DieDef[];
+}
+
+export interface QuotaEditionDef {
+  editionNumber: number;
+  editionTitle: string;
+  finalQuota: number;
+}
+
+export interface QuotaCatalogFile {
+  defaultPressure: number;
+  startingImpressions: number;
+  startingStamps: number;
+  totalEditions: number;
+  proofCheckCycle1Ratio: number;
+  proofCheckCycle2Ratio: number;
+  cycle3MissPenaltyFingers: number;
+  overtimeAllowed: boolean;
+  overtimePulls: number;
+  maxPullsPerRun: number;
+  maxTriggerSteps: number;
+  modes: CycleModeConfig[];
+  editions: QuotaEditionDef[];
 }
 
 function assert(condition: unknown, message: string): asserts condition {
@@ -96,11 +145,44 @@ export function validatePatternCatalog(patterns: readonly PatternDef[]): void {
   }
 }
 
+export function validateDieCatalog(dies: readonly DieDef[]): void {
+  assert(dies.length === CORE_DIE_IDS.length, `expected ${CORE_DIE_IDS.length} dies`);
+  const seen = new Set<string>();
+  for (const id of CORE_DIE_IDS) {
+    const def = dies.find((d) => d.id === id);
+    assert(def, `missing die ${id}`);
+    assert(!seen.has(def.id), `duplicate die ${def.id}`);
+    seen.add(def.id);
+    assert(typeof def.name === 'string' && def.name.length > 0, `${id} name`);
+    assert(typeof def.description === 'string' && def.description.length > 0, `${id} description`);
+    assert(Number.isFinite(def.stampCost) && def.stampCost > 0, `${id} stampCost`);
+    assert(def.coreEtching && typeof def.coreEtching.effectKey === 'string', `${id} etching`);
+  }
+}
+
+export function validateQuotaCatalog(quotas: QuotaCatalogFile): void {
+  assert(quotas.proofCheckCycle1Ratio === 0.25, 'cycle 1 proof check must be 25%');
+  assert(quotas.proofCheckCycle2Ratio === 0.6, 'cycle 2 proof check must be 60%');
+  assert(quotas.editions.length >= 5, 'need Edition 1-5 quotas');
+  assert(quotas.modes.some((m) => m.mode === 'full_press' && m.pulls === 7 && m.stampReward === 1), 'full press');
+  assert(
+    quotas.modes.some((m) => m.mode === 'short_edition' && m.pulls === 4 && m.stampReward === 3),
+    'short edition',
+  );
+  for (const edition of quotas.editions) {
+    assert(edition.finalQuota > 0, `edition ${edition.editionNumber} quota`);
+  }
+}
+
 const glyphFile = glyphsJson as GlyphCatalogFile;
 const patternFile = patternsJson as PatternCatalogFile;
+const dieFile = diesJson as unknown as DieCatalogFile;
+const quotaFile = quotasJson as unknown as QuotaCatalogFile;
 
 validateGlyphCatalog(glyphFile.glyphs);
 validatePatternCatalog(patternFile.patterns);
+validateDieCatalog(dieFile.dies);
+validateQuotaCatalog(quotaFile);
 
 export const GLYPH_LIST: readonly GlyphDef[] = glyphFile.glyphs;
 export const PATTERN_LIST: readonly PatternDef[] = patternFile.patterns;
@@ -112,6 +194,18 @@ export const GLYPH_CATALOG: Readonly<Record<string, GlyphDef>> = Object.fromEntr
 export const PATTERN_CATALOG: Readonly<Record<string, PatternDef>> = Object.fromEntries(
   PATTERN_LIST.map((p) => [p.id, p]),
 );
+
+export const DIE_LIST: readonly DieDef[] = dieFile.dies;
+export const DIE_CATALOG: Readonly<Record<string, DieDef>> = Object.fromEntries(
+  DIE_LIST.map((d) => [d.id, d]),
+);
+export const QUOTAS: QuotaCatalogFile = quotaFile;
+
+export function getDie(id: string): DieDef {
+  const def = DIE_CATALOG[id];
+  if (!def) throw new Error(`Unknown die ${id}`);
+  return def;
+}
 
 export function getGlyph(id: GlyphId): GlyphDef {
   const def = GLYPH_CATALOG[id];

@@ -25,3 +25,17 @@ export {
   toPressGrid,
 } from './pressResolver';
 export type { ResolvePressPullOptions, ScoredSheet } from './pressResolver';
+export {
+  BASE_BLOOD_INK_PER_FINGER,
+  SPLINT_REDACTED_WEIGHT,
+  applyBloodInkRate,
+  castBrassSplint,
+  chooseHandWithMostFingers,
+  computeHandPenalties,
+  createHandState,
+  rebuildHandState,
+  severFinger,
+} from './handState';
+export { createDeadpressEngine, createRunManager } from './runManager';
+export type { RunManager } from './runManager';
+export { DIE_CATALOG, DIE_LIST, QUOTAS, getDie, validateDieCatalog, validateQuotaCatalog } from './catalog';

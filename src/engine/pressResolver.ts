@@ -47,6 +47,12 @@ export interface ResolvePressPullOptions {
   redactedWeightBonus?: number;
   glyphs?: readonly GlyphDef[];
   patterns?: readonly PatternDef[];
+  heldColumns?: readonly [boolean, boolean, boolean, boolean, boolean];
+  previousGrid?: PressGrid | null;
+  leverJamChance?: number;
+  glyphBaseBonus?: Readonly<Record<string, number>>;
+  hazardWildFor?: GlyphId | null;
+  bonusPullsOnBypass?: number;
 }
 
 export interface ScoredSheet {
@@ -155,8 +161,33 @@ export function countGlyph(grid: PressGrid, glyphId: GlyphId): number {
   return n;
 }
 
-function shapeMatches(grid: PressGrid, shape: readonly GridCoord[], glyphId: GlyphId): boolean {
-  return shape.every((cell) => grid[cell.col][cell.row] === glyphId);
+function cellCountsAs(cell: GlyphId, target: GlyphId, hazardWildFor: GlyphId | null): boolean {
+  if (cell === target) return true;
+  return Boolean(hazardWildFor && cell === HAZARD_GLYPH_ID && target === hazardWildFor);
+}
+
+function resolveShapeGlyph(
+  grid: PressGrid,
+  shape: readonly GridCoord[],
+  hazardWildFor: GlyphId | null,
+): GlyphId | null {
+  for (const cell of shape) {
+    const id = grid[cell.col][cell.row];
+    if (id !== HAZARD_GLYPH_ID) return id;
+  }
+  if (hazardWildFor && shape.every((cell) => grid[cell.col][cell.row] === HAZARD_GLYPH_ID)) {
+    return hazardWildFor;
+  }
+  return null;
+}
+
+function shapeMatchesWild(
+  grid: PressGrid,
+  shape: readonly GridCoord[],
+  glyphId: GlyphId,
+  hazardWildFor: GlyphId | null,
+): boolean {
+  return shape.every((cell) => cellCountsAs(grid[cell.col][cell.row], glyphId, hazardWildFor));
 }
 
 export function detectPatternHits(
@@ -167,6 +198,8 @@ export function detectPatternHits(
     glyphMult?: number;
     glyphs?: Readonly<Record<string, GlyphDef>>;
     patterns?: readonly PatternDef[];
+    glyphBaseBonus?: Readonly<Record<string, number>>;
+    hazardWildFor?: GlyphId | null;
   },
 ): ScoringPatternHit[] {
   const editionMult = options.editionMult ?? 1;
@@ -175,23 +208,26 @@ export function detectPatternHits(
   const patterns = [...(options.patterns ?? PATTERN_LIST)].sort(
     (a, b) => a.cascadeOrder - b.cascadeOrder,
   );
+  const glyphBaseBonus = options.glyphBaseBonus ?? {};
+  const hazardWildFor = options.hazardWildFor ?? null;
 
   const hits: ScoringPatternHit[] = [];
   let idx = 0;
   for (const pattern of patterns) {
     for (const shape of pattern.shapes) {
-      const first = grid[shape[0].col][shape[0].row];
-      if (first === HAZARD_GLYPH_ID) continue;
-      if (!shapeMatches(grid, shape, first)) continue;
-      const def = glyphs[first] ?? getGlyph(first);
-      const score = Math.round(def.baseValue * glyphMult * pattern.multiplier * editionMult);
+      const target = resolveShapeGlyph(grid, shape, hazardWildFor);
+      if (!target) continue;
+      if (!shapeMatchesWild(grid, shape, target, hazardWildFor)) continue;
+      const def = glyphs[target] ?? getGlyph(target);
+      const baseValue = def.baseValue + (glyphBaseBonus[target] ?? 0);
+      const score = Math.round(baseValue * glyphMult * pattern.multiplier * editionMult);
       hits.push({
         hitId: `hit_${options.pullIndex}_${idx}`,
         patternId: pattern.id,
         patternName: pattern.name,
-        glyphId: first,
+        glyphId: target,
         cells: shape,
-        glyphBaseValue: def.baseValue,
+        glyphBaseValue: baseValue,
         glyphMult,
         patternMult: pattern.multiplier,
         editionMult,
@@ -235,6 +271,8 @@ export function scorePressGrid(
     glyphMult?: number;
     glyphs?: Readonly<Record<string, GlyphDef>>;
     patterns?: readonly PatternDef[];
+    glyphBaseBonus?: Readonly<Record<string, number>>;
+    hazardWildFor?: GlyphId | null;
   },
 ): ScoredSheet {
   const patternHits = detectPatternHits(grid, options);
@@ -254,7 +292,11 @@ export function scorePressGrid(
   };
 }
 
-function buildCells(grid: PressGrid, forced: Set<string>): PressCell[] {
+function buildCells(
+  grid: PressGrid,
+  forced: Set<string>,
+  heldColumns: readonly boolean[] = [false, false, false, false, false],
+): PressCell[] {
   const cells: PressCell[] = [];
   for (let col = 0; col < PRESS_COLS; col += 1) {
     for (let row = 0; row < PRESS_ROWS; row += 1) {
@@ -263,7 +305,7 @@ function buildCells(grid: PressGrid, forced: Set<string>): PressCell[] {
         row: row as PressRow,
         glyphId: grid[col][row],
         forcedByPressure: forced.has(`${col},${row}`),
-        lockedByHold: false,
+        lockedByHold: Boolean(heldColumns[col]),
       });
     }
   }
@@ -281,7 +323,60 @@ export function resolvePressPull(options: ResolvePressPullOptions): PullResult {
   const pressureApplied = Math.max(0, options.pressure) + pityValveBonus;
   const redactedWeightBonus = options.redactedWeightBonus ?? 0;
 
-  const cols = rollIndependentGrid(options.rng, glyphs, redactedWeightBonus);
+  const jamChance = options.leverJamChance ?? 0;
+  if (jamChance > 0 && options.rng.next() < jamChance) {
+    const held = options.previousGrid;
+    const jamGrid =
+      held ??
+      toPressGrid([
+        ['slug_dot', 'slug_dot', 'slug_dot'],
+        ['slug_sec', 'slug_sec', 'slug_sec'],
+        ['slug_cog', 'slug_cog', 'slug_cog'],
+        ['slug_amp', 'slug_amp', 'slug_amp'],
+        ['slug_dag', 'slug_dag', 'slug_dag'],
+      ]);
+    return {
+      pullIndex: options.pullIndex,
+      seedStep: options.rng.seedStep,
+      grid: jamGrid,
+      cells: buildCells(jamGrid, new Set(), options.heldColumns),
+      pressureApplied: 0,
+      pityValveBonus,
+      pressureTargetGlyphId: null,
+      nearMissPatterns: [],
+      column5SlowRoll: false,
+      patternHits: [],
+      totalImpressions: 0,
+      redactedCount: 0,
+      redactedWarning: false,
+      triggeredBlackout: false,
+      blackoutBypassedByDieId: null,
+      impressionsBurned: 0,
+      bonusPullsGranted: 0,
+      inkCost: 0,
+      consecutiveMisses: options.consecutiveMisses,
+      consecutiveHits: consecutiveHitsBefore,
+      leverJammed: true,
+      triggeredEffects: [],
+      tickerMessages: [],
+    };
+  }
+
+  const heldColumns = options.heldColumns ?? [false, false, false, false, false];
+  const cols = emptyMutableGrid();
+  for (let col = 0; col < PRESS_COLS; col += 1) {
+    if (heldColumns[col] && options.previousGrid) {
+      cols[col] = [
+        options.previousGrid[col][0],
+        options.previousGrid[col][1],
+        options.previousGrid[col][2],
+      ];
+    } else {
+      for (let row = 0; row < PRESS_ROWS; row += 1) {
+        cols[col][row] = pickWeightedGlyph(options.rng, glyphs, redactedWeightBonus);
+      }
+    }
+  }
 
   let pressureTargetGlyphId: GlyphId | null = null;
   let forced = new Set<string>();
@@ -297,6 +392,8 @@ export function resolvePressPull(options: ResolvePressPullOptions): PullResult {
     glyphMult,
     glyphs: glyphMap,
     patterns,
+    glyphBaseBonus: options.glyphBaseBonus,
+    hazardWildFor: options.hazardWildFor,
   });
 
   const bypassed = Boolean(options.blackoutBypassDieId) && scored.triggeredBlackout;
@@ -316,7 +413,7 @@ export function resolvePressPull(options: ResolvePressPullOptions): PullResult {
     pullIndex: options.pullIndex,
     seedStep: options.rng.seedStep,
     grid,
-    cells: buildCells(grid, forced),
+    cells: buildCells(grid, forced, heldColumns),
     pressureApplied,
     pityValveBonus,
     pressureTargetGlyphId,
@@ -329,7 +426,7 @@ export function resolvePressPull(options: ResolvePressPullOptions): PullResult {
     triggeredBlackout: scored.triggeredBlackout,
     blackoutBypassedByDieId: bypassed ? (options.blackoutBypassDieId ?? null) : null,
     impressionsBurned,
-    bonusPullsGranted: 0,
+    bonusPullsGranted: bypassed ? (options.bonusPullsOnBypass ?? 0) : 0,
     inkCost: options.inkCost ?? 0,
     consecutiveMisses,
     consecutiveHits,
