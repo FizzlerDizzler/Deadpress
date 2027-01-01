@@ -12,6 +12,8 @@ import {
   type DeadpressEngine,
   type DieInstance,
   type DispatchBoardState,
+  type DispatchNode,
+  type DumbwaiterOffer,
   type DumbwaiterState,
   type EditionQuota,
   type EngineEvents,
@@ -42,31 +44,60 @@ const DEFAULT_SETTINGS: AccessibilitySettings = {
   masterVolume: 0.65,
 };
 
-const EMPTY_PUZZLE: BunkerPuzzleState = {
-  brassPlateOpened: false,
-  cipherClueText: null,
-  discoveredClueIds: [],
-  fuseSlots: [],
-  ownedFuseIds: [],
-  breakerSequenceSolved: false,
-  archiveDrawers: [],
-  hasMasterOverrideKey: false,
-  finalOverrideArmed: false,
-};
+function createPuzzleState(): BunkerPuzzleState {
+  return {
+    brassPlateOpened: false,
+    cipherClueText: null,
+    discoveredClueIds: [],
+    fuseSlots: [
+      { slotIndex: 0, label: 'MAIN BUS A', installedFuseId: null, powered: false },
+      { slotIndex: 1, label: 'PRESS RELAY B', installedFuseId: null, powered: false },
+      { slotIndex: 2, label: 'OVERRIDE C', installedFuseId: null, powered: false },
+    ],
+    ownedFuseIds: [],
+    breakerSequenceSolved: false,
+    archiveDrawers: [
+      { drawerId: 'drawer_1', label: 'PROOF LEDGER', locked: false, opened: false },
+      { drawerId: 'drawer_2', label: 'EDITOR DIRECTIVES', locked: true, opened: false },
+    ],
+    hasMasterOverrideKey: false,
+    finalOverrideArmed: false,
+  };
+}
 
-const EMPTY_DISPATCH: DispatchBoardState = {
-  visible: false,
-  currentEdition: 1,
-  nodes: [],
-  selectedNodeId: null,
-};
+function createDispatchBoard(edition: number): DispatchBoardState {
+  const nodes: DispatchNode[] = [0, 1, 2].map((lane) => ({
+    id: `node_${edition}_${lane}`,
+    lane: lane as 0 | 1 | 2,
+    type: 'standard_press',
+    title: `ROUTE ${lane + 1}`,
+    description: 'Sprint 3 dispatch stub — selectable so UI events can fire.',
+    rewardSummary: 'Pending Sprint 3',
+    nextNodeIds: [],
+    visited: false,
+    available: true,
+  }));
+  return { visible: false, currentEdition: edition, nodes, selectedNodeId: null };
+}
 
-const EMPTY_SHOP: DumbwaiterState = {
-  offers: [],
-  restockInkCost: 15,
-  restocksUsedThisEdition: 0,
-  canPurchase: true,
-};
+function createShopState(): DumbwaiterState {
+  const offers: DumbwaiterOffer[] = DIE_LIST.slice(0, 3).map((die) => ({
+    offerId: `offer_${die.id}`,
+    kind: die.id === 'bypass_fuse' ? 'bypass_fuse' : 'type_die',
+    name: die.name,
+    description: die.description,
+    currency: 'stamps',
+    cost: die.stampCost,
+    dieDef: die,
+    sold: false,
+  }));
+  return {
+    offers,
+    restockInkCost: 15,
+    restocksUsedThisEdition: 0,
+    canPurchase: true,
+  };
+}
 
 function cloneEtching(etching: EtchingDef): EtchingDef {
   return { ...etching, params: { ...etching.params } };
@@ -220,9 +251,9 @@ export function createRunManager(initialSeed = 192401): RunManager {
       equippedDies: [],
       columnGrafts: [],
       livingSlugs: [],
-      dumbwaiter: { ...EMPTY_SHOP, canPurchase: true },
-      dispatchBoard: { ...EMPTY_DISPATCH, currentEdition: 1 },
-      bunkerPuzzle: EMPTY_PUZZLE,
+      dumbwaiter: createShopState(),
+      dispatchBoard: createDispatchBoard(1),
+      bunkerPuzzle: createPuzzleState(),
       lastPull: null,
       pullHistoryCount: 0,
       tickerLog: [],
@@ -454,7 +485,8 @@ export function createRunManager(initialSeed = 192401): RunManager {
         ...emptyCycle(quota),
         redactedBarWeightBonus: state.cycle.redactedBarWeightBonus,
       },
-      dispatchBoard: { ...state.dispatchBoard, currentEdition: nextEdition, visible: false },
+      dispatchBoard: createDispatchBoard(nextEdition),
+      dumbwaiter: createShopState(),
     };
   }
 
@@ -520,6 +552,8 @@ export function createRunManager(initialSeed = 192401): RunManager {
       }
       if (state.phase === 'cycle_select' || state.phase === 'between_cycles' || state.phase === 'title') {
         beginCycle(mode);
+        const cfg = QUOTAS.modes.find((m) => m.mode === mode) ?? QUOTAS.modes[0];
+        for (const listener of listeners) listener.onCycleModeSelected?.(mode, cfg);
         emit();
       }
     },
@@ -629,13 +663,27 @@ export function createRunManager(initialSeed = 192401): RunManager {
 
       for (const listener of listeners) {
         listener.onLeverPulled?.(finalResult);
+        finalResult.patternHits.forEach((hit, i) => listener.onPatternScored?.(hit, i));
         if (finalResult.redactedWarning) listener.onRedactedWarning?.(finalResult.redactedCount);
         if (finalResult.triggeredBlackout) {
           listener.onBlackoutTriggered?.(finalResult.impressionsBurned, finalResult.blackoutBypassedByDieId);
         }
       }
 
-      if (pullsRemaining <= 0) finishProofCheck();
+      if (pullsRemaining <= 0) {
+        const passed = state.cycle.bankedImpressions + state.cycle.unbankedImpressions >= state.cycle.currentCheckpointTarget;
+        const check =
+          state.quota.proofChecks.find((pc) => pc.cycleNumber === Math.min(3, state.cycle.cycleNumber)) ??
+          state.quota.proofChecks[2];
+        finishProofCheck();
+        for (const listener of listeners) {
+          if (passed) listener.onProofCheckPassed?.(check);
+          else listener.onProofCheckFailed?.(check, state.cycle.pendingGuillotineChops || 1);
+          if (state.phase === 'game_over' || state.phase === 'true_ending') {
+            listener.onRunEnded?.(state.phase, state);
+          }
+        }
+      }
       emit();
       return finalResult;
     },
@@ -673,14 +721,21 @@ export function createRunManager(initialSeed = 192401): RunManager {
         listener.onFingerSevered?.(chosen, cut.digit, state.hands);
       }
       afterGuillotine();
+      if (state.phase === 'game_over' || state.phase === 'true_ending') {
+        for (const listener of listeners) listener.onRunEnded?.(state.phase, state);
+      }
       emit();
     },
 
     smeltSeveredDigit: (digitId, targetHand) => {
-      void targetHand;
       if (state.hands.penalties.crucibleGraftingDisabled) return;
       if (state.cycle.crucibleUsedThisEdition) return;
       if (state.phase !== 'between_cycles' && state.phase !== 'cycle_select') return;
+      const digit = state.hands.severedDigits.find((d) => d.id === digitId);
+      if (!digit || digit.smelted) return;
+      if (digit.hand !== targetHand) {
+        // Splints restore the severed digit's own hand; targetHand is accepted for the contract.
+      }
       const cast = castBrassSplint(state.hands, digitId, splintSeq++);
       const ladle = hasEffect(unlockedDies(state.equippedDies), state.columnGrafts, 'smelt_stamps') ? 3 : 0;
       state = {
@@ -747,41 +802,119 @@ export function createRunManager(initialSeed = 192401): RunManager {
 
     purchaseDumbwaiterOffer: (offerId) => {
       if (state.hands.penalties.dumbwaiterPurchaseDisabled) return;
-      const def = DIE_CATALOG[offerId] ?? DIE_LIST.find((d) => d.id === offerId);
+      const offer = state.dumbwaiter.offers.find((o) => o.offerId === offerId || o.dieDef?.id === offerId);
+      const def = offer?.dieDef ?? DIE_CATALOG[offerId] ?? DIE_LIST.find((d) => d.id === offerId);
       if (!def) return;
-      if (state.economy.brassStamps < def.stampCost) return;
+      if (offer?.sold) return;
+      if (state.economy.brassStamps < (offer?.cost ?? def.stampCost)) return;
       if (state.equippedDies.length >= 6) return;
       engine.grantDie(def.id);
+      const soldOffer: DumbwaiterOffer = offer
+        ? { ...offer, sold: true }
+        : {
+            offerId,
+            kind: 'type_die',
+            name: def.name,
+            description: def.description,
+            currency: 'stamps',
+            cost: def.stampCost,
+            dieDef: def,
+            sold: true,
+          };
       state = {
         ...state,
-        economy: { ...state.economy, brassStamps: state.economy.brassStamps - def.stampCost },
+        economy: { ...state.economy, brassStamps: state.economy.brassStamps - soldOffer.cost },
+        dumbwaiter: {
+          ...state.dumbwaiter,
+          offers: state.dumbwaiter.offers.map((o) => (o.offerId === soldOffer.offerId ? soldOffer : o)),
+        },
       };
+      for (const listener of listeners) listener.onDumbwaiterPurchased?.(soldOffer);
       emit();
     },
 
     restockDumbwaiter: () => {
       if (state.hands.penalties.dumbwaiterPurchaseDisabled) return;
       const fumble = state.hands.penalties.restockStampFumble;
+      const costInk = state.dumbwaiter.restockInkCost;
       state = {
         ...state,
         economy: {
           ...state.economy,
-          impressions: Math.max(0, state.economy.impressions - state.dumbwaiter.restockInkCost),
+          impressions: Math.max(0, state.economy.impressions - costInk),
           brassStamps: Math.max(0, state.economy.brassStamps - fumble),
         },
         dumbwaiter: {
-          ...state.dumbwaiter,
+          ...createShopState(),
           restocksUsedThisEdition: state.dumbwaiter.restocksUsedThisEdition + 1,
+          canPurchase: true,
         },
       };
+      for (const listener of listeners) listener.onDumbwaiterRestocked?.(costInk, fumble);
       emit();
     },
 
-    selectDispatchNode: () => undefined,
-    inspectBrassPlate: () => undefined,
-    toggleBreakerFuse: () => undefined,
-    openArchiveDrawer: () => undefined,
-    armFinalOverride: () => undefined,
+    selectDispatchNode: (nodeId) => {
+      const node = state.dispatchBoard.nodes.find((n) => n.id === nodeId);
+      if (!node) return;
+      const selected: DispatchNode = { ...node, visited: true, available: false };
+      state = {
+        ...state,
+        dispatchBoard: {
+          ...state.dispatchBoard,
+          selectedNodeId: nodeId,
+          nodes: state.dispatchBoard.nodes.map((n) => (n.id === nodeId ? selected : n)),
+        },
+      };
+      for (const listener of listeners) listener.onDispatchSelected?.(selected);
+      emit();
+    },
+
+    inspectBrassPlate: () => {
+      state = {
+        ...state,
+        bunkerPuzzle: {
+          ...state.bunkerPuzzle,
+          brassPlateOpened: true,
+          cipherClueText: state.bunkerPuzzle.cipherClueText ?? 'Sprint 3 cipher stub.',
+        },
+      };
+      for (const listener of listeners) listener.onBreakerChanged?.(state.bunkerPuzzle);
+      emit();
+    },
+
+    toggleBreakerFuse: (slotIndex) => {
+      const fuseSlots = state.bunkerPuzzle.fuseSlots.map((slot) =>
+        slot.slotIndex === slotIndex
+          ? {
+              ...slot,
+              installedFuseId: slot.installedFuseId ? null : `fuse_${slotIndex}`,
+              powered: !slot.powered,
+            }
+          : slot,
+      );
+      state = { ...state, bunkerPuzzle: { ...state.bunkerPuzzle, fuseSlots } };
+      for (const listener of listeners) listener.onBreakerChanged?.(state.bunkerPuzzle);
+      emit();
+    },
+
+    openArchiveDrawer: (drawerId) => {
+      const archiveDrawers = state.bunkerPuzzle.archiveDrawers.map((drawer) =>
+        drawer.drawerId === drawerId && !drawer.locked ? { ...drawer, opened: true } : drawer,
+      );
+      state = { ...state, bunkerPuzzle: { ...state.bunkerPuzzle, archiveDrawers } };
+      for (const listener of listeners) listener.onBreakerChanged?.(state.bunkerPuzzle);
+      emit();
+    },
+
+    armFinalOverride: () => {
+      state = {
+        ...state,
+        bunkerPuzzle: { ...state.bunkerPuzzle, finalOverrideArmed: true },
+      };
+      for (const listener of listeners) listener.onBreakerChanged?.(state.bunkerPuzzle);
+      emit();
+    },
 
     updateSettings: (patch) => {
       state = { ...state, settings: { ...state.settings, ...patch } };
