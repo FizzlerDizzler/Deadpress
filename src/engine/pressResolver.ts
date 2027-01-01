@@ -136,15 +136,17 @@ export function applyPressure(
   pressure: number,
   targetGlyphId: GlyphId,
   rng: SeededRng,
+  heldColumns: readonly boolean[] = [false, false, false, false, false],
 ): Set<string> {
   const forced = new Set<string>();
-  const stamps = Math.max(0, Math.min(PRESS_CELL_COUNT, Math.floor(pressure)));
+  const open = ALL_COORDS.filter((coord) => !heldColumns[coord.col]);
+  const stamps = Math.max(0, Math.min(open.length, Math.floor(pressure)));
   if (stamps === 0) return forced;
 
-  const order = ALL_COORDS.map((_, i) => i);
+  const order = open.map((_, i) => i);
   rng.shuffle(order);
   for (let i = 0; i < stamps; i += 1) {
-    const coord = ALL_COORDS[order[i]];
+    const coord = open[order[i]];
     cols[coord.col][coord.row] = targetGlyphId;
     forced.add(`${coord.col},${coord.row}`);
   }
@@ -382,7 +384,7 @@ export function resolvePressPull(options: ResolvePressPullOptions): PullResult {
   let forced = new Set<string>();
   if (pressureApplied > 0) {
     pressureTargetGlyphId = pickWeightedGlyph(options.rng, glyphs, redactedWeightBonus);
-    forced = applyPressure(cols, pressureApplied, pressureTargetGlyphId, options.rng);
+    forced = applyPressure(cols, pressureApplied, pressureTargetGlyphId, options.rng, heldColumns);
   }
 
   const grid = toPressGrid(cols);

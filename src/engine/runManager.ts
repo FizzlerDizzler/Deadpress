@@ -26,7 +26,9 @@ import {
   type ScoringPatternHit,
   type TriggeredEffectLog,
 } from '../contracts/types';
-import { DIE_CATALOG, DIE_LIST, GLYPH_CATALOG, PATTERN_CATALOG, QUOTAS, getDie } from './catalog';
+import { DIE_CATALOG, DIE_LIST, GLYPH_CATALOG, PATTERN_CATALOG, QUOTAS, SHOP, getDie } from './catalog';
+import { makeTickerMessage, pickTickerLine, type TickerPool } from './ticker';
+import type { TickerMessage, TickerSpeaker } from '../contracts/types';
 import {
   applyBloodInkRate,
   castBrassSplint,
@@ -80,22 +82,53 @@ function createDispatchBoard(edition: number): DispatchBoardState {
   return { visible: false, currentEdition: edition, nodes, selectedNodeId: null };
 }
 
-function createShopState(): DumbwaiterState {
-  const offers: DumbwaiterOffer[] = DIE_LIST.slice(0, 3).map((die) => ({
-    offerId: `offer_${die.id}`,
-    kind: die.id === 'bypass_fuse' ? 'bypass_fuse' : 'type_die',
-    name: die.name,
-    description: die.description,
-    currency: 'stamps',
-    cost: die.stampCost,
-    dieDef: die,
-    sold: false,
-  }));
+function rollShopOffers(rng: SeededRng, restocksUsed: number, canPurchase: boolean): DumbwaiterState {
+  const pool: DumbwaiterOffer[] = [
+    ...DIE_LIST.map((die) => ({
+      offerId: `offer_${die.id}`,
+      kind: (die.id === 'bypass_fuse' ? 'bypass_fuse' : 'type_die') as DumbwaiterOffer['kind'],
+      name: die.name,
+      description: die.description,
+      currency: 'stamps' as const,
+      cost: die.stampCost,
+      dieDef: die,
+      sold: false,
+    })),
+    ...SHOP.cylinderUpgrades.map((up) => ({
+      offerId: `offer_${up.id}`,
+      kind: 'cylinder_upgrade' as const,
+      name: up.name,
+      description: up.description,
+      currency: 'stamps' as const,
+      cost: up.stampCost,
+      sold: false,
+    })),
+    {
+      offerId: `offer_${SHOP.bypassFuse.id}`,
+      kind: 'bypass_fuse',
+      name: SHOP.bypassFuse.name,
+      description: SHOP.bypassFuse.description,
+      currency: 'stamps',
+      cost: SHOP.bypassFuse.stampCost,
+      dieDef: DIE_CATALOG[SHOP.bypassFuse.id],
+      sold: false,
+    },
+  ];
+  const picked: DumbwaiterOffer[] = [];
+  const used = new Set<string>();
+  let guard = 0;
+  while (picked.length < SHOP.offerCount && guard < 40) {
+    guard += 1;
+    const offer = pool[rng.nextInt(pool.length)];
+    if (used.has(offer.offerId)) continue;
+    used.add(offer.offerId);
+    picked.push(offer);
+  }
   return {
-    offers,
-    restockInkCost: 15,
-    restocksUsedThisEdition: 0,
-    canPurchase: true,
+    offers: picked,
+    restockInkCost: SHOP.restockInkCost,
+    restocksUsedThisEdition: restocksUsed,
+    canPurchase,
   };
 }
 
@@ -153,8 +186,8 @@ function emptyCycle(quota: EditionQuota): CycleState {
     isOvertime: false,
     selectedMode: 'full_press',
     availableModes: QUOTAS.modes,
-    pullsTotal: 0,
-    pullsRemaining: 0,
+    pullsTotal: QUOTAS.modes.find((m) => m.mode === 'full_press')?.pulls ?? 7,
+    pullsRemaining: QUOTAS.modes.find((m) => m.mode === 'full_press')?.pulls ?? 7,
     pullsUsed: 0,
     unbankedImpressions: 0,
     bankedImpressions: 0,
@@ -223,6 +256,10 @@ export function createRunManager(initialSeed = 192401): RunManager {
   let splintSeq = 1;
   let bypassUsedThisEdition = false;
   let pullsThisRun = 0;
+  let tickerSeq = 1;
+  let shopOpen = false;
+  let cylinderPressureBonus = 0;
+  let cylinderEditionBonus = 0;
   let state: GameState = createInitialState(seed);
   const listeners = new Set<EngineEvents>();
 
@@ -251,14 +288,53 @@ export function createRunManager(initialSeed = 192401): RunManager {
       equippedDies: [],
       columnGrafts: [],
       livingSlugs: [],
-      dumbwaiter: createShopState(),
+      dumbwaiter: rollShopOffers(rng, 0, false),
       dispatchBoard: createDispatchBoard(1),
       bunkerPuzzle: createPuzzleState(),
       lastPull: null,
       pullHistoryCount: 0,
-      tickerLog: [],
+      tickerLog: [
+        makeTickerMessage(
+          1,
+          'chief_editor',
+          'CHIEF EDITOR',
+          pickTickerLine(rng, 'editionStart', { edition: 1, quota: quota.finalQuota }),
+          'warning',
+        ),
+      ],
       settings: DEFAULT_SETTINGS,
     };
+  }
+
+  function pushTicker(
+    speaker: TickerSpeaker,
+    speakerLabel: string,
+    pool: TickerPool,
+    tone: TickerMessage['tone'],
+    vars: Record<string, string | number> = {},
+  ): void {
+    tickerSeq += 1;
+    const msg = makeTickerMessage(
+      tickerSeq,
+      speaker,
+      speakerLabel,
+      pickTickerLine(rng, pool, vars),
+      tone,
+    );
+    state = { ...state, tickerLog: [...state.tickerLog.slice(-15), msg] };
+    for (const listener of listeners) listener.onTickerMessage?.(msg);
+  }
+
+  function openShop(): void {
+    shopOpen = true;
+    state = {
+      ...state,
+      dumbwaiter: {
+        ...state.dumbwaiter,
+        canPurchase: shopOpen && !state.hands.penalties.dumbwaiterPurchaseDisabled,
+      },
+    };
+    pushTicker('system', 'DUMBWAITER', 'shopOpen', 'neutral');
   }
 
   function refreshLocks(): void {
@@ -269,10 +345,13 @@ export function createRunManager(initialSeed = 192401): RunManager {
       ...state,
       equippedDies: activeDies(dies, hands.penalties.activeDieSlotsMax),
       hands,
-      economy: { ...state.economy, editionMult: hands.bloodInkMult },
+      economy: {
+        ...state.economy,
+        editionMult: hands.bloodInkMult + cylinderEditionBonus,
+      },
       dumbwaiter: {
         ...state.dumbwaiter,
-        canPurchase: !hands.penalties.dumbwaiterPurchaseDisabled,
+        canPurchase: shopOpen && !hands.penalties.dumbwaiterPurchaseDisabled,
       },
     };
   }
@@ -367,7 +446,7 @@ export function createRunManager(initialSeed = 192401): RunManager {
   function computePullPressure(pullsUsedNext: number): number {
     const dies = unlockedDies(state.equippedDies);
     const hotMold = hasEffect(dies, state.columnGrafts, 'hot_mold_bonus');
-    let pressure = state.cycle.pressure;
+    let pressure = state.cycle.pressure + cylinderPressureBonus;
     if (pullsUsedNext === 1) {
       pressure += effectAmount(dies, state.columnGrafts, 'add_pressure_pull_1', 2, hotMold);
     }
@@ -424,12 +503,13 @@ export function createRunManager(initialSeed = 192401): RunManager {
       const reward =
         QUOTAS.modes.find((m) => m.mode === state.cycle.selectedMode)?.stampReward ?? 1;
       const editionClear = cycleNumber >= 3;
+      const remaining = Math.max(0, banked - target);
       state = {
         ...state,
         phase: editionClear ? 'cycle_select' : 'between_cycles',
         economy: {
           ...state.economy,
-          impressions: banked,
+          impressions: remaining,
           brassStamps: state.economy.brassStamps + reward,
         },
         quota: { ...state.quota, proofChecks },
@@ -439,13 +519,20 @@ export function createRunManager(initialSeed = 192401): RunManager {
             ? cycleNumber
             : ((cycleNumber + 1) as 1 | 2 | 3 | 4),
           unbankedImpressions: 0,
-          bankedImpressions: banked,
+          bankedImpressions: remaining,
           currentCheckpointPassed: true,
           roomSwivelUnlocked: true,
           guillotineArmed: false,
           pendingGuillotineChops: 0,
+          pullsTotal: QUOTAS.modes.find((m) => m.mode === 'full_press')?.pulls ?? 7,
+          pullsRemaining: QUOTAS.modes.find((m) => m.mode === 'full_press')?.pulls ?? 7,
         },
       };
+      pushTicker('chief_editor', 'CHIEF EDITOR', 'proofPass', 'triumph', {
+        spent: target,
+        target,
+      });
+      openShop();
       if (editionClear) advanceEdition();
       return;
     }
@@ -466,6 +553,7 @@ export function createRunManager(initialSeed = 192401): RunManager {
         guillotineArmed: true,
       },
     };
+    pushTicker('chief_editor', 'CHIEF EDITOR', 'proofFail', 'danger', { target });
   }
 
   function advanceEdition(): void {
@@ -476,6 +564,7 @@ export function createRunManager(initialSeed = 192401): RunManager {
     }
     const quota = makeQuota(nextEdition);
     bypassUsedThisEdition = false;
+    shopOpen = true;
     state = {
       ...state,
       phase: 'cycle_select',
@@ -483,17 +572,25 @@ export function createRunManager(initialSeed = 192401): RunManager {
       quota,
       cycle: {
         ...emptyCycle(quota),
+        bankedImpressions: state.economy.impressions,
         redactedBarWeightBonus: state.cycle.redactedBarWeightBonus,
+        roomSwivelUnlocked: true,
       },
       dispatchBoard: createDispatchBoard(nextEdition),
-      dumbwaiter: createShopState(),
+      dumbwaiter: rollShopOffers(rng, 0, true),
     };
+    pushTicker('chief_editor', 'CHIEF EDITOR', 'editionStart', 'warning', {
+      edition: nextEdition,
+      quota: quota.finalQuota,
+    });
+    pushTicker('system', 'DUMBWAITER', 'shopOpen', 'neutral');
   }
 
   function afterGuillotine(): void {
     refreshLocks();
     if (state.hands.totallyIncapacitated) {
       state = { ...state, phase: 'game_over', cycle: { ...state.cycle, pendingGuillotineChops: 0 } };
+      pushTicker('chief_editor', 'CHIEF EDITOR', 'gameOver', 'danger');
       return;
     }
     if (state.cycle.pendingGuillotineChops > 0) {
@@ -501,8 +598,9 @@ export function createRunManager(initialSeed = 192401): RunManager {
       return;
     }
     if (state.cycle.cycleNumber >= 3 && !state.cycle.currentCheckpointPassed) {
-      if (!state.quota.overtimeAllowed || state.cycle.isOvertime) {
+      if (!state.quota.overtimeAllowed) {
         state = { ...state, phase: 'game_over' };
+        pushTicker('chief_editor', 'CHIEF EDITOR', 'gameOver', 'danger');
         return;
       }
       const cap = state.hands.penalties.maxPullsPerCycleCap;
@@ -521,6 +619,7 @@ export function createRunManager(initialSeed = 192401): RunManager {
           guillotineArmed: false,
         },
       };
+      pushTicker('chief_editor', 'CHIEF EDITOR', 'overtime', 'danger');
       return;
     }
     state = {
@@ -553,6 +652,10 @@ export function createRunManager(initialSeed = 192401): RunManager {
       if (state.phase === 'cycle_select' || state.phase === 'between_cycles' || state.phase === 'title') {
         beginCycle(mode);
         const cfg = QUOTAS.modes.find((m) => m.mode === mode) ?? QUOTAS.modes[0];
+        pushTicker('system', 'LINOTYPE', 'cycleCommit', 'neutral', {
+          cycle: state.cycle.cycleNumber,
+          pulls: state.cycle.pullsTotal,
+        });
         for (const listener of listeners) listener.onCycleModeSelected?.(mode, cfg);
         emit();
       }
@@ -616,6 +719,7 @@ export function createRunManager(initialSeed = 192401): RunManager {
           listener.onLeverPulled?.(result);
         }
         state = { ...state, lastPull: result };
+        pushTicker('system', 'IMPRESSION LEVER', 'jam', 'warning');
         emit();
         return result;
       }
@@ -669,6 +773,22 @@ export function createRunManager(initialSeed = 192401): RunManager {
           listener.onBlackoutTriggered?.(finalResult.impressionsBurned, finalResult.blackoutBypassedByDieId);
         }
       }
+      if (finalResult.leverJammed) {
+        /* handled above */
+      } else if (finalResult.triggeredBlackout) {
+        pushTicker(
+          'system',
+          finalResult.blackoutBypassedByDieId ? 'BYPASS FUSE' : 'CENSOR BLACKOUT',
+          finalResult.blackoutBypassedByDieId ? 'blackoutBypass' : 'blackout',
+          'danger',
+          { burned: finalResult.impressionsBurned },
+        );
+      } else if (state.cycle.pullsRemaining === 1) {
+        pushTicker('chief_editor', 'CHIEF EDITOR', 'proofWarn', 'warning', {
+          remaining: 1,
+          target: state.cycle.currentCheckpointTarget,
+        });
+      }
 
       if (pullsRemaining <= 0) {
         const passed = state.cycle.bankedImpressions + state.cycle.unbankedImpressions >= state.cycle.currentCheckpointTarget;
@@ -720,6 +840,7 @@ export function createRunManager(initialSeed = 192401): RunManager {
       for (const listener of listeners) {
         listener.onFingerSevered?.(chosen, cut.digit, state.hands);
       }
+      pushTicker('system', 'GUILLOTINE CLAMP', 'fingerLoss', 'danger');
       afterGuillotine();
       if (state.phase === 'game_over' || state.phase === 'true_ending') {
         for (const listener of listeners) listener.onRunEnded?.(state.phase, state);
@@ -801,26 +922,24 @@ export function createRunManager(initialSeed = 192401): RunManager {
     },
 
     purchaseDumbwaiterOffer: (offerId) => {
-      if (state.hands.penalties.dumbwaiterPurchaseDisabled) return;
+      if (!state.dumbwaiter.canPurchase || state.hands.penalties.dumbwaiterPurchaseDisabled) return;
       const offer = state.dumbwaiter.offers.find((o) => o.offerId === offerId || o.dieDef?.id === offerId);
-      const def = offer?.dieDef ?? DIE_CATALOG[offerId] ?? DIE_LIST.find((d) => d.id === offerId);
-      if (!def) return;
-      if (offer?.sold) return;
-      if (state.economy.brassStamps < (offer?.cost ?? def.stampCost)) return;
-      if (state.equippedDies.length >= 6) return;
-      engine.grantDie(def.id);
-      const soldOffer: DumbwaiterOffer = offer
-        ? { ...offer, sold: true }
-        : {
-            offerId,
-            kind: 'type_die',
-            name: def.name,
-            description: def.description,
-            currency: 'stamps',
-            cost: def.stampCost,
-            dieDef: def,
-            sold: true,
-          };
+      if (!offer || offer.sold) return;
+      if (state.economy.brassStamps < offer.cost) return;
+
+      if (offer.kind === 'cylinder_upgrade') {
+        const up = SHOP.cylinderUpgrades.find((u) => offer.offerId === `offer_${u.id}`);
+        if (!up) return;
+        if (up.effectKey === 'add_pressure') cylinderPressureBonus += up.amount;
+        if (up.effectKey === 'add_edition_mult') cylinderEditionBonus += up.amount;
+      } else {
+        const def = offer.dieDef ?? DIE_CATALOG[offerId];
+        if (!def) return;
+        if (state.equippedDies.length >= state.hands.penalties.activeDieSlotsMax) return;
+        if (!engine.grantDie(def.id)) return;
+      }
+
+      const soldOffer: DumbwaiterOffer = { ...offer, sold: true };
       state = {
         ...state,
         economy: { ...state.economy, brassStamps: state.economy.brassStamps - soldOffer.cost },
@@ -829,14 +948,17 @@ export function createRunManager(initialSeed = 192401): RunManager {
           offers: state.dumbwaiter.offers.map((o) => (o.offerId === soldOffer.offerId ? soldOffer : o)),
         },
       };
+      refreshLocks();
+      pushTicker('system', 'DUMBWAITER', 'shopBuy', 'neutral');
       for (const listener of listeners) listener.onDumbwaiterPurchased?.(soldOffer);
       emit();
     },
 
     restockDumbwaiter: () => {
-      if (state.hands.penalties.dumbwaiterPurchaseDisabled) return;
+      if (!state.dumbwaiter.canPurchase || state.hands.penalties.dumbwaiterPurchaseDisabled) return;
       const fumble = state.hands.penalties.restockStampFumble;
       const costInk = state.dumbwaiter.restockInkCost;
+      if (state.economy.impressions < costInk) return;
       state = {
         ...state,
         economy: {
@@ -844,11 +966,15 @@ export function createRunManager(initialSeed = 192401): RunManager {
           impressions: Math.max(0, state.economy.impressions - costInk),
           brassStamps: Math.max(0, state.economy.brassStamps - fumble),
         },
-        dumbwaiter: {
-          ...createShopState(),
-          restocksUsedThisEdition: state.dumbwaiter.restocksUsedThisEdition + 1,
-          canPurchase: true,
+        cycle: {
+          ...state.cycle,
+          bankedImpressions: Math.max(0, state.cycle.bankedImpressions - costInk),
         },
+        dumbwaiter: rollShopOffers(
+          rng,
+          state.dumbwaiter.restocksUsedThisEdition + 1,
+          true,
+        ),
       };
       for (const listener of listeners) listener.onDumbwaiterRestocked?.(costInk, fumble);
       emit();
@@ -930,6 +1056,10 @@ export function createRunManager(initialSeed = 192401): RunManager {
       splintSeq = 1;
       bypassUsedThisEdition = false;
       pullsThisRun = 0;
+      tickerSeq = 1;
+      shopOpen = false;
+      cylinderPressureBonus = 0;
+      cylinderEditionBonus = 0;
       state = createInitialState(seed);
       emit();
     },

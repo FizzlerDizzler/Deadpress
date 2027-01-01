@@ -24,7 +24,20 @@ export interface BalanceReport {
   loopGuardTrips: number;
 }
 
-function playRun(seed: number): {
+function shopIfOpen(run: ReturnType<typeof createRunManager>): void {
+  const state = run.getState();
+  if (state.phase !== 'between_cycles' && state.phase !== 'cycle_select') return;
+  if (!state.dumbwaiter.canPurchase) return;
+  const affordable = [...state.dumbwaiter.offers]
+    .filter((o) => !o.sold && o.cost <= state.economy.brassStamps)
+    .sort((a, b) => {
+      const rank = (kind: string) => (kind === 'bypass_fuse' ? 0 : kind === 'type_die' ? 1 : 2);
+      return rank(a.kind) - rank(b.kind) || b.cost - a.cost;
+    });
+  if (affordable[0]) run.purchaseDumbwaiterOffer(affordable[0].offerId);
+}
+
+function playRun(seed: number, shopAware: boolean): {
   clearedThrough: number;
   fingersLostByEdition: number[];
   phase: string;
@@ -51,6 +64,7 @@ function playRun(seed: number): {
       const state = run.getState();
       if (state.phase === 'game_over' || state.phase === 'true_ending') break;
       if (state.phase === 'cycle_select' || state.phase === 'between_cycles' || state.phase === 'title') {
+        if (shopAware) shopIfOpen(run);
         run.selectCycleMode('full_press');
         continue;
       }
@@ -84,7 +98,7 @@ function playRun(seed: number): {
   };
 }
 
-export function runBalanceSimulation(runs = 10_000, seed0 = 192401): BalanceReport {
+export function runBalanceSimulation(runs = 10_000, seed0 = 192401, shopAware = false): BalanceReport {
   const started = [0, 0, 0, 0, 0];
   const cleared = [0, 0, 0, 0, 0];
   const fingers = [0, 0, 0, 0, 0];
@@ -94,7 +108,7 @@ export function runBalanceSimulation(runs = 10_000, seed0 = 192401): BalanceRepo
   let loopGuardTrips = 0;
 
   for (let i = 0; i < runs; i += 1) {
-    const result = playRun(seed0 + i);
+    const result = playRun(seed0 + i, shopAware);
     if (result.loopGuard) loopGuardTrips += 1;
     if (result.phase === 'game_over') gameOver += 1;
     if (result.phase === 'true_ending') trueEnding += 1;

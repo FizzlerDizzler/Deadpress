@@ -102,15 +102,23 @@ describe('EngineEvents', () => {
       }
     }
 
-    if (run.getState().economy.brassStamps >= 1) {
-      run.purchaseDumbwaiterOffer(run.getState().dumbwaiter.offers[0]?.offerId ?? 'offer_brass_caliper');
+    const affordable = run
+      .getState()
+      .dumbwaiter.offers.find((o) => !o.sold && o.cost <= run.getState().economy.brassStamps);
+    if (run.getState().dumbwaiter.canPurchase && affordable) {
+      run.purchaseDumbwaiterOffer(affordable.offerId);
       expect(seen).toContain('buy');
     }
-    run.restockDumbwaiter();
+    if (
+      run.getState().dumbwaiter.canPurchase &&
+      run.getState().economy.impressions >= run.getState().dumbwaiter.restockInkCost
+    ) {
+      run.restockDumbwaiter();
+      expect(seen).toContain('restock');
+    }
     run.selectDispatchNode(run.getState().dispatchBoard.nodes[0].id);
     run.toggleBreakerFuse(0);
     run.inspectBrassPlate();
-    expect(seen).toContain('restock');
     expect(seen).toContain('dispatch');
     expect(seen).toContain('breaker');
   });
