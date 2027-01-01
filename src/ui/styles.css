@@ -1,0 +1,383 @@
+:root {
+  --dp-amber: #e09f3e;
+  --dp-newsprint: #e8dec8;
+  --dp-brass: #b08d57;
+  --dp-charcoal: #161618;
+  --dp-censor-red: #c1121f;
+  --dp-iron-dark: #0e0e10;
+  --dp-iron-panel: #242220;
+  --dp-brass-dark: #5d492c;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: var(--dp-charcoal);
+  color: var(--dp-newsprint);
+  font-family: 'Courier New', Courier, monospace;
+  user-select: none;
+}
+
+.dp-stage-host {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+
+/* --- Halftone / CRT / Dither Atmospheric Overlays --- */
+.dp-overlay-stack {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.dp-overlay-scanlines {
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(14, 14, 16, 0) 0px,
+    rgba(14, 14, 16, 0) 2px,
+    rgba(14, 14, 16, 0.2) 3px,
+    rgba(14, 14, 16, 0.2) 4px
+  );
+  opacity: 0.45;
+}
+
+.dp-overlay-dither {
+  position: absolute;
+  inset: 0;
+  background-image:
+    radial-gradient(rgba(224, 159, 62, 0.08) 1px, transparent 1px),
+    radial-gradient(rgba(14, 14, 16, 0.14) 1px, transparent 1px);
+  background-size: 6px 6px;
+  background-position: 0 0, 3px 3px;
+  opacity: 0.45;
+}
+
+.dp-overlay-vignette {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(14, 14, 16, 0) 56%,
+    rgba(14, 14, 16, 0.56) 100%
+  );
+}
+
+/* --- HUD Shell --- */
+.dp-hud-root {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.dp-topbar {
+  pointer-events: auto;
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 14px;
+  background: rgba(14, 14, 16, 0.94);
+  border-bottom: 2px solid var(--dp-brass);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.6);
+}
+
+.dp-brand {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  color: var(--dp-amber);
+  white-space: nowrap;
+}
+
+.dp-wall-tabs {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.dp-wall-tab {
+  appearance: none;
+  border: 1px solid var(--dp-brass-dark);
+  background: var(--dp-iron-panel);
+  color: var(--dp-newsprint);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  padding: 6px 10px;
+  border-radius: 3px;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.dp-wall-tab:hover {
+  border-color: var(--dp-amber);
+  color: var(--dp-amber);
+}
+
+.dp-wall-tab.is-active {
+  background: var(--dp-amber);
+  border-color: var(--dp-amber);
+  color: var(--dp-iron-dark);
+}
+
+.dp-stats {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dp-stat-chip {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 4px 8px;
+  border: 1px solid var(--dp-brass-dark);
+  background: var(--dp-charcoal);
+  border-radius: 3px;
+  font-size: 11px;
+}
+
+.dp-stat-label {
+  color: var(--dp-brass);
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+}
+
+.dp-stat-value {
+  color: var(--dp-newsprint);
+  font-weight: 700;
+}
+
+.dp-stat-value.is-danger {
+  color: var(--dp-censor-red);
+}
+
+.dp-stub-badge {
+  padding: 3px 6px;
+  border: 1px solid var(--dp-censor-red);
+  color: var(--dp-censor-red);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  border-radius: 2px;
+}
+
+.dp-icon-btn {
+  appearance: none;
+  border: 1px solid var(--dp-brass);
+  background: var(--dp-iron-panel);
+  color: var(--dp-newsprint);
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  padding: 6px 10px;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.dp-icon-btn:hover {
+  border-color: var(--dp-amber);
+  color: var(--dp-amber);
+}
+
+/* --- Left / Right Screen-Edge Swivel Arrows --- */
+.dp-edge-arrow {
+  pointer-events: auto;
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 68px;
+  min-height: 112px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: rgba(22, 22, 24, 0.88);
+  border: 1.5px solid var(--dp-brass);
+  color: var(--dp-amber);
+  font-family: inherit;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease, transform 120ms ease;
+}
+
+.dp-edge-left {
+  left: 0;
+  border-left: none;
+  border-radius: 0 6px 6px 0;
+}
+
+.dp-edge-right {
+  right: 0;
+  border-right: none;
+  border-radius: 6px 0 0 6px;
+}
+
+.dp-edge-arrow:hover {
+  background: rgba(93, 73, 44, 0.92);
+  border-color: var(--dp-amber);
+  color: var(--dp-newsprint);
+}
+
+.dp-arrow-glyph {
+  font-size: 22px;
+  line-height: 1;
+}
+
+.dp-arrow-label {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-align: center;
+  line-height: 1.25;
+  color: var(--dp-newsprint);
+}
+
+/* --- Bottom Ticker-Tape Strip --- */
+.dp-ticker-bar {
+  pointer-events: auto;
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 16px;
+  background: rgba(14, 14, 16, 0.96);
+  border-top: 2px solid var(--dp-brass-dark);
+  font-size: 11.5px;
+}
+
+.dp-ticker-tag {
+  padding: 2px 6px;
+  background: var(--dp-brass-dark);
+  color: var(--dp-newsprint);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+
+.dp-ticker-speaker {
+  color: var(--dp-amber);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  flex-shrink: 0;
+}
+
+.dp-ticker-text {
+  color: var(--dp-newsprint);
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dp-ticker-bar[data-tone='danger'] .dp-ticker-text {
+  color: var(--dp-censor-red);
+}
+
+.dp-ticker-bar[data-tone='warning'] .dp-ticker-text,
+.dp-ticker-bar[data-tone='triumph'] .dp-ticker-text {
+  color: var(--dp-amber);
+}
+
+.dp-key-hint {
+  color: var(--dp-brass);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+/* --- Settings Drawer --- */
+.dp-settings-drawer {
+  pointer-events: auto;
+  position: absolute;
+  top: 60px;
+  right: 14px;
+  width: 268px;
+  padding: 14px;
+  background: rgba(22, 22, 24, 0.97);
+  border: 2px solid var(--dp-brass);
+  border-radius: 4px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.75);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dp-settings-drawer[hidden] {
+  display: none;
+}
+
+.dp-settings-title {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: var(--dp-amber);
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--dp-brass-dark);
+}
+
+.dp-toggle-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 11.5px;
+  color: var(--dp-newsprint);
+  cursor: pointer;
+}
+
+.dp-toggle-row input[type='checkbox'] {
+  accent-color: var(--dp-amber);
+  width: 15px;
+  height: 15px;
+  cursor: pointer;
+}
+
+.dp-reset-btn {
+  margin-top: 6px;
+  appearance: none;
+  border: 1px solid var(--dp-censor-red);
+  background: transparent;
+  color: var(--dp-censor-red);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  padding: 8px;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.dp-reset-btn:hover {
+  background: var(--dp-censor-red);
+  color: var(--dp-newsprint);
+}
