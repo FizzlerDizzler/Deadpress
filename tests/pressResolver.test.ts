@@ -4,6 +4,7 @@ import {
   applyPressure,
   computePityBonus,
   countGlyph,
+  detectNearMisses,
   detectPatternHits,
   resolvePressPull,
   scorePressGrid,
@@ -222,6 +223,63 @@ describe('Redacted Bar Blackout', () => {
     expect(blackoutBypass.blackoutBypassedByDieId).toBe('bypass_fuse');
     expect(blackoutBypass.impressionsBurned).toBe(0);
     expect(blackoutBypass.totalImpressions).toBe(0);
+  });
+});
+
+describe('Column 5 slow-roll', () => {
+  it('flags slow-roll when Columns 1–4 line up and Column 5 completes the row', () => {
+    const grid = gridFromRows([
+      ['slug_dot', 'slug_dot', 'slug_dot', 'slug_dot', 'slug_dot'],
+      ['slug_sec', 'slug_cog', 'slug_amp', 'slug_dag', 'slug_eye'],
+      ['slug_cog', 'slug_amp', 'slug_dag', 'slug_eye', 'slug_crown'],
+    ]);
+    const near = detectNearMisses(grid);
+    expect(near).toContain('row_5');
+  });
+
+  it('flags slow-roll when Columns 1–4 line up and Column 5 misses by one', () => {
+    const grid = gridFromRows([
+      ['slug_dot', 'slug_dot', 'slug_dot', 'slug_dot', 'slug_sec'],
+      ['slug_sec', 'slug_cog', 'slug_amp', 'slug_dag', 'slug_eye'],
+      ['slug_cog', 'slug_amp', 'slug_dag', 'slug_eye', 'slug_crown'],
+    ]);
+    const near = detectNearMisses(grid);
+    expect(near).toContain('row_5');
+  });
+
+  it('does not flag slow-roll when Columns 1–4 are not lined up', () => {
+    const grid = gridFromRows([
+      ['slug_dot', 'slug_dot', 'slug_sec', 'slug_dot', 'slug_dot'],
+      ['slug_sec', 'slug_cog', 'slug_amp', 'slug_dag', 'slug_eye'],
+      ['slug_cog', 'slug_amp', 'slug_dag', 'slug_eye', 'slug_crown'],
+    ]);
+    expect(detectNearMisses(grid)).not.toContain('row_5');
+  });
+
+  it('sets column5SlowRoll on a live pull without requiring a miss', () => {
+    let sawComplete = false;
+    let sawMiss = false;
+    for (let seed = 1; seed <= 400; seed += 1) {
+      const result = resolvePressPull({
+        rng: createRng(seed),
+        pullIndex: 1,
+        pressure: 8,
+        consecutiveMisses: 0,
+      });
+      const rowLined =
+        result.grid[0][0] === result.grid[1][0] &&
+        result.grid[1][0] === result.grid[2][0] &&
+        result.grid[2][0] === result.grid[3][0] &&
+        result.grid[0][0] !== 'hazard_red';
+      if (!rowLined) continue;
+      expect(result.column5SlowRoll).toBe(true);
+      expect(result.nearMissPatterns).toContain('row_5');
+      if (result.grid[4][0] === result.grid[0][0]) sawComplete = true;
+      else sawMiss = true;
+      if (sawComplete && sawMiss) break;
+    }
+    expect(sawComplete).toBe(true);
+    expect(sawMiss).toBe(true);
   });
 });
 

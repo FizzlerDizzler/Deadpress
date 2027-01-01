@@ -217,8 +217,9 @@ export function detectNearMisses(
       if (glyphId === HAZARD_GLYPH_ID) continue;
       if (!earlier.every((c) => grid[c.col][c.row] === glyphId)) continue;
       const missing = col5Cells.filter((c) => grid[c.col][c.row] !== glyphId).length;
-      const matchedCol5 = col5Cells.length - missing;
-      if (missing === 1 && matchedCol5 === col5Cells.length - 1) {
+      // Slow-roll whenever Columns 1–4 already line up. Column 5 may complete
+      // the pattern (missing 0) or miss by one cell — never telegraph a miss.
+      if (missing <= 1) {
         near.add(pattern.id);
       }
     }
