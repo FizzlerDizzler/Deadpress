@@ -61,6 +61,37 @@ describe('jam sprint', () => {
     expect(run.getJamSnapshot().awaitingHandChoice).toBe(false);
   });
 
+  it('mirrors headline, editor, and hand-choice events onto the contract subscribe surface', () => {
+    const run = createRunManager(3);
+    const seen: string[] = [];
+    run.subscribe({
+      onHeadlineReveal: () => seen.push('headline'),
+      onEditorLine: (line: { trigger: string }) => seen.push(`editor:${line.trigger}`),
+      onHandChoiceRequired: () => seen.push('hand'),
+    } as Parameters<typeof run.subscribe>[0]);
+    expect(run.getJamSnapshot().jamRuleset).toBe(true);
+    run.selectCycleMode('short_edition');
+    let guard = 0;
+    while (run.getState().phase === 'press_active' && guard < 12) {
+      run.pullLever();
+      guard += 1;
+    }
+    if (run.getState().phase !== 'guillotine_choice') {
+      for (let seed = 1; seed < 30 && run.getState().phase !== 'guillotine_choice'; seed += 1) {
+        run.resetRun(seed);
+        run.selectCycleMode('short_edition');
+        guard = 0;
+        while (run.getState().phase === 'press_active' && guard < 12) {
+          run.pullLever();
+          guard += 1;
+        }
+      }
+    }
+    expect(seen).toContain('hand');
+    expect(seen.some((item) => item.startsWith('editor:'))).toBe(true);
+    expect(seen.every((item) => !item.includes('manicule_hit') && !item.includes('asterism_jackpot'))).toBe(true);
+  });
+
   it('seals breaker and dispatch actions under the jam ruleset', () => {
     const run = createRunManager(1);
     expect(run.getJamSnapshot().jamRuleset).toBe(true);

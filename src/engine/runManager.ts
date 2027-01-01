@@ -61,6 +61,7 @@ import type {
   JamRunSnapshot,
   QuotaRevealEvent,
 } from './jamTypes';
+import { toContractEditorTrigger } from './jamTypes';
 import type { TickerMessage, TickerSpeaker } from '../contracts/types';
 import {
   applyBloodInkRate,
@@ -318,6 +319,7 @@ export function createRunManager(initialSeed = 192401): RunManager {
   let state: GameState = createInitialState(seed);
   const listeners = new Set<EngineEvents>();
   const jamListeners = new Set<JamEngineEvents>();
+  type JamAwareEvents = EngineEvents & JamEngineEvents;
   const jamRuleset = QUOTAS.jamRuleset !== false;
 
   function emit(): void {
@@ -359,6 +361,8 @@ export function createRunManager(initialSeed = 192401): RunManager {
     return {
       seed: runSeed,
       phase: 'cycle_select',
+      jamRuleset: true,
+      lastHeadline: null,
       runId: `run-${runSeed}`,
       editionNumber: 1,
       totalEditions: QUOTAS.totalEditions,
@@ -398,7 +402,7 @@ export function createRunManager(initialSeed = 192401): RunManager {
         ),
       ],
       settings: DEFAULT_SETTINGS,
-    };
+    } as GameState;
   }
 
   function pushTicker(
@@ -428,9 +432,9 @@ export function createRunManager(initialSeed = 192401): RunManager {
     pushTicker('chief_editor', 'CHIEF EDITOR', trigger, tone);
     const text = state.tickerLog[state.tickerLog.length - 1]?.text ?? '';
     void before;
-    for (const listener of jamListeners) {
-      listener.onEditorLine?.({ trigger, text, tone });
-    }
+    const line = { trigger: toContractEditorTrigger(trigger), text, tone };
+    for (const listener of jamListeners) listener.onEditorLine?.(line);
+    for (const listener of listeners) (listener as JamAwareEvents).onEditorLine?.(line);
   }
 
   function revealHeadline(): void {
@@ -445,7 +449,9 @@ export function createRunManager(initialSeed = 192401): RunManager {
       ],
     };
     tickerSeq += 1;
+    state = { ...state, lastHeadline } as GameState;
     for (const listener of jamListeners) listener.onHeadlineReveal?.(lastHeadline);
+    for (const listener of listeners) (listener as JamAwareEvents).onHeadlineReveal?.(lastHeadline);
   }
 
   function openShop(): void {
@@ -686,13 +692,13 @@ export function createRunManager(initialSeed = 192401): RunManager {
       },
     };
     pushTicker('chief_editor', 'CHIEF EDITOR', 'proofFail', 'danger', { target });
-    for (const listener of jamListeners) {
-      listener.onHandChoiceRequired?.({
-        pendingChops: penalty,
-        leftFingers: state.hands.effectiveLeftFingers,
-        rightFingers: state.hands.effectiveRightFingers,
-      });
-    }
+    const handChoice = {
+      pendingChops: penalty,
+      leftFingers: state.hands.effectiveLeftFingers,
+      rightFingers: state.hands.effectiveRightFingers,
+    };
+    for (const listener of jamListeners) listener.onHandChoiceRequired?.(handChoice);
+    for (const listener of listeners) (listener as JamAwareEvents).onHandChoiceRequired?.(handChoice);
   }
 
   function advanceEdition(): void {
@@ -750,6 +756,7 @@ export function createRunManager(initialSeed = 192401): RunManager {
       jump: reveal.jump,
     });
     for (const listener of jamListeners) listener.onQuotaReveal?.(reveal);
+    for (const listener of listeners) (listener as JamAwareEvents).onQuotaReveal?.(reveal);
     pushTicker('chief_editor', 'CHIEF EDITOR', 'editionStart', 'warning', {
       edition: nextEdition,
       quota: quota.finalQuota,
