@@ -17,6 +17,7 @@ import {
   type AccessibilitySettings,
   type BrassSplint,
   type BunkerPuzzleState,
+  type CensorDecree,
   type ColumnGraft,
   type CycleMode,
   type CycleModeConfig,
@@ -47,11 +48,14 @@ import {
   type PressCol,
   type PressColumnCells,
   type PressGrid,
+  type PressLoadoutDef,
+  type PressLoadoutId,
   type PressRow,
   type ProofCheck,
   type PullResult,
   type ScoringPatternHit,
   type SeveredDigit,
+  type SlugMood,
   type TickerMessage,
 } from '../contracts';
 
@@ -656,6 +660,136 @@ function createInitialDumbwaiter(): DumbwaiterOffer[] {
   ];
 }
 
+function createSealedStubDispatchNodes(): DispatchNode[] {
+  return [
+    {
+      id: 'stub_node_a',
+      lane: 0,
+      type: 'standard_press',
+      title: 'SEALED CHUTE A',
+      description: 'Sprint 3 dispatch stub -- awaiting Bureau clearance.',
+      rewardSummary: 'Sprint 3 stub',
+      nextNodeIds: [],
+      visited: false,
+      available: false,
+    },
+    {
+      id: 'stub_node_b',
+      lane: 1,
+      type: 'smelter_crucible',
+      title: 'SEALED CHUTE B',
+      description: 'Sprint 3 dispatch stub -- manifold bolted shut.',
+      rewardSummary: 'Sprint 3 stub',
+      nextNodeIds: [],
+      visited: false,
+      available: false,
+    },
+    {
+      id: 'stub_node_c',
+      lane: 2,
+      type: 'shady_slug',
+      title: 'SEALED CHUTE C',
+      description: 'Sprint 3 dispatch stub -- pressure line offline.',
+      rewardSummary: 'Sprint 3 stub',
+      nextNodeIds: [],
+      visited: false,
+      available: false,
+    },
+  ];
+}
+
+const STUB_CLAMPS_MAX = 5;
+const STUB_INITIAL_CLAMPS = 3;
+const STUB_HOLD_HEAT_PER_CLAMP = 0.12;
+const STUB_ROMAN_COLS = ['I', 'II', 'III', 'IV', 'V'] as const;
+
+const SAMPLE_DECREES: readonly CensorDecree[] = [
+  {
+    id: 'decree_ink_ration',
+    title: 'INK RATION ORDER',
+    ruleSummary: 'Short Edition runs draw +1 Ink surcharge per lever pull.',
+    severity: 'advisory',
+    penaltyTag: '+1 INK / SHORT PULL',
+  },
+  {
+    id: 'decree_redacted_audit',
+    title: 'CENSOR AUDIT NO. 4',
+    ruleSummary: 'Redacted Bars carry heightened scrutiny across Columns II-IV.',
+    severity: 'strict',
+    penaltyTag: '+2% REDACTED WEIGHT',
+  },
+  {
+    id: 'decree_iron_deadline',
+    title: 'IRON DEADLINE EDICT',
+    ruleSummary: 'Missed Proof Checks invoke immediate Bureau Clamp enforcement.',
+    severity: 'lethal',
+    penaltyTag: '+1 CLAMP PENALTY',
+  },
+];
+
+const SAMPLE_SLUG_IDS: readonly LivingSlugId[] = [
+  'slug_proofreader',
+  'slug_seditious_amp',
+  'slug_blank_lead',
+];
+
+const SAMPLE_SLUG_MOODS: readonly SlugMood[] = [
+  'calm',
+  'uneasy',
+  'angered',
+  'mocking',
+];
+
+const SAMPLE_SLUG_CELLS: readonly GridCoord[] = [
+  { col: 2, row: 1 },
+  { col: 1, row: 0 },
+  { col: 3, row: 2 },
+  { col: 0, row: 1 },
+  { col: 4, row: 2 },
+];
+
+const SAMPLE_SLUG_SPEECH: Readonly<Record<SlugMood, string>> = {
+  calm: 'Lead holds steady. Keep the center row clean.',
+  uneasy: 'Fresh redacted ink smells behind the brass roller.',
+  angered: 'Too many black smears! Clean the matrix before I bite.',
+  mocking: 'Counting your knuckles again, operator?',
+};
+
+const SAMPLE_LOADOUTS: readonly PressLoadoutDef[] = [
+  {
+    id: 'night_desk',
+    name: 'NIGHT DESK SHIFT',
+    tagline: 'Balanced crew, oiled cylinders, steady clamps.',
+    startingFingers: 5,
+    startingClamps: 3,
+    modifierSummary: '5 digits per hand, 3 Brass Clamps, baseline quota curve.',
+    unlocked: true,
+  },
+  {
+    id: 'foundry_overtime',
+    name: 'FOUNDRY OVERTIME',
+    tagline: 'Extra Brass Clamp welded to the rack; lighter hand guard.',
+    startingFingers: 4,
+    startingClamps: 4,
+    modifierSummary: '4 digits per hand, 4 Brass Clamps, accelerated Blood Ink ramp.',
+    unlocked: true,
+  },
+  {
+    id: 'black_ledger_shift',
+    name: 'BLACK LEDGER SHIFT',
+    tagline: 'Sealed Bureau clearance -- complete Edition 3 to unbolt.',
+    startingFingers: 5,
+    startingClamps: 5,
+    modifierSummary: '5 digits per hand, 5 Brass Clamps, heightened Censor scrutiny.',
+    unlocked: false,
+  },
+];
+
+function computeStubHoldJamChance(heldCount: number): number {
+  if (heldCount <= 0) return 0;
+  return Math.min(0.85, Number((heldCount * STUB_HOLD_HEAT_PER_CLAMP).toFixed(2)));
+}
+
 function createInitialDispatchNodes(): DispatchNode[] {
   return [
     {
@@ -835,6 +969,10 @@ function createInitialState(seed: number): GameState {
 export interface StubDebugControls {
   triggerProofCheckMiss(): void;
   forceNearMissNextPull(): void;
+  cycleSampleDecree(): void;
+  spawnSampleLivingSlug(): void;
+  toggleSampleDispatchRoutes(): void;
+  toggleSampleLoadouts(): void;
 }
 
 /** Create the temporary Sprint 1/2 stub engine alongside optional QA triggers. */
@@ -847,6 +985,9 @@ export function createStubEngineWithControls(initialSeed = 192401): {
   let seedStep = 0;
   let tickerSeq = 1;
   let queueNearMiss = false;
+  let clampsOwned = STUB_INITIAL_CLAMPS;
+  let decreePresetIndex = -1;
+  let slugSpawnStep = 0;
   let state: GameState = createInitialState(seed);
   const listeners = new Set<EngineEvents>();
   const jamListeners = new Set<JamEngineEvents>();
@@ -1032,13 +1173,28 @@ export function createStubEngineWithControls(initialSeed = 192401): {
       };
     },
 
-    getJamSnapshot: () => ({
-      jamRuleset: true,
-      awaitingHandChoice: state.phase === 'guillotine_choice',
-      lastHeadline,
-      leftFingers: state.hands.effectiveLeftFingers,
-      rightFingers: state.hands.effectiveRightFingers,
-    }),
+    getJamSnapshot: () => {
+      const heldColumnCount = state.cycle.heldColumns.filter(Boolean).length;
+      const holdJamChance = computeStubHoldJamChance(heldColumnCount);
+      const clampPrice = Math.max(2, Math.round(state.quota.finalQuota / 40));
+      const jamPct = Math.round(holdJamChance * 100);
+      return {
+        jamRuleset: Boolean(state.jamRuleset ?? true),
+        awaitingHandChoice: state.phase === 'guillotine_choice',
+        lastHeadline,
+        leftFingers: state.hands.effectiveLeftFingers,
+        rightFingers: state.hands.effectiveRightFingers,
+        activeDecree: state.quota.activeDecree,
+        heldColumnCount,
+        maxHeldColumns: clampsOwned,
+        clampsOwned,
+        clampsMax: STUB_CLAMPS_MAX,
+        holdHeatPerClamp: STUB_HOLD_HEAT_PER_CLAMP,
+        holdJamChance,
+        clampPrice,
+        clampReadout: `CLAMP ${clampsOwned}/${STUB_CLAMPS_MAX} -- +${jamPct}% JAM`,
+      };
+    },
 
     selectCycleMode: (mode: CycleMode) => {
       const cfg = state.cycle.availableModes.find((m) => m.mode === mode);
@@ -1359,10 +1515,31 @@ export function createStubEngineWithControls(initialSeed = 192401): {
     },
 
     toggleColumnHold: (col: PressCol) => {
-      if (state.hands.penalties.columnHoldDisabled) return;
+      if (state.hands.penalties.columnHoldDisabled) {
+        const reason = 'COLUMN HOLDS DISABLED BY RIGHT-HAND INJURY.';
+        for (const listener of listeners) {
+          listener.onHoldRefused?.(reason);
+        }
+        for (const jl of jamListeners) {
+          jl.onHoldRefused?.(reason);
+        }
+        return;
+      }
       const next: [boolean, boolean, boolean, boolean, boolean] = [
         ...state.cycle.heldColumns,
       ];
+      if (!next[col] && next.filter(Boolean).length >= clampsOwned) {
+        const reason = `ALL ${clampsOwned} BRASS CLAMPS DEPLOYED.`;
+        for (const listener of listeners) {
+          listener.onHoldRefused?.(reason);
+        }
+        for (const jl of jamListeners) {
+          jl.onHoldRefused?.(reason);
+        }
+        pushTicker('system', 'BRASS CLAMPS', reason, 'warning');
+        emitState();
+        return;
+      }
       next[col] = !next[col];
       state = {
         ...state,
@@ -1713,6 +1890,7 @@ export function createStubEngineWithControls(initialSeed = 192401): {
       if (!node || !node.available) return;
 
       let nextSlugs: readonly LivingSlugInstance[] = state.livingSlugs;
+      let nextActiveSlugs: readonly LivingSlugInstance[] | undefined = state.activeSlugs;
       let grantedSlugDef: LivingSlugDef | null = null;
       if (node.grantsLivingSlugId) {
         const slugId: LivingSlugId = node.grantsLivingSlugId;
@@ -1720,17 +1898,20 @@ export function createStubEngineWithControls(initialSeed = 192401): {
         const def = STUB_LIVING_SLUGS[slugId];
         if (!alreadyOwned && def) {
           grantedSlugDef = def;
-          nextSlugs = [
-            ...state.livingSlugs,
-            {
-              slugId,
-              def,
-              mood: 'uneasy',
-              angered: false,
-              graftedEtchings: [],
-              revealedClueIds: [],
-            },
-          ];
+          const addedSlug: LivingSlugInstance = {
+            slugId,
+            def,
+            mood: 'uneasy',
+            angered: false,
+            graftedEtchings: [],
+            revealedClueIds: [],
+          };
+          nextSlugs = [...state.livingSlugs, addedSlug];
+          if (state.activeSlugs) {
+            nextActiveSlugs = state.activeSlugs.some((s) => s.slugId === slugId)
+              ? state.activeSlugs
+              : [...state.activeSlugs, addedSlug];
+          }
         }
       }
 
@@ -1741,6 +1922,7 @@ export function createStubEngineWithControls(initialSeed = 192401): {
           brassStamps: state.economy.brassStamps + (node.stampBonus ?? 0),
         },
         livingSlugs: nextSlugs,
+        activeSlugs: nextActiveSlugs,
         cycle: {
           ...state.cycle,
           redactedBarWeightBonus:
@@ -1916,11 +2098,109 @@ export function createStubEngineWithControls(initialSeed = 192401): {
       emitState();
     },
 
+    selectPressLoadout: (id: PressLoadoutId) => {
+      const loadout = state.availableLoadouts?.find((l) => l.id === id);
+      if (!loadout) {
+        pushTicker('system', 'LOADOUT RACK', `UNKNOWN SHIFT LOADOUT: ${id.toUpperCase()}.`, 'warning');
+        emitState();
+        return;
+      }
+      if (!loadout.unlocked) {
+        pushTicker('system', 'LOADOUT RACK', `LOADOUT LOCKED: ${loadout.name}.`, 'warning');
+        emitState();
+        return;
+      }
+
+      if (state.pullHistoryCount === 0) {
+        clampsOwned = Math.max(0, Math.min(STUB_CLAMPS_MAX, Math.floor(loadout.startingClamps)));
+        const fingersPerHand = Math.max(1, Math.min(5, Math.floor(loadout.startingFingers)));
+        const statuses = [0, 1, 2, 3, 4].map((idx) =>
+          idx < fingersPerHand ? 'intact' : 'bandaged_stub',
+        ) as [FingerStatus, FingerStatus, FingerStatus, FingerStatus, FingerStatus];
+        const totalLost = (5 - fingersPerHand) * 2;
+        const bloodInkMult = Number(
+          (1 + totalLost * state.hands.bloodInkPerFinger).toFixed(2),
+        );
+        const penalties = computeHandPenalties(fingersPerHand, fingersPerHand);
+        const trimmedHeld: [boolean, boolean, boolean, boolean, boolean] = [
+          ...state.cycle.heldColumns,
+        ];
+        let activeHeld = 0;
+        for (let i = 0; i < trimmedHeld.length; i += 1) {
+          if (trimmedHeld[i]) {
+            if (activeHeld < clampsOwned && !penalties.columnHoldDisabled) {
+              activeHeld += 1;
+            } else {
+              trimmedHeld[i] = false;
+            }
+          }
+        }
+        state = {
+          ...state,
+          selectedLoadoutId: loadout.id,
+          economy: {
+            ...state.economy,
+            editionMult: bloodInkMult,
+          },
+          cycle: {
+            ...state.cycle,
+            heldColumns: trimmedHeld,
+          },
+          hands: {
+            ...state.hands,
+            leftFingers: fingersPerHand,
+            rightFingers: fingersPerHand,
+            effectiveLeftFingers: fingersPerHand,
+            effectiveRightFingers: fingersPerHand,
+            leftDigitStatuses: statuses,
+            rightDigitStatuses: [...statuses] as [
+              FingerStatus,
+              FingerStatus,
+              FingerStatus,
+              FingerStatus,
+              FingerStatus,
+            ],
+            totalFingersLost: totalLost,
+            bloodInkMult,
+            totallyIncapacitated: false,
+            penalties,
+          },
+          equippedDies: updateDieLocks(penalties.activeDieSlotsMax),
+          dumbwaiter: {
+            ...state.dumbwaiter,
+            canPurchase: !penalties.dumbwaiterPurchaseDisabled,
+          },
+        };
+        pushTicker(
+          'system',
+          'LOADOUT RACK',
+          `EQUIPPED ${loadout.name} -- ${clampsOwned} CLAMPS, ${fingersPerHand} DIGITS/HAND.`,
+          'triumph',
+        );
+      } else {
+        state = {
+          ...state,
+          selectedLoadoutId: loadout.id,
+        };
+        pushTicker(
+          'system',
+          'LOADOUT RACK',
+          `SELECTED ${loadout.name} -- APPLIES ON NEXT SHIFT RESET.`,
+          'neutral',
+        );
+      }
+      emitState();
+    },
+
     resetRun: (newSeed?: number) => {
       seed = newSeed ?? seed + 1;
       rng = mulberry32(seed);
       seedStep = 0;
       queueNearMiss = false;
+      clampsOwned = STUB_INITIAL_CLAMPS;
+      decreePresetIndex = -1;
+      slugSpawnStep = 0;
+      lastHeadline = null;
       const preservedSettings = state.settings;
       state = {
         ...createInitialState(seed),
@@ -1974,9 +2254,169 @@ export function createStubEngineWithControls(initialSeed = 192401): {
       pushTicker(
         'system',
         'STUB QA',
-        'COLUMN 5 SLOW-ROLL (65%) QUEUED — PRESS SPACE OR PULL LEVER.',
+        'COLUMN 5 SLOW-ROLL (65%) QUEUED -- PRESS SPACE OR PULL LEVER.',
         'warning',
       );
+      emitState();
+    },
+    cycleSampleDecree: () => {
+      decreePresetIndex = (decreePresetIndex + 1) % (SAMPLE_DECREES.length + 1);
+      if (decreePresetIndex >= SAMPLE_DECREES.length) {
+        state = {
+          ...state,
+          quota: {
+            ...state.quota,
+            activeDecree: undefined,
+          },
+        };
+        pushTicker(
+          'chief_editor',
+          'CENSOR BUREAU',
+          'ACTIVE DECREE LIFTED -- STANDARD RULES RESUMED.',
+          'neutral',
+        );
+        emitState();
+        return;
+      }
+
+      const decree = SAMPLE_DECREES[decreePresetIndex];
+      state = {
+        ...state,
+        quota: {
+          ...state.quota,
+          activeDecree: decree,
+        },
+      };
+      pushTicker(
+        'chief_editor',
+        'CENSOR BUREAU',
+        `DECREE ISSUED [${decree.severity.toUpperCase()}]: ${decree.title} -- ${decree.ruleSummary}`,
+        decree.severity === 'advisory' ? 'warning' : 'danger',
+      );
+      for (const listener of listeners) {
+        listener.onCensorDecreeIssued?.(decree);
+      }
+      for (const jl of jamListeners) {
+        jl.onCensorDecreeIssued?.(decree);
+      }
+      emitState();
+    },
+    spawnSampleLivingSlug: () => {
+      const slugId = SAMPLE_SLUG_IDS[slugSpawnStep % SAMPLE_SLUG_IDS.length];
+      const mood = SAMPLE_SLUG_MOODS[slugSpawnStep % SAMPLE_SLUG_MOODS.length];
+      const cell = SAMPLE_SLUG_CELLS[slugSpawnStep % SAMPLE_SLUG_CELLS.length];
+      slugSpawnStep += 1;
+
+      const def = STUB_LIVING_SLUGS[slugId];
+      if (!def) return;
+      const slug: LivingSlugInstance = {
+        slugId,
+        def,
+        mood,
+        angered: mood === 'angered',
+        graftedEtchings: [],
+        revealedClueIds: [],
+        cell,
+        speechLine: SAMPLE_SLUG_SPEECH[mood],
+      };
+
+      const upsert = (list: readonly LivingSlugInstance[]): LivingSlugInstance[] =>
+        list.some((s) => s.slugId === slugId)
+          ? list.map((s) => (s.slugId === slugId ? slug : s))
+          : [...list, slug];
+
+      state = {
+        ...state,
+        livingSlugs: upsert(state.livingSlugs),
+        activeSlugs: upsert(state.activeSlugs ?? state.livingSlugs),
+      };
+      pushTicker(
+        slug.slugId,
+        slug.def.name.toUpperCase(),
+        `[${mood.toUpperCase()}] COL ${STUB_ROMAN_COLS[cell.col]} ROW ${cell.row + 1} -- ${slug.speechLine}`,
+        mood === 'angered'
+          ? 'danger'
+          : mood === 'uneasy'
+            ? 'warning'
+            : mood === 'mocking'
+              ? 'whisper'
+              : 'neutral',
+      );
+      for (const listener of listeners) {
+        listener.onSlugMutated?.(slug);
+      }
+      emitState();
+    },
+    toggleSampleDispatchRoutes: () => {
+      const currentlySealed =
+        !state.dispatchBoard.visible ||
+        state.dispatchBoard.nodes.length === 0 ||
+        state.dispatchBoard.nodes.every((n) =>
+          /sprint\s*3|stub/i.test(`${n.description} ${n.rewardSummary}`),
+        );
+      if (currentlySealed) {
+        state = {
+          ...state,
+          dispatchBoard: {
+            ...state.dispatchBoard,
+            visible: true,
+            selectedNodeId: null,
+            nodes: createInitialDispatchNodes(),
+          },
+        };
+        pushTicker(
+          'chief_editor',
+          'DISPATCH BOARD',
+          'ROUTE MANIFOLD UNSHUTTERED -- 3 DISPATCH LANES OPEN.',
+          'triumph',
+        );
+      } else {
+        state = {
+          ...state,
+          dispatchBoard: {
+            ...state.dispatchBoard,
+            visible: true,
+            selectedNodeId: null,
+            nodes: createSealedStubDispatchNodes(),
+          },
+        };
+        pushTicker(
+          'chief_editor',
+          'DISPATCH BOARD',
+          'ROUTE MANIFOLD SEALED -- SPRINT 3 DISPATCH STUB ACTIVE.',
+          'warning',
+        );
+      }
+      emitState();
+    },
+    toggleSampleLoadouts: () => {
+      const hasLoadouts = Boolean(state.availableLoadouts && state.availableLoadouts.length > 0);
+      if (hasLoadouts) {
+        state = {
+          ...state,
+          availableLoadouts: undefined,
+          selectedLoadoutId: undefined,
+        };
+        pushTicker(
+          'system',
+          'LOADOUT RACK',
+          'WALL 4 LOADOUT RACK CLEARED -- STANDBY MODE.',
+          'neutral',
+        );
+      } else {
+        const firstUnlocked = SAMPLE_LOADOUTS.find((l) => l.unlocked)?.id;
+        state = {
+          ...state,
+          availableLoadouts: SAMPLE_LOADOUTS,
+          selectedLoadoutId: firstUnlocked,
+        };
+        pushTicker(
+          'system',
+          'LOADOUT RACK',
+          'WALL 4 LOADOUT RACK UNLOCKED -- 3 SHIFT PROFILES STAGED (2 UNLOCKED).',
+          'triumph',
+        );
+      }
       emitState();
     },
   };

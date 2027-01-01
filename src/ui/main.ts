@@ -164,6 +164,7 @@ async function bootstrap(): Promise<void> {
     onEditorLine: (line) => stage?.showEditorReaction(line),
     onHoldRefused: (reason) => stage?.showHoldRefusal(reason),
     onQuotaReveal: (reveal) => handleQuotaReveal(reveal),
+    onCensorDecreeIssued: (decree) => audioHooks.onCensorDecreeIssued?.(decree),
   });
 
   window.addEventListener(

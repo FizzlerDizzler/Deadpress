@@ -2,11 +2,13 @@ import { Container, Graphics, Text } from 'pixi.js';
 import {
   PRESS_COLS,
   PRESS_ROWS,
+  type CensorDecree,
   type DeadpressEngine,
   type EditorLineEvent,
   type FingerStatus,
   type GameState,
   type HandSide,
+  type LivingSlugInstance,
   type PressCol,
   type PullResult,
   type QuotaRevealEvent,
@@ -102,8 +104,10 @@ export class Wall1PressScene implements BunkerWallScene {
   public readonly view = new Container();
   private readonly staticLayer = new Container();
   private readonly atmosphereLayer = new Container();
+  private readonly slugOverlayLayer = new Container();
   private readonly galleyLayer = new Container();
   private readonly modalLayer = new Container();
+  private readonly slugTooltipLayer = new Container();
   private readonly toastLayer = new Container();
   private readonly engine: DeadpressEngine;
   private readonly juice: StageJuiceHooks;
@@ -111,6 +115,8 @@ export class Wall1PressScene implements BunkerWallScene {
   private readonly hands: FirstPersonHands;
   private readonly onPullVisualSettled?: () => void;
   private readonly onViewHeadline?: () => void;
+  private readonly unsubscribeEngine: () => void;
+  private readonly unsubscribeJam?: () => void;
 
   private lastState: GameState | null = null;
   private lastWidth = 1440;
@@ -130,6 +136,13 @@ export class Wall1PressScene implements BunkerWallScene {
   private holdRefusalText = '';
   private holdRefusalTimer = 0;
   private holdRailPos = { x: 0, y: 0, w: 0 };
+
+  private decreeStampGroup: Container | null = null;
+  private decreeStampData: CensorDecree | null = null;
+  private decreeStampTimer = 0;
+  private lastDecreeStampKey = '';
+
+  private pinnedSlugTooltipId: string | null = null;
 
   private leverArmPivot: Container | null = null;
   private leverPullAnim = 0;
@@ -222,10 +235,19 @@ export class Wall1PressScene implements BunkerWallScene {
     this.view.addChild(this.staticLayer);
     this.view.addChild(this.atmosphereLayer);
     this.view.addChild(this.pressAnimator.view);
+    this.view.addChild(this.slugOverlayLayer);
     this.view.addChild(this.galleyLayer);
     this.view.addChild(this.hands.view);
     this.view.addChild(this.modalLayer);
+    this.view.addChild(this.slugTooltipLayer);
     this.view.addChild(this.toastLayer);
+
+    this.unsubscribeEngine = this.engine.subscribe({
+      onCensorDecreeIssued: (decree) => this.showDecreeStamp(decree),
+    });
+    this.unsubscribeJam = this.engine.subscribeJam?.({
+      onCensorDecreeIssued: (decree) => this.showDecreeStamp(decree),
+    });
   }
 
   private getUiScale(width: number, height: number): number {
@@ -270,6 +292,72 @@ export class Wall1PressScene implements BunkerWallScene {
     this.juice.audio.playInkStampHit();
     this.juice.triggerCameraJolt(5);
     this.renderQuotaRevealBanner();
+  }
+
+  /** Flashes a crimson-and-brass Censor Decree stamp banner near the crown. */
+  public showDecreeStamp(decree: CensorDecree): void {
+    const key = `${decree.id}:${decree.severity}:${decree.title}`;
+    if (key === this.lastDecreeStampKey && this.decreeStampTimer > 2.8) {
+      return;
+    }
+    this.lastDecreeStampKey = key;
+    this.decreeStampData = decree;
+    this.decreeStampTimer = 4.0;
+    this.juice.triggerCameraJolt(6);
+    this.renderDecreeStampBanner();
+  }
+
+  private renderDecreeStampBanner(): void {
+    if (this.decreeStampGroup) {
+      this.decreeStampGroup.destroy({ children: true });
+      this.decreeStampGroup = null;
+    }
+    if (!this.decreeStampData || this.decreeStampTimer <= 0) return;
+
+    const d = this.decreeStampData;
+    const grp = new Container();
+    const fontSize = this.scaleFont(17);
+    const sev = d.severity.toUpperCase();
+    const raw = `CENSOR DECREE [${sev}]: ${d.title.toUpperCase()}${d.penaltyTag ? ` -- ${d.penaltyTag}` : ''}`;
+    const text = raw.length > 74 ? `${raw.slice(0, 71)}...` : raw;
+    const w = Math.min(
+      this.lastWidth - 180,
+      Math.max(360, Math.round(text.length * fontSize * 0.62 + 54)),
+    );
+    const h = Math.max(30, Math.round(38 * this.lastUiScale));
+    const x = Math.round(this.lastWidth * 0.5 - w / 2);
+    const y = this.quotaRevealTimer > 0 ? 82 : 42;
+
+    const bgColor = d.severity === 'advisory' ? HEX.ironDark : HEX.censorRedDark;
+    const strokeColor = d.severity === 'lethal' ? HEX.censorRed : HEX.amber;
+    const textColor = d.severity === 'lethal' ? HEX.newsprint : HEX.lampHot;
+
+    const g = new Graphics();
+    g.roundRect(x, y, w, h, 3)
+      .fill({ color: bgColor, alpha: 0.98 })
+      .stroke({ color: strokeColor, width: 2.4 });
+    g.roundRect(x + 3, y + 3, w - 6, h - 6, 2).stroke({
+      color: HEX.brass,
+      width: 1,
+      alpha: 0.65,
+    });
+    grp.addChild(g);
+    grp.addChild(
+      makeText(
+        text,
+        {
+          fontFamily: FONT_STACK.serif,
+          fontSize,
+          fontWeight: 'bold',
+          letterSpacing: 1.1,
+          fill: textColor,
+        },
+        x + w / 2,
+        y + h / 2,
+      ),
+    );
+    this.decreeStampGroup = grp;
+    this.toastLayer.addChild(grp);
   }
 
   /** Triggers the slow-mo Guillotine chop sequence via keyboard (`L` / `R`) or card click. */
@@ -1658,6 +1746,8 @@ export class Wall1PressScene implements BunkerWallScene {
     suppressModals = false,
   ): void {
     this.staticLayer.removeChildren().forEach((c) => c.destroy({ children: true }));
+    this.slugOverlayLayer.removeChildren().forEach((c) => c.destroy({ children: true }));
+    this.slugTooltipLayer.removeChildren().forEach((c) => c.destroy({ children: true }));
     this.modalLayer.removeChildren().forEach((c) => c.destroy({ children: true }));
     this.leverArmPivot = null;
     this.queuedLamp = null;
@@ -1816,6 +1906,24 @@ export class Wall1PressScene implements BunkerWallScene {
     // 5. Left Shoulder — Molten Lead Pot + BIG Mult/Blood + Stamps/Clamps
     this.drawLeftShoulder(state, leftFlankX, bodyY, leftFlankW, bodyH);
 
+    // 5b. Upper-left wing Censor Decree Plaque (clears slanted magazine fan, Quota Register, reels, and Molten Pot)
+    const activeDecree =
+      state.quota.activeDecree ?? this.engine.getJamSnapshot?.().activeDecree;
+    if (activeDecree) {
+      const fanTopLeft = cabinetX - Math.round(cabinetW * 0.055);
+      const plaqueW = Math.max(
+        168,
+        Math.min(leftFlankW, fanTopLeft - leftFlankX - 10),
+      );
+      this.drawCensorDecreePlaque(
+        activeDecree,
+        leftFlankX,
+        magY + 4,
+        plaqueW,
+        magH - 6,
+      );
+    }
+
     // 6. Right Shoulder — Cast-Iron Casting Lever + Giant PULLS Drum + QUEUED lamp
     this.drawRightShoulder(state, rightFlankX, bodyY, rightFlankW, bodyH);
 
@@ -1848,6 +1956,20 @@ export class Wall1PressScene implements BunkerWallScene {
     // 9. Modals confined strictly inside (cabinetX, bodyY, cabinetW, bodyH) so giant Quota Register stays visible
     const needsCycleCommit =
       (state.phase === 'cycle_select' || state.phase === 'between_cycles') && !busy;
+    const anyModalOpen =
+      showGuillotineChoice ||
+      needsCycleCommit ||
+      state.phase === 'true_ending' ||
+      state.phase === 'jam_complete' ||
+      state.phase === 'game_over';
+
+    // 8b. Living Slugs brass cell frames above pressAnimator and below modalLayer
+    if (!busy && !anyModalOpen) {
+      const slugs = state.activeSlugs ?? state.livingSlugs;
+      this.drawLivingSlugOverlays(slugs, matrixX, cellAreaY, colW, colGap, cellH, rowGap);
+    } else {
+      this.pinnedSlugTooltipId = null;
+    }
 
     if (showGuillotineChoice) {
       this.drawGuillotineChoiceModal(state, cabinetX, bodyY, cabinetW, bodyH);
@@ -1947,7 +2069,429 @@ export class Wall1PressScene implements BunkerWallScene {
     // Re-anchor any active transient toasts cleanly on resize
     if (this.reactionTimer > 0) this.renderReactionBanner();
     if (this.quotaRevealTimer > 0) this.renderQuotaRevealBanner();
+    if (this.decreeStampTimer > 0) this.renderDecreeStampBanner();
     if (this.holdRefusalTimer > 0) this.renderHoldRefusalBanner();
+  }
+
+  /** Renders the upper-left Censor Decree brass-and-crimson plaque with hover expansion tooltip. */
+  private drawCensorDecreePlaque(
+    decree: CensorDecree,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+  ): void {
+    const plaque = new Container();
+    plaque.position.set(x, y);
+
+    const isLethal = decree.severity === 'lethal';
+    const isStrict = decree.severity === 'strict';
+    const borderCol = isLethal || isStrict ? HEX.censorRed : HEX.brass;
+    const headerBg = isLethal ? HEX.censorRed : isStrict ? HEX.censorRedDark : HEX.brassDark;
+    const headerFg = isLethal ? HEX.newsprint : isStrict ? HEX.amber : HEX.newsprint;
+
+    const bg = new Graphics();
+    bg.roundRect(2, 3, w, h, 3).fill({ color: HEX.trueBlack, alpha: 0.78 });
+    bg.roundRect(0, 0, w, h, 3)
+      .fill({ color: HEX.charcoal, alpha: 0.96 })
+      .stroke({ color: borderCol, width: isLethal ? 2.2 : 1.8 });
+    bg.roundRect(3, 3, w - 6, h - 6, 2).stroke({
+      color: HEX.brassDark,
+      width: 1,
+      alpha: 0.7,
+    });
+    const bandH = Math.max(15, Math.min(22, Math.round(h * 0.22)));
+    bg.roundRect(2, 2, w - 4, bandH, 2).fill({ color: headerBg });
+    // Corner brass rivets
+    for (const [rx, ry] of [
+      [7, h - 7],
+      [w - 7, h - 7],
+    ]) {
+      bg.circle(rx, ry, 2).fill({ color: HEX.brassDark });
+      bg.circle(rx - 0.5, ry - 0.5, 0.8).fill({ color: HEX.brassLight });
+    }
+    plaque.addChild(bg);
+
+    const clip = new Graphics();
+    clip.rect(4, 2, w - 8, h - 4).fill({ color: 0xffffff });
+    const content = new Container();
+    content.mask = clip;
+    plaque.addChild(clip, content);
+
+    content.addChild(
+      makeText(
+        `DECREE: ${decree.severity.toUpperCase()}`,
+        {
+          fontSize: Math.max(9, Math.min(11, Math.round(11 * this.lastUiScale))),
+          fontWeight: 'bold',
+          letterSpacing: 0.9,
+          fill: headerFg,
+        },
+        w / 2,
+        2 + bandH / 2,
+      ),
+    );
+
+    const compact = h < 100;
+    const titleY = 2 + bandH + (compact ? 11 : 16);
+    content.addChild(
+      makeText(
+        decree.title.toUpperCase(),
+        {
+          fontFamily: FONT_STACK.serif,
+          fontSize: Math.max(10, Math.min(13, Math.round(13 * this.lastUiScale))),
+          fontWeight: 'bold',
+          letterSpacing: 0.5,
+          fill: HEX.amber,
+          wordWrap: true,
+          wordWrapWidth: w - 14,
+          align: 'center',
+        },
+        w / 2,
+        titleY,
+        0.5,
+        0.5,
+      ),
+    );
+
+    const tagH = decree.penaltyTag ? (compact ? 14 : 18) : 0;
+    const summaryTop = titleY + (compact ? 10 : 14);
+    const summaryMaxH = Math.max(18, h - summaryTop - tagH - 6);
+    const clippedRule =
+      compact && decree.ruleSummary.length > 52
+        ? `${decree.ruleSummary.slice(0, 49)}...`
+        : decree.ruleSummary;
+    content.addChild(
+      makeText(
+        clippedRule,
+        {
+          fontSize: Math.max(9, Math.min(10.5, Math.round(10.5 * this.lastUiScale))),
+          fill: HEX.newsprint,
+          wordWrap: true,
+          wordWrapWidth: w - 16,
+          align: 'center',
+          lineHeight: compact ? 11 : 13,
+        },
+        w / 2,
+        summaryTop + Math.min(summaryMaxH * 0.45, compact ? 12 : 20),
+        0.5,
+        0.5,
+      ),
+    );
+
+    if (decree.penaltyTag) {
+      const py = h - tagH - 4;
+      const pg = new Graphics();
+      pg.roundRect(10, py, w - 20, tagH, 2)
+        .fill({ color: HEX.censorRedDark, alpha: 0.92 })
+        .stroke({ color: HEX.censorRed, width: 1 });
+      content.addChild(pg);
+      content.addChild(
+        makeText(
+          decree.penaltyTag.toUpperCase(),
+          {
+            fontSize: Math.max(8, Math.min(10, Math.round(9.5 * this.lastUiScale))),
+            fontWeight: 'bold',
+            letterSpacing: 0.5,
+            fill: HEX.newsprint,
+          },
+          w / 2,
+          py + tagH / 2,
+        ),
+      );
+    }
+
+    // Hover expands full decree details inside a brass tooltip plaque
+    plaque.eventMode = 'static';
+    plaque.cursor = 'help';
+    plaque.on('pointerover', () => {
+      this.showDecreeTooltip(decree, x, y + h + 8);
+    });
+    plaque.on('pointerout', () => {
+      this.slugTooltipLayer.removeChildren().forEach((c) => c.destroy({ children: true }));
+    });
+
+    this.staticLayer.addChild(plaque);
+  }
+
+  private showDecreeTooltip(decree: CensorDecree, anchorX: number, anchorY: number): void {
+    this.slugTooltipLayer.removeChildren().forEach((c) => c.destroy({ children: true }));
+    const tipW = 280;
+    const tipH = decree.penaltyTag ? 118 : 96;
+    const tx = Math.max(12, Math.min(this.lastWidth - tipW - 12, anchorX));
+    const ty = Math.max(46, Math.min(this.lastHeight - tipH - 46, anchorY));
+
+    drawBrassPanel(this.slugTooltipLayer, tx, ty, tipW, tipH, {
+      fill: HEX.charcoal,
+      border: decree.severity === 'advisory' ? HEX.brass : HEX.censorRed,
+      borderWidth: 2,
+    });
+    this.slugTooltipLayer.addChild(
+      makeText(
+        `DECREE [${decree.severity.toUpperCase()}]: ${decree.title.toUpperCase()}`,
+        {
+          fontFamily: FONT_STACK.serif,
+          fontSize: 12,
+          fontWeight: 'bold',
+          fill: HEX.amber,
+          wordWrap: true,
+          wordWrapWidth: tipW - 24,
+        },
+        tx + 12,
+        ty + 14,
+        0,
+        0,
+      ),
+    );
+    this.slugTooltipLayer.addChild(
+      makeText(
+        decree.ruleSummary,
+        {
+          fontSize: 11,
+          fill: HEX.newsprint,
+          wordWrap: true,
+          wordWrapWidth: tipW - 24,
+          lineHeight: 14,
+        },
+        tx + 12,
+        ty + 42,
+        0,
+        0,
+      ),
+    );
+    if (decree.penaltyTag) {
+      this.slugTooltipLayer.addChild(
+        makeText(
+          `PENALTY: ${decree.penaltyTag.toUpperCase()}`,
+          {
+            fontSize: 10.5,
+            fontWeight: 'bold',
+            fill: HEX.censorRed,
+          },
+          tx + 12,
+          ty + tipH - 22,
+          0,
+          0,
+        ),
+      );
+    }
+  }
+
+  /** Renders riveted brass cell frames and mood badges for Living Slugs bound to 5x3 cells. */
+  private drawLivingSlugOverlays(
+    slugs: readonly LivingSlugInstance[],
+    matrixX: number,
+    cellAreaY: number,
+    colW: number,
+    colGap: number,
+    cellH: number,
+    rowGap: number,
+  ): void {
+    this.slugOverlayLayer.eventMode = 'passive';
+    let pinnedStillPresent: { slug: LivingSlugInstance; cx: number; cy: number } | null = null;
+
+    for (const slug of slugs) {
+      if (!slug.cell) continue;
+      const { col, row } = slug.cell;
+      if (col < 0 || col >= PRESS_COLS || row < 0 || row >= PRESS_ROWS) continue;
+
+      const cellX = matrixX + col * (colW + colGap);
+      const cellY = cellAreaY + row * (cellH + rowGap);
+      const isAngered = slug.angered || slug.mood === 'angered';
+      const moodLabel = isAngered ? 'ANGERED' : slug.mood.toUpperCase();
+      const frameColor = isAngered
+        ? HEX.censorRed
+        : slug.mood === 'uneasy'
+          ? HEX.amber
+          : slug.mood === 'mocking'
+            ? HEX.brassLight
+            : HEX.brass;
+
+      const wrap = new Container();
+      wrap.position.set(cellX, cellY);
+
+      const g = new Graphics();
+      // Subtle translucent interior hit target + crisp double riveted brass bezel
+      g.roundRect(1, 1, colW - 2, cellH - 2, 3)
+        .fill({ color: HEX.trueBlack, alpha: 0.001 })
+        .stroke({ color: frameColor, width: isAngered ? 3 : 2.4 });
+      g.roundRect(4, 4, colW - 8, cellH - 8, 2).stroke({
+        color: HEX.brassDark,
+        width: 1,
+        alpha: 0.85,
+      });
+
+      // Corner rivets
+      const rPad = 7;
+      for (const [rx, ry] of [
+        [rPad, rPad],
+        [colW - rPad, rPad],
+        [rPad, cellH - rPad],
+        [colW - rPad, cellH - rPad],
+      ]) {
+        g.circle(rx, ry, 2.2).fill({ color: HEX.brassDark });
+        g.circle(rx - 0.5, ry - 0.5, 0.9).fill({ color: HEX.brassLight });
+      }
+
+      // Top-left SlugMood badge inside the frame
+      const badgeFont = Math.max(9, Math.min(11, Math.round(10.5 * this.lastUiScale)));
+      const badgeW = Math.min(colW - 16, Math.max(48, Math.round(moodLabel.length * badgeFont * 0.72 + 12)));
+      const badgeH = Math.max(14, Math.round(17 * this.lastUiScale));
+      g.roundRect(6, 5, badgeW, badgeH, 2)
+        .fill({ color: isAngered ? HEX.censorRedDark : HEX.charcoal, alpha: 0.96 })
+        .stroke({ color: frameColor, width: 1.2 });
+      wrap.addChild(g);
+
+      wrap.addChild(
+        makeText(
+          moodLabel,
+          {
+            fontSize: badgeFont,
+            fontWeight: 'bold',
+            letterSpacing: 0.6,
+            fill: isAngered ? HEX.newsprint : frameColor,
+          },
+          6 + badgeW / 2,
+          5 + badgeH / 2,
+        ),
+      );
+
+      wrap.eventMode = 'static';
+      wrap.cursor = 'pointer';
+      wrap.on('pointerover', () => {
+        this.showLivingSlugTooltip(slug, cellX + colW + 8, cellY);
+      });
+      wrap.on('pointerout', () => {
+        if (this.pinnedSlugTooltipId !== slug.slugId) {
+          this.slugTooltipLayer.removeChildren().forEach((c) => c.destroy({ children: true }));
+        }
+      });
+      wrap.on('pointertap', () => {
+        this.juice.audio.playTickerClick();
+        if (this.pinnedSlugTooltipId === slug.slugId) {
+          this.pinnedSlugTooltipId = null;
+          this.slugTooltipLayer.removeChildren().forEach((c) => c.destroy({ children: true }));
+        } else {
+          this.pinnedSlugTooltipId = slug.slugId;
+          this.showLivingSlugTooltip(slug, cellX + colW + 8, cellY);
+        }
+      });
+
+      if (this.pinnedSlugTooltipId === slug.slugId) {
+        pinnedStillPresent = { slug, cx: cellX + colW + 8, cy: cellY };
+      }
+
+      this.slugOverlayLayer.addChild(wrap);
+    }
+
+    if (pinnedStillPresent) {
+      this.showLivingSlugTooltip(
+        pinnedStillPresent.slug,
+        pinnedStillPresent.cx,
+        pinnedStillPresent.cy,
+      );
+    } else if (this.pinnedSlugTooltipId !== null) {
+      this.pinnedSlugTooltipId = null;
+    }
+  }
+
+  private showLivingSlugTooltip(
+    slug: LivingSlugInstance,
+    preferredX: number,
+    preferredY: number,
+  ): void {
+    this.slugTooltipLayer.removeChildren().forEach((c) => c.destroy({ children: true }));
+    const isAngered = slug.angered || slug.mood === 'angered';
+    const moodLabel = isAngered ? 'ANGERED' : slug.mood.toUpperCase();
+    const effectText = isAngered
+      ? slug.def.angeredEffectDescription
+      : slug.def.effectDescription;
+    const tipW = 290;
+    const hasSpeech = Boolean(slug.speechLine);
+    const tipH = hasSpeech ? 136 : 104;
+
+    const tx =
+      preferredX + tipW <= this.lastWidth - 16
+        ? preferredX
+        : Math.max(16, preferredX - tipW - 150);
+    const ty = Math.max(46, Math.min(this.lastHeight - tipH - 46, preferredY));
+
+    drawBrassPanel(this.slugTooltipLayer, tx, ty, tipW, tipH, {
+      fill: HEX.charcoal,
+      border: isAngered ? HEX.censorRed : HEX.brass,
+      borderWidth: 2,
+    });
+
+    const colTag = slug.cell
+      ? `COL ${ROMAN_COLS[slug.cell.col] ?? slug.cell.col + 1} ROW ${slug.cell.row + 1}`
+      : 'UNBOUND';
+    this.slugTooltipLayer.addChild(
+      makeText(
+        slug.def.name.toUpperCase(),
+        {
+          fontFamily: FONT_STACK.serif,
+          fontSize: 13,
+          fontWeight: 'bold',
+          letterSpacing: 0.7,
+          fill: HEX.amber,
+        },
+        tx + 12,
+        ty + 14,
+        0,
+        0,
+      ),
+    );
+    this.slugTooltipLayer.addChild(
+      makeText(
+        `${moodLabel}  |  ${colTag}`,
+        {
+          fontSize: 10,
+          fontWeight: 'bold',
+          letterSpacing: 0.7,
+          fill: isAngered ? HEX.censorRed : HEX.brassLight,
+        },
+        tx + 12,
+        ty + 33,
+        0,
+        0,
+      ),
+    );
+    this.slugTooltipLayer.addChild(
+      makeText(
+        effectText,
+        {
+          fontSize: 11,
+          fill: HEX.newsprint,
+          wordWrap: true,
+          wordWrapWidth: tipW - 24,
+          lineHeight: 14,
+        },
+        tx + 12,
+        ty + 52,
+        0,
+        0,
+      ),
+    );
+    if (slug.speechLine) {
+      this.slugTooltipLayer.addChild(
+        makeText(
+          `"${slug.speechLine}"`,
+          {
+            fontFamily: FONT_STACK.serif,
+            fontSize: 11,
+            fontStyle: 'italic',
+            fill: HEX.amber,
+            wordWrap: true,
+            wordWrapWidth: tipW - 24,
+            lineHeight: 14,
+          },
+          tx + 12,
+          ty + 96,
+          0,
+          0,
+        ),
+      );
+    }
   }
 
   private refreshQueuedIndicator(): void {
@@ -2032,37 +2576,37 @@ export class Wall1PressScene implements BunkerWallScene {
         : `${state.quota.editionTitle} — CYCLE ${state.cycle.cycleNumber} ORDER`;
 
     const subtitle = missedLastCheck
-      ? `DUE: ${state.cycle.currentCheckpointTarget} IMP · REGROUP AT BENCH OR COMMIT`
+      ? `DUE: ${state.cycle.currentCheckpointTarget} IMP | REGROUP AT BENCH OR COMMIT`
       : passedLastCheck
-        ? `DUE: ${state.cycle.currentCheckpointTarget} IMP · CRUCIBLE & SHOP OPEN`
+        ? `DUE: ${state.cycle.currentCheckpointTarget} IMP | CRUCIBLE & SHOP OPEN`
         : surplus > 0
-          ? `DUE: ${state.cycle.currentCheckpointTarget} IMP · +${surplus} ★ SURPLUS SCRIP`
+          ? `DUE: ${state.cycle.currentCheckpointTarget} IMP | +${surplus} SCRIP SURPLUS`
           : isOpening
-            ? 'MATCH GLYPHS ON 5×3 PRESS · MISS A CHECK, FEED A FINGER'
-            : `DUE: ${state.cycle.currentCheckpointTarget} IMP · SIGN ORDER TO UNLOCK LEVER`;
+            ? 'MATCH GLYPHS ON 5x3 PRESS | MISS A CHECK, FEED A FINGER'
+            : `DUE: ${state.cycle.currentCheckpointTarget} IMP | SIGN ORDER TO UNLOCK LEVER`;
 
     this.modalLayer.addChild(
       makeText(
         headerTitle,
         {
           fontFamily: FONT_STACK.serif,
-          fontSize: this.scaleFont(22),
+          fontSize: this.scaleFont(20),
           fontWeight: 'bold',
-          letterSpacing: 1.1,
+          letterSpacing: 1,
           fill: missedLastCheck ? HEX.censorRedDark : HEX.ironDark,
           wordWrap: true,
           wordWrapWidth: mw - 36,
           align: 'center',
         },
         mx + mw / 2,
-        my + Math.round(mh * 0.16),
+        my + Math.round(mh * 0.11),
       ),
     );
     this.modalLayer.addChild(
       makeText(
         subtitle,
         {
-          fontSize: this.scaleFont(16),
+          fontSize: this.scaleFont(14),
           fontWeight: 'bold',
           fill: HEX.censorRedDark,
           letterSpacing: 0.4,
@@ -2071,60 +2615,137 @@ export class Wall1PressScene implements BunkerWallScene {
           align: 'center',
         },
         mx + mw / 2,
-        my + Math.round(mh * 0.31),
+        my + Math.round(mh * 0.21),
+      ),
+    );
+
+    // Active Clamp Jam-Heat Readout Bar (strictly from engine snapshot, standby when undefined)
+    const clampParts: string[] = [];
+    if (typeof snap?.clampsOwned === 'number' && typeof snap?.clampsMax === 'number') {
+      clampParts.push(`CLAMPS ${snap.clampsOwned}/${snap.clampsMax}`);
+    } else if (typeof snap?.clampsOwned === 'number') {
+      clampParts.push(`CLAMPS ${snap.clampsOwned}`);
+    }
+    if (typeof snap?.holdHeatPerClamp === 'number') {
+      clampParts.push(`+${Math.round(snap.holdHeatPerClamp * 100)}% HEAT/CLAMP`);
+    }
+    if (typeof snap?.holdJamChance === 'number') {
+      clampParts.push(`JAM ${Math.round(snap.holdJamChance * 100)}%`);
+    }
+    const clampText =
+      clampParts.length > 0
+        ? clampParts.join('  |  ')
+        : snap?.clampReadout
+          ? snap.clampReadout.replace(/\u2014/g, '--')
+          : 'CLAMP HEAT: STANDBY';
+    const clampIsHot = typeof snap?.holdJamChance === 'number' && snap.holdJamChance >= 0.2;
+
+    const clampBarY = my + Math.round(mh * 0.28);
+    const clampBarH = Math.max(22, Math.round(28 * this.lastUiScale));
+    const clampG = new Graphics();
+    clampG
+      .roundRect(mx + 24, clampBarY, mw - 48, clampBarH, 2)
+      .fill({ color: clampIsHot ? HEX.censorRedDark : HEX.charcoal })
+      .stroke({ color: clampIsHot ? HEX.censorRed : HEX.brass, width: 1.5 });
+    this.modalLayer.addChild(clampG);
+    this.modalLayer.addChild(
+      makeText(
+        clampText,
+        {
+          fontSize: this.scaleFont(13),
+          fontWeight: 'bold',
+          letterSpacing: 0.8,
+          fill: clampParts.length > 0 || snap?.clampReadout ? (clampIsHot ? HEX.newsprint : HEX.amber) : HEX.brassLight,
+        },
+        mx + mw / 2,
+        clampBarY + clampBarH / 2,
       ),
     );
 
     const modes = state.cycle.availableModes;
     const gap = 18;
     const cardW = (mw - 48 - gap * Math.max(0, modes.length - 1)) / Math.max(1, modes.length);
-    const cardY = my + Math.round(mh * 0.41);
-    const cardH = mh - (cardY - my) - 18;
+    const cardY = clampBarY + clampBarH + 8;
+    const cardH = mh - (cardY - my) - 12;
 
     modes.forEach((cfg, idx) => {
       const cx = mx + 24 + idx * (cardW + gap);
-      const extraInk =
-        cfg.mode === 'short_edition' ? state.hands.penalties.shortEditionExtraInkPerPull : 0;
+      const isShort = cfg.mode === 'short_edition';
+      const extraInk = isShort ? state.hands.penalties.shortEditionExtraInkPerPull : 0;
+      const totalInk = cfg.inkCostPerPull + extraInk;
       const cap = state.hands.penalties.maxPullsPerCycleCap;
       const pulls = cap !== null ? Math.min(cfg.pulls, cap) : cfg.pulls;
 
       const cg = new Graphics();
       cg.roundRect(cx, cardY, cardW, cardH, 3)
-        .fill({ color: HEX.gauzeDirty, alpha: 0.94 })
+        .fill({ color: HEX.gauzeDirty, alpha: 0.96 })
         .stroke({
-          color: cfg.mode === 'short_edition' ? HEX.censorRedDark : HEX.ironDark,
-          width: 1.8,
+          color: isShort ? HEX.censorRedDark : HEX.ironDark,
+          width: isShort ? 2.2 : 1.8,
         });
+      const stripH = Math.max(18, Math.round(22 * this.lastUiScale));
+      cg.roundRect(cx + 1, cardY + 1, cardW - 2, stripH, 2).fill({
+        color: isShort ? HEX.censorRedDark : HEX.ironDark,
+      });
       this.modalLayer.addChild(cg);
 
       this.modalLayer.addChild(
         makeText(
-          `${pulls} PULLS · +${cfg.stampReward} ★`,
-          { fontSize: this.scaleFont(18), fontWeight: 'bold', fill: HEX.ironDark },
+          isShort ? 'SHORT EDITION -- HIGH RISK' : 'FULL PRESS -- STANDARD RUN',
+          {
+            fontSize: this.scaleFont(11.5),
+            fontWeight: 'bold',
+            letterSpacing: 0.7,
+            fill: isShort ? HEX.newsprint : HEX.amber,
+          },
           cx + cardW / 2,
-          cardY + Math.round(cardH * 0.2),
+          cardY + 1 + stripH / 2,
+        ),
+      );
+
+      this.modalLayer.addChild(
+        makeText(
+          `${pulls} PULLS  |  +${cfg.stampReward} STAMP${cfg.stampReward === 1 ? '' : 'S'}`,
+          { fontSize: this.scaleFont(17), fontWeight: 'bold', fill: HEX.ironDark },
+          cx + cardW / 2,
+          cardY + Math.round(cardH * 0.29),
         ),
       );
       this.modalLayer.addChild(
         makeText(
-          extraInk > 0 ? `${cfg.riskNote} (+${extraInk} Ink/pull)` : cfg.riskNote,
+          extraInk > 0
+            ? `INK: ${totalInk}/PULL (+${extraInk} HAND)`
+            : `INK: ${totalInk}/PULL`,
           {
-            fontSize: this.scaleFont(15),
-            fill: extraInk > 0 ? HEX.censorRedDark : HEX.ironPanel,
-            wordWrap: true,
-            wordWrapWidth: cardW - 22,
-            align: 'center',
+            fontSize: this.scaleFont(13),
+            fontWeight: 'bold',
+            fill: extraInk > 0 ? HEX.censorRedDark : HEX.brassDark,
           },
           cx + cardW / 2,
-          cardY + Math.round(cardH * 0.45),
+          cardY + Math.round(cardH * 0.44),
         ),
       );
-      const btnH = Math.max(32, Math.round(42 * this.lastUiScale));
       this.modalLayer.addChild(
-        makeBrassButton(cfg.label, cx + 16, cardY + cardH - btnH - 10, cardW - 32, btnH, {
+        makeText(
+          cfg.riskNote,
+          {
+            fontSize: this.scaleFont(12.5),
+            fill: isShort || extraInk > 0 ? HEX.censorRedDark : HEX.ironPanel,
+            wordWrap: true,
+            wordWrapWidth: cardW - 20,
+            align: 'center',
+            lineHeight: 13,
+          },
+          cx + cardW / 2,
+          cardY + Math.round(cardH * 0.59),
+        ),
+      );
+      const btnH = Math.max(30, Math.round(40 * this.lastUiScale));
+      this.modalLayer.addChild(
+        makeBrassButton(cfg.label, cx + 14, cardY + cardH - btnH - 8, cardW - 28, btnH, {
           active: true,
-          danger: cfg.mode === 'short_edition',
-          fontSize: this.scaleFont(18),
+          danger: isShort,
+          fontSize: this.scaleFont(17),
           onClick: () => this.engine.selectCycleMode(cfg.mode),
         }),
       );
@@ -2387,6 +3008,16 @@ export class Wall1PressScene implements BunkerWallScene {
         this.quotaRevealGroup = null;
       }
     }
+    if (this.decreeStampTimer > 0) {
+      this.decreeStampTimer = Math.max(0, this.decreeStampTimer - deltaSec);
+      if (this.decreeStampGroup) {
+        this.decreeStampGroup.alpha = Math.min(1, this.decreeStampTimer / 0.6);
+      }
+      if (this.decreeStampTimer <= 0 && this.decreeStampGroup) {
+        this.decreeStampGroup.destroy({ children: true });
+        this.decreeStampGroup = null;
+      }
+    }
     if (this.holdRefusalTimer > 0) {
       this.holdRefusalTimer = Math.max(0, this.holdRefusalTimer - deltaSec);
       if (this.holdRefusalGroup) {
@@ -2403,6 +3034,8 @@ export class Wall1PressScene implements BunkerWallScene {
   }
 
   public destroy(): void {
+    this.unsubscribeEngine();
+    this.unsubscribeJam?.();
     this.pressAnimator.destroy();
     this.hands.destroy();
     this.view.destroy({ children: true });

@@ -297,6 +297,10 @@ export interface LivingSlugInstance {
   readonly angered: boolean;
   readonly graftedEtchings: readonly EtchingDef[];
   readonly revealedClueIds: readonly string[];
+  /** Optional 5x3 Press matrix cell currently occupied by this Living Slug. */
+  readonly cell?: GridCoord;
+  /** Optional latest diegetic speech line emitted by this Living Slug. */
+  readonly speechLine?: string;
 }
 
 /** Speaker tag printed on the overhead brass Ticker-Tape. */
@@ -448,6 +452,8 @@ export interface EditionQuota {
   readonly proofChecks: readonly ProofCheck[];
   readonly cycle3MissPenaltyFingers: number;
   readonly overtimeAllowed: boolean;
+  /** Optional Edition-wide Censor Bureau boss modifier. */
+  readonly activeDecree?: CensorDecree;
 }
 
 /** Active Press Cycle state. */
@@ -656,6 +662,12 @@ export interface GameState {
   readonly jamRuleset?: boolean;
   /** Optional latest Edition front-page propaganda headline revealed. */
   readonly lastHeadline?: HeadlineReveal | null;
+  /** Optional Living Slugs actively bound to matrix cells or emitting live UI state. */
+  readonly activeSlugs?: readonly LivingSlugInstance[];
+  /** Optional selectable starting Press / Shift Loadouts shown on Wall 4. */
+  readonly availableLoadouts?: readonly PressLoadoutDef[];
+  /** Optional currently selected starting Press / Shift Loadout ID. */
+  readonly selectedLoadoutId?: PressLoadoutId;
 }
 
 /** Optional callbacks notified by the engine so UI, animations, and Web Audio react cleanly. */
@@ -682,6 +694,8 @@ export interface EngineEvents {
   onHandChoiceRequired?: (request: HandChoiceRequest) => void;
   onHoldRefused?: (reason: string) => void;
   onQuotaReveal?: (reveal: QuotaRevealEvent) => void;
+  onCensorDecreeIssued?: (decree: CensorDecree) => void;
+  onSlugMutated?: (slug: LivingSlugInstance) => void;
   onRunEnded?: (outcome: 'game_over' | 'true_ending' | 'jam_complete', finalState: GameState) => void;
 }
 
@@ -707,6 +721,7 @@ export interface DeadpressEngine {
   armFinalOverride(): void;
   updateSettings(patch: Partial<AccessibilitySettings>): void;
   resetRun(seed?: number): void;
+  selectPressLoadout?(id: PressLoadoutId): void;
 }
 
 // ---------------------------------------------------------------------------
@@ -762,6 +777,7 @@ export interface JamEngineEvents {
   onHandChoiceRequired?: (request: HandChoiceRequest) => void;
   onHoldRefused?: (reason: string) => void;
   onQuotaReveal?: (reveal: QuotaRevealEvent) => void;
+  onCensorDecreeIssued?: (decree: CensorDecree) => void;
 }
 
 /** Snapshot returned by `getJamSnapshot()` during the AI Game Jam build. */
@@ -786,4 +802,51 @@ export interface JamRunSnapshot {
   readonly holdJamChance?: number;
   readonly clampPrice?: number;
   readonly clampReadout?: string;
+  readonly activeDecree?: CensorDecree;
+}
+
+// ---------------------------------------------------------------------------
+// 12. Replayability Pass -- Censor Decrees, Loadouts & Wall 4 Reachability
+// ---------------------------------------------------------------------------
+
+/** Identifier for an Edition-wide Chief Editor / Censor boss modifier. */
+export type CensorDecreeId = string;
+
+/** Severity tier of an Edition-wide Censor Decree. */
+export type CensorDecreeSeverity = 'advisory' | 'strict' | 'lethal';
+
+/** Edition-wide boss modifier issued by the Censor Bureau. */
+export interface CensorDecree {
+  readonly id: CensorDecreeId;
+  readonly title: string;
+  readonly ruleSummary: string;
+  readonly severity: CensorDecreeSeverity;
+  readonly penaltyTag?: string;
+}
+
+/** Identifier for a starting Press / Shift Loadout profile. */
+export type PressLoadoutId = string;
+
+/** Selectable starting Press / Shift Loadout profile displayed on Wall 4. */
+export interface PressLoadoutDef {
+  readonly id: PressLoadoutId;
+  readonly name: string;
+  readonly tagline: string;
+  readonly startingFingers: number;
+  readonly startingClamps: number;
+  readonly modifierSummary: string;
+  readonly unlocked: boolean;
+}
+
+/** True when Wall 4 (Breaker / Loadout Rack) is reachable in navigation. */
+export function isWall4Enabled(
+  state: GameState,
+  engine?: Pick<DeadpressEngine, 'getJamSnapshot' | 'selectPressLoadout'>,
+): boolean {
+  const isJam = Boolean(engine?.getJamSnapshot?.().jamRuleset ?? state.jamRuleset);
+  const hasLoadouts = Boolean(
+    (state.availableLoadouts && state.availableLoadouts.length > 0) ||
+      typeof engine?.selectPressLoadout === 'function',
+  );
+  return !isJam || hasLoadouts;
 }

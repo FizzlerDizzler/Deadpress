@@ -1,5 +1,7 @@
 import type { AudioBus } from '../audio/audioBus';
-import type { GameState, TickerMessage } from '../contracts';
+import type { GameState, LivingSlugInstance, TickerMessage } from '../contracts';
+
+const ROMAN_COLS = ['I', 'II', 'III', 'IV', 'V'] as const;
 
 /**
  * Tactile 1920s Brass Ticker-Tape Printer & Expandable Paper-Tape Dialogue Box.
@@ -14,11 +16,14 @@ export class TickerTapeBox {
   private readonly speakerEl: HTMLSpanElement;
   private readonly textEl: HTMLSpanElement;
   private readonly logBtn: HTMLButtonElement;
+  private readonly keyHintEl: HTMLSpanElement;
   private readonly drawerEl: HTMLElement;
   private readonly slugsListEl: HTMLDivElement;
   private readonly messagesEl: HTMLDivElement;
 
   private lastTickerId: string | null = null;
+  private lastDisplayedSpeaker = '';
+  private lastDisplayedText = '';
   private reducedFlashing = false;
   private logOpen = false;
   private typewriterTimer: number | null = null;
@@ -49,13 +54,11 @@ export class TickerTapeBox {
     this.logBtn.setAttribute('aria-expanded', 'false');
     this.logBtn.addEventListener('click', () => this.toggleLog());
 
-    const keyHint = document.createElement('span');
-    keyHint.className = 'dp-key-hint';
-    keyHint.textContent = jamMode
-      ? 'A / D SWIVEL · 1-3 WALL · SPACE PULL'
-      : 'A / D SWIVEL · 1-4 WALL · SPACE PULL';
+    this.keyHintEl = document.createElement('span');
+    this.keyHintEl.className = 'dp-key-hint';
+    this.setWallHintCount(jamMode ? 3 : 4);
 
-    this.root.append(tag, this.speakerEl, this.textEl, this.logBtn, keyHint);
+    this.root.append(tag, this.speakerEl, this.textEl, this.logBtn, this.keyHintEl);
 
     // Expandable aged-newsprint paper-tape drawer mounted directly above footer
     this.drawerEl = document.createElement('section');
@@ -109,32 +112,73 @@ export class TickerTapeBox {
     }
   }
 
-  public update(state: GameState): void {
+  /** Updates the footer wall-navigation shortcut hint dynamically (3-wall vs 4-wall). */
+  public setWallHintCount(count: 3 | 4): void {
+    this.keyHintEl.textContent =
+      count === 4
+        ? 'A / D SWIVEL | 1-4 WALL | SPACE PULL'
+        : 'A / D SWIVEL | 1-3 WALL | SPACE PULL';
+  }
+
+  /** Displays a live transient speaker notice (e.g. Living Slug mutation) on the ticker strip. */
+  public pushTransientNotice(
+    speaker: string,
+    text: string,
+    tone: TickerMessage['tone'],
+  ): void {
+    if (this.lastDisplayedSpeaker === speaker && this.lastDisplayedText === text) {
+      this.root.dataset.tone = tone;
+      return;
+    }
+    this.lastDisplayedSpeaker = speaker;
+    this.lastDisplayedText = text;
+    this.speakerEl.textContent = `${speaker}:`;
+    this.root.dataset.tone = tone;
+    this.playTypewriter(text);
+  }
+
+  private collectSlugs(state: GameState): LivingSlugInstance[] {
+    const byId = new Map<string, LivingSlugInstance>();
+    for (const slug of state.livingSlugs) {
+      byId.set(slug.slugId, slug);
+    }
+    if (state.activeSlugs) {
+      for (const slug of state.activeSlugs) {
+        byId.set(slug.slugId, slug);
+      }
+    }
+    return Array.from(byId.values());
+  }
+
+  public update(state: GameState, wallHintCount?: 3 | 4): void {
     this.reducedFlashing = state.settings.reducedFlashing;
+    if (wallHintCount === 3 || wallHintCount === 4) {
+      this.setWallHintCount(wallHintCount);
+    }
 
     const latest: TickerMessage | undefined = state.tickerLog[state.tickerLog.length - 1];
     if (latest && latest.id !== this.lastTickerId) {
       this.lastTickerId = latest.id;
-      this.speakerEl.textContent = `${latest.speakerLabel}:`;
-      this.root.dataset.tone = latest.tone;
-      this.playTypewriter(latest.text);
+      this.pushTransientNotice(latest.speakerLabel, latest.text, latest.tone);
     } else if (!latest) {
       const fb = this.deriveFallback(state);
       const fbKey = `fb:${fb.speaker}:${fb.text}`;
       if (fbKey !== this.lastTickerId) {
         this.lastTickerId = fbKey;
-        this.speakerEl.textContent = `${fb.speaker}:`;
-        this.root.dataset.tone = fb.tone;
-        this.playTypewriter(fb.text);
+        this.pushTransientNotice(fb.speaker, fb.text, fb.tone);
       }
     }
 
-    const sig = `${state.tickerLog.length}:${latest?.id ?? this.lastTickerId ?? ''}:${state.livingSlugs
-      .map((s) => `${s.slugId}-${s.mood}-${s.angered}`)
-      .join(',')}`;
+    const slugs = this.collectSlugs(state);
+    const sig = `${state.tickerLog.length}:${latest?.id ?? this.lastTickerId ?? ''}:${slugs
+      .map(
+        (s) =>
+          `${s.slugId}-${s.mood}-${s.angered}-${s.cell ? `${s.cell.col}x${s.cell.row}` : 'none'}-${s.speechLine ?? ''}`,
+      )
+      .join('|')}`;
     if (sig !== this.lastLogSignature) {
       this.lastLogSignature = sig;
-      this.renderSlugsRoster(state);
+      this.renderSlugsRoster(slugs);
       this.renderTapeMessages(state.tickerLog);
     }
   }
@@ -216,16 +260,16 @@ export class TickerTapeBox {
     };
   }
 
-  private renderSlugsRoster(state: GameState): void {
+  private renderSlugsRoster(slugs: readonly LivingSlugInstance[]): void {
     this.slugsListEl.replaceChildren();
-    if (state.livingSlugs.length === 0) {
+    if (slugs.length === 0) {
       const empty = document.createElement('div');
       empty.className = 'dp-slug-empty';
-      empty.textContent = 'NO LIVING SLUGS SLOTTED — Check Wall 3 Dispatch routes.';
+      empty.textContent = 'NO LIVING SLUGS SLOTTED -- Check Wall 3 Dispatch routes.';
       this.slugsListEl.appendChild(empty);
       return;
     }
-    for (const slug of state.livingSlugs) {
+    for (const slug of slugs) {
       const card = document.createElement('div');
       card.className = `dp-slug-card${slug.angered ? ' is-angered' : ''}`;
       const nameRow = document.createElement('div');
@@ -245,6 +289,29 @@ export class TickerTapeBox {
         : slug.def.effectDescription;
 
       card.append(nameRow, desc);
+
+      if (slug.cell) {
+        const loc = document.createElement('div');
+        loc.style.marginTop = '3px';
+        loc.style.fontSize = '9px';
+        loc.style.fontWeight = '700';
+        loc.style.letterSpacing = '0.08em';
+        loc.style.color = slug.angered ? '#C1121F' : '#B08D57';
+        const colLabel = ROMAN_COLS[slug.cell.col] ?? String(slug.cell.col + 1);
+        loc.textContent = `BOUND: COL ${colLabel} ROW ${slug.cell.row + 1}`;
+        card.appendChild(loc);
+      }
+
+      if (slug.speechLine) {
+        const line = document.createElement('div');
+        line.style.marginTop = '2px';
+        line.style.fontSize = '9.5px';
+        line.style.fontStyle = 'italic';
+        line.style.color = '#E09F3E';
+        line.textContent = `"${slug.speechLine}"`;
+        card.appendChild(line);
+      }
+
       this.slugsListEl.appendChild(card);
     }
   }

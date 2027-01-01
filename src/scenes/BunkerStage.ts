@@ -2,6 +2,7 @@ import { Application, Container, Rectangle } from 'pixi.js';
 import type { AudioBus } from '../audio/audioBus';
 import {
   BUNKER_WALL_CLOCKWISE,
+  isWall4Enabled,
   type BunkerWall,
   type DeadpressEngine,
   type EditorLineEvent,
@@ -110,6 +111,10 @@ export class BunkerStage {
       pneumatic: new Wall3PneumaticScene(this.engine, juice),
       breaker: new Wall4BreakerScene(this.engine, juice),
     };
+  }
+
+  private isWall4Open(): boolean {
+    return isWall4Enabled(this.currentState, this.engine);
   }
 
   public isJamMode(): boolean {
@@ -221,21 +226,22 @@ export class BunkerStage {
   }
 
   public swivelLeft(): BunkerWall {
-    const target = getWallNeighbors(this.activeWall, this.jamMode).left;
+    const target = getWallNeighbors(this.activeWall, !this.isWall4Open()).left;
     this.transitionTo(target, -1);
     return target;
   }
 
   public swivelRight(): BunkerWall {
-    const target = getWallNeighbors(this.activeWall, this.jamMode).right;
+    const target = getWallNeighbors(this.activeWall, !this.isWall4Open()).right;
     this.transitionTo(target, 1);
     return target;
   }
 
   public goToWall(wall: BunkerWall): void {
-    if (this.jamMode && wall === 'breaker') return;
+    const wall4Open = this.isWall4Open();
+    if (!wall4Open && wall === 'breaker') return;
     if (wall === this.activeWall) return;
-    const neighbors = getWallNeighbors(this.activeWall, this.jamMode);
+    const neighbors = getWallNeighbors(this.activeWall, !wall4Open);
     const direction: -1 | 1 = neighbors.left === wall ? -1 : 1;
     this.transitionTo(wall, direction);
   }
@@ -257,9 +263,18 @@ export class BunkerStage {
       this.bunkerFilter.applySettings(state.settings);
       this.syncFilters();
     }
-    if (!this.app.renderer) return;
+    if (!this.app.renderer) {
+      if (this.activeWall === 'breaker' && !this.isWall4Open()) {
+        this.activeWall = 'press';
+        this.onWallChange?.('press');
+      }
+      return;
+    }
     for (const wall of BUNKER_WALL_CLOCKWISE) {
       this.scenes[wall].update(state, this.width, this.height);
+    }
+    if (this.activeWall === 'breaker' && !this.isWall4Open()) {
+      this.transitionTo('press', 1);
     }
   }
 

@@ -184,18 +184,22 @@ export class HeadlineBroadsheet {
 
     const extras: string[] = [];
     if (jamSnapshot?.lastSurplusScrip && jamSnapshot.lastSurplusScrip > 0) {
-      extras.push(`SURPLUS SCRIP: +${jamSnapshot.lastSurplusScrip} ★`);
+      extras.push(`SURPLUS: +${jamSnapshot.lastSurplusScrip} SCRIP`);
     }
     if (jamSnapshot?.lastQuotaReveal && jamSnapshot.lastQuotaReveal.jump > 0) {
       extras.push(
         `NEXT QUOTA: ${jamSnapshot.lastQuotaReveal.newQuota} (+${jamSnapshot.lastQuotaReveal.jump})`,
       );
     }
+    const activeDecree = state.quota.activeDecree ?? jamSnapshot?.activeDecree;
+    if (activeDecree) {
+      extras.push(`DECREE: ${activeDecree.title.toUpperCase()}`);
+    }
     this.statsEl.textContent =
-      `FINGERS LOST: ${state.hands.totalFingersLost}/10  ·  ` +
-      `BRASS STAMPS: ${state.economy.brassStamps} ★  ·  ` +
-      `EDITION MULT: ×${state.economy.editionMult.toFixed(2)}` +
-      (extras.length > 0 ? `  ·  ${extras.join('  ·  ')}` : '');
+      `FINGERS LOST: ${state.hands.totalFingersLost}/10  |  ` +
+      `BRASS: ${state.economy.brassStamps} STAMPS  |  ` +
+      `EDITION MULT: x${state.economy.editionMult.toFixed(2)}` +
+      (extras.length > 0 ? `  |  ${extras.join('  |  ')}` : '');
 
     if (isFinal) {
       this.primaryBtn.textContent = 'BEGIN NEW SHIFT [ENTER]';

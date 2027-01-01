@@ -1,8 +1,18 @@
 import type { AudioBus } from '../audio/audioBus';
-import type { BunkerWall, DeadpressEngine, GameState, HandSide } from '../contracts';
+import {
+  isWall4Enabled,
+  type BunkerWall,
+  type CensorDecree,
+  type DeadpressEngine,
+  type GameState,
+  type HandSide,
+  type TickerMessage,
+} from '../contracts';
 import { getWallNeighbors } from '../scenes/BunkerStage';
 import { WALL_META } from './palette';
 import { TickerTapeBox } from './TickerTapeBox';
+
+const ROMAN_COLS = ['I', 'II', 'III', 'IV', 'V'] as const;
 
 const WALL_ORDER_TABS: readonly BunkerWall[] = [
   'press',
@@ -15,6 +25,10 @@ const WALL_ORDER_TABS: readonly BunkerWall[] = [
 export interface StubControlsHook {
   triggerProofCheckMiss(): void;
   forceNearMissNextPull(): void;
+  cycleSampleDecree?(): void;
+  spawnSampleLivingSlug?(): void;
+  toggleSampleDispatchRoutes?(): void;
+  toggleSampleLoadouts?(): void;
 }
 
 export interface HudCallbacks {
@@ -49,6 +63,7 @@ export class HudOverlay {
   private readonly statMult: HTMLSpanElement;
   private readonly statPressure: HTMLSpanElement;
   private readonly statHands: HTMLSpanElement;
+  private readonly decreePill: HTMLSpanElement;
   private readonly stubBadge: HTMLSpanElement;
   private readonly penaltyStrip: HTMLDivElement;
 
@@ -72,6 +87,7 @@ export class HudOverlay {
   private activeWall: BunkerWall = 'press';
   private settingsOpen = false;
   private readonly jamMode: boolean;
+  private readonly unsubscribeEngine: () => void;
 
   public constructor(
     host: HTMLElement,
@@ -102,7 +118,6 @@ export class HudOverlay {
     tabStrip.className = 'dp-wall-tabs';
     tabStrip.setAttribute('aria-label', 'Bunker walls');
     for (const wall of WALL_ORDER_TABS) {
-      if (this.jamMode && wall === 'breaker') continue;
       const meta = WALL_META[wall];
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -128,6 +143,24 @@ export class HudOverlay {
     this.statMult = this.createStatChip(stats, 'MULT', '×1.00');
     this.statPressure = this.createStatChip(stats, 'PRESS', '0');
     this.statHands = this.createStatChip(stats, 'HANDS', 'L5 R5');
+
+    this.decreePill = document.createElement('span');
+    this.decreePill.className = 'dp-decree-pill';
+    this.decreePill.style.display = 'none';
+    this.decreePill.style.pointerEvents = 'auto';
+    this.decreePill.style.padding = '3px 8px';
+    this.decreePill.style.borderRadius = '2px';
+    this.decreePill.style.fontSize = '10px';
+    this.decreePill.style.fontWeight = '700';
+    this.decreePill.style.letterSpacing = '0.08em';
+    this.decreePill.style.whiteSpace = 'nowrap';
+    this.decreePill.style.overflow = 'hidden';
+    this.decreePill.style.textOverflow = 'ellipsis';
+    this.decreePill.style.maxWidth = 'clamp(110px, 16vw, 230px)';
+    this.decreePill.style.minWidth = '0';
+    this.decreePill.style.flexShrink = '1';
+    this.decreePill.style.cursor = 'help';
+    stats.appendChild(this.decreePill);
 
     this.stubBadge = document.createElement('span');
     this.stubBadge.className = 'dp-stub-badge';
@@ -282,6 +315,36 @@ export class HudOverlay {
       });
       section.appendChild(missBtn);
 
+      const qaActions: readonly { label: string; danger?: boolean; run: () => void }[] = [
+        {
+          label: 'STUB: CYCLE CENSOR DECREE',
+          run: () => this.callbacks.stubControls?.cycleSampleDecree?.(),
+        },
+        {
+          label: 'STUB: SPAWN LIVING SLUG',
+          run: () => this.callbacks.stubControls?.spawnSampleLivingSlug?.(),
+        },
+        {
+          label: 'STUB: TOGGLE DISPATCH ROUTES',
+          run: () => this.callbacks.stubControls?.toggleSampleDispatchRoutes?.(),
+        },
+        {
+          label: 'STUB: TOGGLE LOADOUTS',
+          run: () => this.callbacks.stubControls?.toggleSampleLoadouts?.(),
+        },
+      ];
+      for (const qa of qaActions) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = qa.danger ? 'dp-qa-btn is-danger' : 'dp-qa-btn';
+        btn.textContent = qa.label;
+        btn.addEventListener('click', () => {
+          this.callbacks.onUserGesture();
+          qa.run();
+        });
+        section.appendChild(btn);
+      }
+
       this.stubSection = section;
       this.settingsDrawer.appendChild(section);
     }
@@ -299,9 +362,83 @@ export class HudOverlay {
     this.root.appendChild(this.settingsDrawer);
     this.host.appendChild(this.root);
 
+    this.unsubscribeEngine = this.engine.subscribe({
+      onSlugMutated: (slug) => {
+        const moodTag = slug.angered ? 'ANGERED' : slug.mood.toUpperCase();
+        const loc = slug.cell
+          ? ` [COL ${ROMAN_COLS[slug.cell.col] ?? slug.cell.col + 1} ROW ${slug.cell.row + 1}]`
+          : '';
+        const effectText = slug.angered
+          ? slug.def.angeredEffectDescription
+          : slug.def.effectDescription;
+        const msg = slug.speechLine
+          ? `${moodTag}${loc} -- "${slug.speechLine}"`
+          : `${moodTag}${loc} -- ${effectText}`;
+        const tone: TickerMessage['tone'] =
+          slug.angered || slug.mood === 'angered'
+            ? 'danger'
+            : slug.mood === 'uneasy'
+              ? 'warning'
+              : slug.mood === 'mocking'
+                ? 'whisper'
+                : 'neutral';
+        this.tickerBox.pushTransientNotice(slug.def.name.toUpperCase(), msg, tone);
+      },
+    });
+
     window.addEventListener('keydown', this.handleKeyDown);
     this.setActiveWall(this.activeWall);
     this.update(engine.getState());
+  }
+
+  private syncWallNavChrome(state: GameState): void {
+    const wall4Open = isWall4Enabled(state, this.engine);
+    const isJam = Boolean(
+      this.engine.getJamSnapshot?.().jamRuleset ?? state.jamRuleset ?? this.jamMode,
+    );
+    const breakerBtn = this.wallButtons.get('breaker');
+    if (breakerBtn) {
+      breakerBtn.hidden = !wall4Open;
+      breakerBtn.style.display = wall4Open ? '' : 'none';
+    }
+    const pneuBtn = this.wallButtons.get('pneumatic');
+    if (pneuBtn) {
+      pneuBtn.textContent = `[${WALL_META.pneumatic.index}] ${isJam ? 'SHOP' : WALL_META.pneumatic.shortName}`;
+    }
+    const neighbors = getWallNeighbors(this.activeWall, !wall4Open);
+    const leftName =
+      isJam && neighbors.left === 'pneumatic' ? 'SHOP' : WALL_META[neighbors.left].shortName;
+    const rightName =
+      isJam && neighbors.right === 'pneumatic' ? 'SHOP' : WALL_META[neighbors.right].shortName;
+    this.leftArrowLabel.textContent = `[A] ${leftName}`;
+    this.rightArrowLabel.textContent = `[D] ${rightName}`;
+    this.tickerBox.setWallHintCount(wall4Open ? 4 : 3);
+  }
+
+  private syncDecreePill(decree: CensorDecree | undefined): void {
+    if (!decree) {
+      this.decreePill.style.display = 'none';
+      this.decreePill.textContent = '';
+      this.decreePill.title = '';
+      return;
+    }
+    this.decreePill.style.display = 'inline-block';
+    this.decreePill.textContent = `DECREE: ${decree.title.toUpperCase()}`;
+    const suffix = decree.penaltyTag ? ` (${decree.penaltyTag})` : '';
+    this.decreePill.title = `[${decree.severity.toUpperCase()}] ${decree.ruleSummary}${suffix}`;
+    if (decree.severity === 'lethal') {
+      this.decreePill.style.background = '#6A0A11';
+      this.decreePill.style.border = '1px solid #C1121F';
+      this.decreePill.style.color = '#E8DEC8';
+    } else if (decree.severity === 'strict') {
+      this.decreePill.style.background = '#161618';
+      this.decreePill.style.border = '1px solid #C1121F';
+      this.decreePill.style.color = '#E09F3E';
+    } else {
+      this.decreePill.style.background = '#161618';
+      this.decreePill.style.border = '1px solid #B08D57';
+      this.decreePill.style.color = '#E09F3E';
+    }
   }
 
   public setActiveWall(wall: BunkerWall): void {
@@ -309,13 +446,7 @@ export class HudOverlay {
     for (const [w, btn] of this.wallButtons.entries()) {
       btn.classList.toggle('is-active', w === wall);
     }
-    const neighbors = getWallNeighbors(wall, this.jamMode);
-    const leftName =
-      this.jamMode && neighbors.left === 'pneumatic' ? 'SHOP' : WALL_META[neighbors.left].shortName;
-    const rightName =
-      this.jamMode && neighbors.right === 'pneumatic' ? 'SHOP' : WALL_META[neighbors.right].shortName;
-    this.leftArrowLabel.textContent = `[A] ${leftName}`;
-    this.rightArrowLabel.textContent = `[D] ${rightName}`;
+    this.syncWallNavChrome(this.engine.getState());
     this.root.dataset.activeWall = wall;
   }
 
@@ -326,7 +457,7 @@ export class HudOverlay {
         ? `${totalImp}/${state.quota.finalQuota} (+${state.cycle.unbankedImpressions})`
         : `${totalImp}/${state.quota.finalQuota}`;
     this.statStamps.textContent = String(state.economy.brassStamps);
-    this.statMult.textContent = `×${state.economy.editionMult.toFixed(2)}`;
+    this.statMult.textContent = `x${state.economy.editionMult.toFixed(2)}`;
     const pressureTotal = state.cycle.pressure + state.cycle.pityValvePressure;
     this.statPressure.textContent = String(pressureTotal);
     this.statHands.textContent = `L${state.hands.effectiveLeftFingers} R${state.hands.effectiveRightFingers}`;
@@ -335,6 +466,11 @@ export class HudOverlay {
     if (this.stubSection) {
       this.stubSection.style.display = state.isStubMode ? 'flex' : 'none';
     }
+
+    const activeDecree =
+      state.quota.activeDecree ?? this.engine.getJamSnapshot?.().activeDecree;
+    this.syncDecreePill(activeDecree);
+    this.syncWallNavChrome(state);
 
     const alerts: string[] = [];
     if (state.cycle.isOvertime) {
@@ -345,13 +481,14 @@ export class HudOverlay {
     }
     if (alerts.length > 0) {
       this.penaltyStrip.hidden = false;
-      this.penaltyStrip.textContent = `${state.cycle.isOvertime && state.hands.penalties.activePenalties.length === 0 ? 'STATUS' : 'HAND PENALTY'}: ${alerts.join('  ·  ')}`;
+      this.penaltyStrip.textContent = `${state.cycle.isOvertime && state.hands.penalties.activePenalties.length === 0 ? 'STATUS' : 'HAND PENALTY'}: ${alerts.join('  |  ')}`;
     } else {
       this.penaltyStrip.hidden = true;
       this.penaltyStrip.textContent = '';
     }
 
-    this.tickerBox.update(state);
+    const wall4Open = isWall4Enabled(state, this.engine);
+    this.tickerBox.update(state, wall4Open ? 4 : 3);
 
     this.toggleCrt.checked = state.settings.crtHalftoneEnabled;
     this.toggleDither.checked = state.settings.ditherEnabled;
@@ -425,7 +562,7 @@ export class HudOverlay {
     } else if (key === '3') {
       this.callbacks.onUserGesture();
       this.callbacks.onSelectWall('pneumatic');
-    } else if (key === '4' && !this.jamMode) {
+    } else if (key === '4' && isWall4Enabled(this.engine.getState(), this.engine)) {
       this.callbacks.onUserGesture();
       this.callbacks.onSelectWall('breaker');
     } else if (
@@ -456,6 +593,7 @@ export class HudOverlay {
   };
 
   public destroy(): void {
+    this.unsubscribeEngine();
     this.tickerBox.destroy();
     window.removeEventListener('keydown', this.handleKeyDown);
     this.root.remove();

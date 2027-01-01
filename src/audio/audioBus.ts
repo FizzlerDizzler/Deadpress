@@ -1,9 +1,11 @@
 import type { AccessibilitySettings, EngineEvents } from '../contracts';
 import { MusicPlayer, type MusicCue } from './musicPlayer';
 import {
+  playBubbleChatter,
   playImpactThump,
   playMetallicBell,
   playNoiseBurst,
+  playVacuumWhoosh,
 } from './synthPrimitives';
 
 interface SlowRollNodes {
@@ -27,6 +29,7 @@ export class AudioBus {
   private masterVolume = 0.65;
   private slowRoll: SlowRollNodes | null = null;
   private lastSpinTickMs = 0;
+  private lastClampHeatTickMs = -1000;
   private readonly music = new MusicPlayer();
 
   public unlock(): void {
@@ -89,15 +92,30 @@ export class AudioBus {
   }
 
   public createEngineHooks(): EngineEvents {
+    let prevHeldColumns: boolean[] | null = null;
     return {
-      onStateChanged: (state) => this.applySettings(state.settings),
+      onStateChanged: (state) => {
+        this.applySettings(state.settings);
+        const nextHeld = state.cycle.heldColumns;
+        const heldCount = nextHeld.filter(Boolean).length;
+        if (prevHeldColumns !== null && heldCount >= 2) {
+          const prevCount = prevHeldColumns.filter(Boolean).length;
+          const newlyHeld = nextHeld.some((flag, i) => flag && !prevHeldColumns![i]);
+          if (heldCount > prevCount || newlyHeld) {
+            this.playClampHeatTick(heldCount);
+          }
+        }
+        prevHeldColumns = [...nextHeld];
+      },
       onCycleModeSelected: () => this.playBreakerSnap(),
       onLeverJammed: () => this.playLeverJam(),
       onCrucibleGrafted: () => this.playMoltenHiss(),
       onBrassSplintCast: () => this.playSplintCast(),
       onDumbwaiterPurchased: () => this.playPneumaticThwump(),
       onDumbwaiterRestocked: () => this.playPneumaticThwump(),
-      onDispatchSelected: () => this.playPneumaticThwump(),
+      onDispatchSelected: () => this.playDispatchVacuumWhoosh(),
+      onCensorDecreeIssued: () => this.playCensorDecreeStamp(),
+      onSlugMutated: () => this.playSlugMutated(),
       onBreakerChanged: () => this.playBreakerSnap(),
       // Note: Staggered cylinder stops, slow-roll whirr, blackout slams,
       // redaction rattles, guillotine SHING-THUNK, and rising pattern chimes
@@ -433,6 +451,76 @@ export class AudioBus {
     const bus = this.getReadyBus();
     if (!bus) return;
     playMetallicBell(bus.ctx, bus.dest, 220, 0.35, 0.16, 0.18);
+  }
+
+  /** Heavy cast-iron stamp platen slam + resonant low brass ring for Censor Decrees. */
+  public playCensorDecreeStamp(): void {
+    const bus = this.getReadyBus();
+    if (!bus) return;
+    playImpactThump(bus.ctx, bus.dest, 128, 28, 0.3, 0.52);
+    playNoiseBurst(bus.ctx, bus.dest, {
+      durationSec: 0.14,
+      filterType: 'lowpass',
+      startFreqHz: 1450,
+      endFreqHz: 150,
+      gainPeak: 0.3,
+      attackSec: 0.002,
+    });
+    playNoiseBurst(bus.ctx, bus.dest, {
+      durationSec: 0.06,
+      filterType: 'bandpass',
+      startFreqHz: 1850,
+      endFreqHz: 620,
+      q: 2.4,
+      gainPeak: 0.16,
+      attackSec: 0.002,
+    });
+    playMetallicBell(bus.ctx, bus.dest, 165, 0.65, 0.2, 0.015);
+  }
+
+  /** Molten lead bubbling + brass matrix chatter when a Living Slug mutates. */
+  public playSlugMutated(): void {
+    const bus = this.getReadyBus();
+    if (!bus) return;
+    playBubbleChatter(bus.ctx, bus.dest, 240, 5, 0.048, 0.16);
+    playImpactThump(bus.ctx, bus.dest, 112, 62, 0.16, 0.09);
+  }
+
+  /** Swept vacuum tube whoosh + pneumatic capsule thump for Dispatch selection. */
+  public playDispatchVacuumWhoosh(): void {
+    const bus = this.getReadyBus();
+    if (!bus) return;
+    playImpactThump(bus.ctx, bus.dest, 205, 56, 0.14, 0.24);
+    playVacuumWhoosh(bus.ctx, bus.dest, 0.42, 0.22);
+  }
+
+  /** Throttled metallic thermal expansion tick (>= 450ms) when 2+ clamps hold cylinders. */
+  public playClampHeatTick(heldCount = 2): void {
+    const bus = this.getReadyBus();
+    if (!bus) return;
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (nowMs - this.lastClampHeatTickMs < 450) return;
+    this.lastClampHeatTickMs = nowMs;
+    const clamps = Math.max(2, Math.min(5, Math.floor(heldCount)));
+    const heatRatio = clamps - 2;
+    playNoiseBurst(bus.ctx, bus.dest, {
+      durationSec: 0.028,
+      filterType: 'highpass',
+      startFreqHz: 2450 + heatRatio * 220,
+      q: 2.2,
+      gainPeak: 0.11 + heatRatio * 0.018,
+      attackSec: 0.002,
+    });
+    playMetallicBell(bus.ctx, bus.dest, 640 + heatRatio * 95, 0.09, 0.075 + heatRatio * 0.015);
+    playNoiseBurst(bus.ctx, bus.dest, {
+      durationSec: 0.02,
+      filterType: 'bandpass',
+      startFreqHz: 3100 + heatRatio * 180,
+      q: 3.5,
+      gainPeak: 0.065,
+      delaySec: 0.045,
+      attackSec: 0.002,
+    });
   }
 
   /** Pneumatic air-tube suction thwump for Wall 3 Dumbwaiter & Dispatch Board. */

@@ -1,5 +1,5 @@
 import { Container, Graphics } from 'pixi.js';
-import type { DeadpressEngine, GameState } from '../contracts';
+import type { DeadpressEngine, GameState, PressLoadoutDef } from '../contracts';
 import { FONT_STACK, HEX } from '../ui/palette';
 import {
   computeWallBounds,
@@ -30,7 +30,16 @@ export class Wall4BreakerScene implements BunkerWallScene {
     this.energizedGlow = null;
 
     const isJam = Boolean(this.engine.getJamSnapshot?.().jamRuleset ?? state.jamRuleset);
-    if (isJam) {
+    const hasLoadouts = Boolean(
+      (state.availableLoadouts && state.availableLoadouts.length > 0) ||
+        typeof this.engine.selectPressLoadout === 'function',
+    );
+    const loadouts = state.availableLoadouts ?? [];
+    const b = computeWallBounds(width, height);
+    const uiScale = Math.max(0.68, Math.min(1.08, Math.min(width / 1920, height / 1080)));
+    const fs = (px1080: number): number => Math.max(9.5, Math.round(px1080 * uiScale));
+
+    if (isJam && !hasLoadouts) {
       const bg = new Graphics();
       bg.rect(0, 0, width, height).fill({ color: HEX.trueBlack });
       this.view.addChild(bg);
@@ -74,6 +83,11 @@ export class Wall4BreakerScene implements BunkerWallScene {
       return;
     }
 
+    if (isJam && hasLoadouts) {
+      this.renderCenteredJamLoadoutRack(state, loadouts, width, height, b, uiScale, fs);
+      return;
+    }
+
     const solved = state.bunkerPuzzle.breakerSequenceSolved;
     drawBunkerBackdrop(
       this.view,
@@ -82,25 +96,33 @@ export class Wall4BreakerScene implements BunkerWallScene {
       solved ? HEX.amber : HEX.brassDark,
       this.reducedFlashing,
     );
-    const b = computeWallBounds(width, height);
 
     this.view.addChild(
       makeText(
-        'WALL 4 — BREAKER PANEL & ARCHIVE CABINET',
+        hasLoadouts
+          ? 'WALL 4 -- LOADOUT RACK, BREAKER PANEL & ARCHIVE'
+          : 'WALL 4 -- BREAKER PANEL & ARCHIVE CABINET',
         {
           fontFamily: FONT_STACK.serif,
-          fontSize: 18,
+          fontSize: fs(20),
           fontWeight: 'bold',
-          letterSpacing: 3,
+          letterSpacing: 2.5,
           fill: HEX.amber,
         },
         b.centerX,
-        b.safeTop + 14,
+        b.safeTop + 12,
       ),
     );
 
-    const topY = b.safeTop + 38;
-    const panelH = Math.min(Math.max(460, b.safeHeight - 44), 600);
+    let topY = b.safeTop + 34;
+    if (hasLoadouts) {
+      const rackH = Math.min(156, Math.max(122, Math.round(b.safeHeight * 0.215)));
+      this.renderDockedLoadoutRack(state, loadouts, b.safeLeft, topY, b.safeWidth, rackH, fs);
+      topY += rackH + 12;
+    }
+
+    const remainingH = Math.max(380, b.safeBottom - topY - 4);
+    const panelH = hasLoadouts ? Math.min(remainingH, 560) : Math.min(Math.max(460, remainingH), 600);
     const gap = 36;
     const leftW = Math.round((b.safeWidth - gap) * 0.5);
     const rightW = b.safeWidth - gap - leftW;
@@ -111,7 +133,7 @@ export class Wall4BreakerScene implements BunkerWallScene {
     // -----------------------------------------------------------------------
     const bridge = new Graphics();
     const busX = b.safeLeft + leftW - 22;
-    const bridgeY = topY + 236;
+    const bridgeY = topY + Math.round(panelH * 0.45);
     bridge
       .rect(b.safeLeft + leftW, bridgeY - 8, gap, 16)
       .fill({ color: HEX.ironDark })
@@ -134,79 +156,65 @@ export class Wall4BreakerScene implements BunkerWallScene {
         'HIGH-VOLTAGE FUSE CONDUIT',
         { fontSize: 12, fontWeight: 'bold', letterSpacing: 2, fill: HEX.brassLight },
         b.safeLeft + leftW / 2,
-        topY + 24,
+        topY + 20,
       ),
     );
 
-    // Analog Voltmeter Dial
     const poweredCount = state.bunkerPuzzle.fuseSlots.filter((s) => s.powered).length;
     const totalSlots = Math.max(1, state.bunkerPuzzle.fuseSlots.length);
     const voltRatio = poweredCount / totalSlots;
     const dialCx = b.safeLeft + leftW / 2;
-    const dialR = Math.min(40, Math.max(30, Math.round(panelH * 0.068)));
-    const dialCy = topY + 38 + dialR;
+    const dialR = Math.min(40, Math.max(24, Math.round(panelH * 0.066)));
+    const dialCy = topY + 34 + dialR;
 
     const meter = new Graphics();
     meter
       .circle(dialCx, dialCy, dialR)
       .fill({ color: HEX.ironDark })
       .stroke({ color: solved ? HEX.amber : HEX.brass, width: 3 });
-    // Arc ticks from -150 deg to -30 deg
     for (let i = 0; i <= 6; i += 1) {
       const a = Math.PI + (i / 6) * Math.PI;
-      const x1 = dialCx + Math.cos(a) * (dialR - 12);
-      const y1 = dialCy + Math.sin(a) * (dialR - 12);
-      const x2 = dialCx + Math.cos(a) * (dialR - 5);
-      const y2 = dialCy + Math.sin(a) * (dialR - 5);
+      const x1 = dialCx + Math.cos(a) * (dialR - 11);
+      const y1 = dialCy + Math.sin(a) * (dialR - 11);
+      const x2 = dialCx + Math.cos(a) * (dialR - 4);
+      const y2 = dialCy + Math.sin(a) * (dialR - 4);
       meter.moveTo(x1, y1).lineTo(x2, y2).stroke({
         color: i >= 5 ? HEX.censorRed : HEX.newsprint,
         width: 2,
       });
     }
-    // Pivoting needle
     const needleAngle = Math.PI + voltRatio * Math.PI;
     meter
-      .moveTo(dialCx, dialCy + 4)
+      .moveTo(dialCx, dialCy + 3)
       .lineTo(
-        dialCx + Math.cos(needleAngle) * (dialR - 14),
-        dialCy + Math.sin(needleAngle) * (dialR - 14),
+        dialCx + Math.cos(needleAngle) * (dialR - 12),
+        dialCy + Math.sin(needleAngle) * (dialR - 12),
       )
       .stroke({ color: solved ? HEX.amber : HEX.censorRed, width: 2.5 });
-    meter.circle(dialCx, dialCy + 4, 5).fill({ color: HEX.brass });
+    meter.circle(dialCx, dialCy + 3, 4.5).fill({ color: HEX.brass });
     this.view.addChild(meter);
 
     this.view.addChild(
-      makeText(
-        '0V',
-        { fontSize: 8, fill: HEX.newsprintDim },
-        dialCx - 24,
-        dialCy + 14,
-      ),
+      makeText('0V', { fontSize: 8, fill: HEX.newsprintDim }, dialCx - dialR * 0.58, dialCy + 12),
     );
     this.view.addChild(
-      makeText(
-        'MAX',
-        { fontSize: 8, fill: HEX.censorRed },
-        dialCx + 22,
-        dialCy + 14,
-      ),
+      makeText('MAX', { fontSize: 8, fill: HEX.censorRed }, dialCx + dialR * 0.54, dialCy + 12),
     );
     this.view.addChild(
       makeText(
         solved ? 'STATUS: OVERRIDE' : `BUS LOAD: ${Math.round(voltRatio * 100)}%`,
         { fontSize: 9.5, fontWeight: 'bold', letterSpacing: 1, fill: solved ? HEX.amber : HEX.newsprint },
         dialCx,
-        dialCy + dialR + 14,
+        dialCy + dialR + 12,
       ),
     );
 
-    // Vertical Collector Bus Wire & proportional Fuse Slot sizing
-    const fuseStartY = dialCy + dialR + 28;
-    const noteH = Math.min(100, Math.max(76, Math.round(panelH * 0.165)));
-    const noteY = topY + panelH - noteH - 16;
-    const fuseAreaH = Math.max(198, noteY - fuseStartY - 12);
+    const fuseStartY = dialCy + dialR + 24;
+    const noteH = Math.min(96, Math.max(66, Math.round(panelH * 0.16)));
+    const noteY = topY + panelH - noteH - 12;
+    const fuseAreaH = Math.max(160, noteY - fuseStartY - 10);
     const slotCount = Math.max(1, state.bunkerPuzzle.fuseSlots.length);
-    const slotGap = 10;
+    const slotGap = 8;
     const slotH = Math.floor((fuseAreaH - slotGap * (slotCount - 1)) / slotCount);
 
     const collectorTop = fuseStartY + Math.round(slotH * 0.5);
@@ -218,7 +226,6 @@ export class Wall4BreakerScene implements BunkerWallScene {
     this.view.addChild(glow);
     this.energizedGlow = glow;
 
-    // Fuse Slots with Glass Cartridge + Pivoting Knife-Switch Lever
     state.bunkerPuzzle.fuseSlots.forEach((slot, idx) => {
       const sy = fuseStartY + idx * (slotH + slotGap);
       const sx = b.safeLeft + 24;
@@ -230,36 +237,33 @@ export class Wall4BreakerScene implements BunkerWallScene {
         .fill({ color: HEX.ironDark })
         .stroke({ color: slot.powered ? HEX.amber : HEX.brassDark, width: 2 });
 
-      // Horizontal copper branch wire reaching collector bus
       sg.rect(sx + sw, sy + sh / 2 - 2.5, busX - (sx + sw), 5).fill({
         color: slot.powered ? HEX.amber : HEX.brassDark,
       });
 
-      // Tungsten indicator bulb
-      sg.circle(sx + 24, sy + sh / 2, 9)
+      sg.circle(sx + 24, sy + sh / 2, 8)
         .fill({ color: slot.powered ? HEX.amber : HEX.charcoal })
         .stroke({ color: HEX.brass, width: 1.5 });
       if (slot.powered) {
-        sg.circle(sx + 24, sy + sh / 2, 16).fill({ color: HEX.amber, alpha: 0.16 });
+        sg.circle(sx + 24, sy + sh / 2, 14).fill({ color: HEX.amber, alpha: 0.16 });
       }
 
-      // Glass cartridge fuse tube
-      sg.roundRect(sx + 48, sy + sh / 2 - 11, 56, 22, 4)
+      sg.roundRect(sx + 46, sy + sh / 2 - 10, 56, 20, 4)
         .fill({ color: slot.powered ? HEX.amberDim : HEX.charcoal, alpha: 0.85 })
         .stroke({ color: HEX.newsprintDim, width: 1 });
-      sg.rect(sx + 46, sy + sh / 2 - 11, 10, 22).fill({ color: HEX.brass });
-      sg.rect(sx + 96, sy + sh / 2 - 11, 10, 22).fill({ color: HEX.brass });
-      sg.moveTo(sx + 56, sy + sh / 2)
-        .lineTo(sx + 96, sy + sh / 2)
+      sg.rect(sx + 44, sy + sh / 2 - 10, 10, 20).fill({ color: HEX.brass });
+      sg.rect(sx + 94, sy + sh / 2 - 10, 10, 20).fill({ color: HEX.brass });
+      sg.moveTo(sx + 54, sy + sh / 2)
+        .lineTo(sx + 94, sy + sh / 2)
         .stroke({ color: slot.powered ? HEX.newsprint : HEX.brassDark, width: 2 });
 
-      // Pivoting Knife-Switch icon (UP when powered, DOWN when open)
-      const kPivotX = sx + 122;
+      const kPivotX = sx + 120;
       const kPivotY = sy + sh / 2;
+      const leverSpan = Math.min(20, Math.round(sh * 0.3));
       sg.moveTo(kPivotX, kPivotY)
-        .lineTo(kPivotX + 16, slot.powered ? kPivotY - 22 : kPivotY + 22)
-        .stroke({ color: slot.powered ? HEX.amber : HEX.newsprintDim, width: 4 });
-      sg.circle(kPivotX + 16, slot.powered ? kPivotY - 22 : kPivotY + 22, 4).fill({
+        .lineTo(kPivotX + 15, slot.powered ? kPivotY - leverSpan : kPivotY + leverSpan)
+        .stroke({ color: slot.powered ? HEX.amber : HEX.newsprintDim, width: 3.5 });
+      sg.circle(kPivotX + 15, slot.powered ? kPivotY - leverSpan : kPivotY + leverSpan, 3.5).fill({
         color: slot.powered ? HEX.censorRed : HEX.brassDark,
       });
 
@@ -269,34 +273,35 @@ export class Wall4BreakerScene implements BunkerWallScene {
         makeText(
           slot.label,
           {
-            fontSize: 11.5,
+            fontSize: sh < 66 ? 10.5 : 11.5,
             fontWeight: 'bold',
             letterSpacing: 1,
             fill: slot.powered ? HEX.amber : HEX.newsprint,
           },
-          sx + 154,
-          sy + 28,
+          sx + 150,
+          sy + Math.round(sh * 0.34),
           0,
           0.5,
         ),
       );
       this.view.addChild(
         makeText(
-          slot.powered ? 'ENERGIZED · BUS LIVE' : 'OPEN CIRCUIT',
-          { fontSize: 9.5, fill: slot.powered ? HEX.newsprint : HEX.newsprintDim },
-          sx + 154,
-          sy + 52,
+          slot.powered ? 'ENERGIZED | BUS LIVE' : 'OPEN CIRCUIT',
+          { fontSize: sh < 66 ? 8.5 : 9.5, fill: slot.powered ? HEX.newsprint : HEX.newsprintDim },
+          sx + 150,
+          sy + Math.round(sh * 0.68),
           0,
           0.5,
         ),
       );
+      const btnH = Math.min(34, Math.max(26, sh - 16));
       this.view.addChild(
         makeBrassButton(
           slot.powered ? 'CUT POWER' : 'THROW FUSE',
-          sx + sw - 124,
-          sy + 25,
-          108,
-          34,
+          sx + sw - 122,
+          sy + Math.round((sh - btnH) / 2),
+          106,
+          btnH,
           {
             active: slot.powered,
             fontSize: 9.5,
@@ -309,7 +314,6 @@ export class Wall4BreakerScene implements BunkerWallScene {
       );
     });
 
-    // Pinned Cipher Scrap Note from Wall 2 Loose Brass Plate
     const noteX = b.safeLeft + 24;
     const noteW = leftW - 48;
     const hasClue = Boolean(state.bunkerPuzzle.cipherClueText);
@@ -320,10 +324,10 @@ export class Wall4BreakerScene implements BunkerWallScene {
     });
     this.view.addChild(
       makeText(
-        hasClue ? 'PINNED CIPHER SCRAP (WALL 2 PLATE)' : 'CIPHER SCRAP — EMPTY',
+        hasClue ? 'PINNED CIPHER SCRAP (WALL 2 PLATE)' : 'CIPHER SCRAP -- EMPTY',
         { fontSize: 9.5, fontWeight: 'bold', letterSpacing: 1.2, fill: hasClue ? HEX.amber : HEX.brassLight },
         noteX + 16,
-        noteY + 24,
+        noteY + Math.round(noteH * 0.28),
         0,
         0.5,
       ),
@@ -333,13 +337,13 @@ export class Wall4BreakerScene implements BunkerWallScene {
         state.bunkerPuzzle.cipherClueText ??
           'Inspect loose brass plates or Living Slug whispers for relay notes.',
         {
-          fontSize: 10,
+          fontSize: 9.5,
           fill: hasClue ? HEX.newsprint : HEX.newsprintDim,
           wordWrap: true,
           wordWrapWidth: noteW - 32,
         },
         noteX + 16,
-        noteY + 58,
+        noteY + Math.round(noteH * 0.66),
         0,
         0.5,
       ),
@@ -358,16 +362,16 @@ export class Wall4BreakerScene implements BunkerWallScene {
         'STEEL ARCHIVE CABINET',
         { fontSize: 12, fontWeight: 'bold', letterSpacing: 2, fill: HEX.brassLight },
         cabX + rightW / 2,
-        topY + 24,
+        topY + 20,
       ),
     );
 
-    const keyH = Math.min(130, Math.max(104, Math.round(panelH * 0.215)));
-    const keyY = topY + panelH - keyH - 16;
-    const drawerAreaTop = topY + 50;
-    const drawerAreaH = Math.max(196, keyY - drawerAreaTop - 16);
+    const keyH = Math.min(126, Math.max(90, Math.round(panelH * 0.21)));
+    const keyY = topY + panelH - keyH - 12;
+    const drawerAreaTop = topY + 42;
+    const drawerAreaH = Math.max(150, keyY - drawerAreaTop - 12);
     const dCount = Math.max(1, state.bunkerPuzzle.archiveDrawers.length);
-    const dGap = 14;
+    const dGap = 10;
     const dh = Math.floor((drawerAreaH - dGap * (dCount - 1)) / dCount);
 
     state.bunkerPuzzle.archiveDrawers.forEach((drawer, idx) => {
@@ -382,8 +386,7 @@ export class Wall4BreakerScene implements BunkerWallScene {
           color: drawer.locked ? HEX.censorRedDark : drawer.opened ? HEX.amber : HEX.brass,
           width: 2,
         });
-      // Brass pull handle
-      dg.roundRect(dx + dw / 2 - 28, dy + dh - 20, 56, 8, 3).fill({
+      dg.roundRect(dx + dw / 2 - 28, dy + dh - 14, 56, 6, 3).fill({
         color: drawer.locked ? HEX.brassDark : HEX.brassLight,
       });
       this.view.addChild(dg);
@@ -392,23 +395,24 @@ export class Wall4BreakerScene implements BunkerWallScene {
         makeText(
           drawer.label,
           {
-            fontSize: 12,
+            fontSize: dh < 90 ? 10.5 : 12,
             fontWeight: 'bold',
             letterSpacing: 1,
             fill: drawer.locked ? HEX.censorRed : HEX.amber,
           },
           dx + 16,
-          dy + 26,
+          dy + Math.round(Math.min(26, dh * 0.26)),
           0,
           0.5,
         ),
       );
 
+      const contentTop = dy + Math.round(Math.min(42, dh * 0.4));
+      const contentH = Math.max(26, dh - (contentTop - dy) - 18);
       if (drawer.opened) {
-        // Aged newsprint dossier card inside opened drawer
         const dos = new Graphics();
         dos
-          .roundRect(dx + 16, dy + 48, dw - 160, 68, 2)
+          .roundRect(dx + 16, contentTop, dw - 156, contentH, 2)
           .fill({ color: HEX.newsprint, alpha: 0.14 })
           .stroke({ color: HEX.brass, width: 1 });
         this.view.addChild(dos);
@@ -416,13 +420,13 @@ export class Wall4BreakerScene implements BunkerWallScene {
           makeText(
             drawer.contentsSummary ?? 'EMPTY DRAWER',
             {
-              fontSize: 10,
+              fontSize: dh < 90 ? 9 : 10,
               fill: HEX.newsprint,
               wordWrap: true,
-              wordWrapWidth: dw - 180,
+              wordWrapWidth: dw - 176,
             },
-            dx + 28,
-            dy + 82,
+            dx + 26,
+            contentTop + Math.round(contentH / 2),
             0,
             0.5,
           ),
@@ -431,29 +435,30 @@ export class Wall4BreakerScene implements BunkerWallScene {
         this.view.addChild(
           makeText(
             drawer.locked
-              ? 'LOCKED — ENERGIZE BREAKER CONDUIT TO RELEASE TUMBLER'
-              : 'UNLOCKED — CLICK TO INSPECT DOSSIER',
+              ? 'LOCKED -- ENERGIZE BREAKER CONDUIT TO RELEASE TUMBLER'
+              : 'UNLOCKED -- CLICK TO INSPECT DOSSIER',
             {
-              fontSize: 10,
+              fontSize: dh < 90 ? 9 : 10,
               fill: drawer.locked ? HEX.censorRed : HEX.newsprintDim,
               wordWrap: true,
-              wordWrapWidth: dw - 160,
+              wordWrapWidth: dw - 156,
             },
             dx + 16,
-            dy + 78,
+            contentTop + Math.round(contentH / 2),
             0,
             0.5,
           ),
         );
       }
 
+      const dBtnH = Math.min(34, Math.max(26, dh - 24));
       this.view.addChild(
         makeBrassButton(
           drawer.locked ? 'LOCKED' : drawer.opened ? 'CLOSE' : 'OPEN',
-          dx + dw - 122,
-          dy + 54,
+          dx + dw - 120,
+          dy + Math.round((dh - dBtnH) / 2),
           104,
-          34,
+          dBtnH,
           {
             disabled: drawer.locked,
             active: drawer.opened,
@@ -467,7 +472,6 @@ export class Wall4BreakerScene implements BunkerWallScene {
       );
     });
 
-    // Master Override Keyhole housing with cylinder & key graphic
     const keyX = cabX + 26;
     const keyW = rightW - 52;
     const hasKey = state.bunkerPuzzle.hasMasterOverrideKey;
@@ -479,33 +483,43 @@ export class Wall4BreakerScene implements BunkerWallScene {
       rivets: false,
     });
 
-    const lockCx = keyX + 46;
-    const lockCy = keyY + Math.round(keyH * 0.52);
+    const lockCx = keyX + 44;
+    const lockCy = keyY + Math.round(keyH * 0.5);
+    const lockR = Math.min(26, Math.round(keyH * 0.25));
     const lockG = new Graphics();
     lockG
-      .circle(lockCx, lockCy, 26)
+      .circle(lockCx, lockCy, lockR)
       .fill({ color: HEX.ironPlate })
       .stroke({ color: hasKey || armed ? HEX.amber : HEX.brassDark, width: 3 });
     if (hasKey || armed) {
-      // Inserted ornate brass override key
       lockG
-        .roundRect(lockCx - 16, lockCy - 5, 32, 10, 3)
+        .roundRect(lockCx - 15, lockCy - 5, 30, 10, 3)
         .fill({ color: HEX.amber })
         .stroke({ color: HEX.ironDark, width: 1.5 });
       lockG.circle(lockCx, lockCy, 4).fill({ color: HEX.ironDark });
     } else {
-      // Dark keyhole slot
-      lockG.circle(lockCx, lockCy - 5, 5).fill({ color: HEX.ironDark });
-      lockG.poly([lockCx - 3, lockCy - 2, lockCx + 3, lockCy - 2, lockCx + 6, lockCy + 14, lockCx - 6, lockCy + 14]).fill({ color: HEX.ironDark });
+      lockG.circle(lockCx, lockCy - 5, 4.5).fill({ color: HEX.ironDark });
+      lockG
+        .poly([
+          lockCx - 3,
+          lockCy - 2,
+          lockCx + 3,
+          lockCy - 2,
+          lockCx + 5.5,
+          lockCy + 12,
+          lockCx - 5.5,
+          lockCy + 12,
+        ])
+        .fill({ color: HEX.ironDark });
     }
     this.view.addChild(lockG);
 
     this.view.addChild(
       makeText(
         'MASTER OVERRIDE KEYHOLE',
-        { fontSize: 11.5, fontWeight: 'bold', letterSpacing: 1.5, fill: HEX.brassLight },
-        keyX + 90,
-        keyY + 34,
+        { fontSize: 11, fontWeight: 'bold', letterSpacing: 1.4, fill: HEX.brassLight },
+        keyX + 86,
+        keyY + Math.round(keyH * 0.3),
         0,
         0.5,
       ),
@@ -513,18 +527,18 @@ export class Wall4BreakerScene implements BunkerWallScene {
     this.view.addChild(
       makeText(
         armed
-          ? 'FINAL EDITION ARMED — CHIEF EDITOR DISCONNECTED.'
+          ? 'FINAL EDITION ARMED -- CHIEF EDITOR DISCONNECTED.'
           : hasKey
-            ? 'OVERRIDE KEY INSERTED — READY TO PRINT FINAL EDITION.'
+            ? 'OVERRIDE KEY INSERTED -- READY TO PRINT FINAL EDITION.'
             : 'Key missing. Solve Breaker Conduit & inspect Archive Drawer 2.',
         {
-          fontSize: 10,
+          fontSize: 9.5,
           fill: armed ? HEX.amber : hasKey ? HEX.newsprint : HEX.newsprintDim,
           wordWrap: true,
-          wordWrapWidth: keyW - 248,
+          wordWrapWidth: Math.max(120, keyW - 238),
         },
-        keyX + 90,
-        keyY + 74,
+        keyX + 86,
+        keyY + Math.round(keyH * 0.68),
         0,
         0.5,
       ),
@@ -532,10 +546,10 @@ export class Wall4BreakerScene implements BunkerWallScene {
     this.view.addChild(
       makeBrassButton(
         armed ? 'ARMED' : 'TURN KEY',
-        keyX + keyW - 138,
-        keyY + 46,
-        120,
-        36,
+        keyX + keyW - 134,
+        keyY + Math.round((keyH - 34) / 2),
+        118,
+        34,
         {
           disabled: !hasKey || armed,
           active: hasKey && !armed,
@@ -568,7 +582,7 @@ export class Wall4BreakerScene implements BunkerWallScene {
       });
       this.view.addChild(
         makeText(
-          'EXTRA! EXTRA! — FINAL EDITION PRINTED',
+          'EXTRA! EXTRA! -- FINAL EDITION PRINTED',
           {
             fontFamily: FONT_STACK.serif,
             fontSize: 24,
@@ -582,7 +596,7 @@ export class Wall4BreakerScene implements BunkerWallScene {
       );
       this.view.addChild(
         makeText(
-          'CHIEF EDITOR DISCONNECTED · MASTER OVERRIDE COMPLETE',
+          'CHIEF EDITOR DISCONNECTED | MASTER OVERRIDE COMPLETE',
           { fontSize: 12, fontWeight: 'bold', letterSpacing: 1.4, fill: HEX.newsprint },
           mx + mw / 2,
           my + 96,
@@ -590,7 +604,7 @@ export class Wall4BreakerScene implements BunkerWallScene {
       );
       this.view.addChild(
         makeText(
-          `DIGITS LOST: ${state.hands.totalFingersLost}/10  ·  FINAL IMPRESSIONS: ${state.cycle.bankedImpressions}  ·  STAMPS: ${state.economy.brassStamps}`,
+          `DIGITS LOST: ${state.hands.totalFingersLost}/10  |  FINAL IMPRESSIONS: ${state.cycle.bankedImpressions}  |  STAMPS: ${state.economy.brassStamps}`,
           { fontSize: 11, fill: HEX.brassLight },
           mx + mw / 2,
           my + 132,
@@ -604,6 +618,409 @@ export class Wall4BreakerScene implements BunkerWallScene {
         }),
       );
     }
+  }
+
+  private renderCenteredJamLoadoutRack(
+    state: GameState,
+    loadouts: readonly PressLoadoutDef[],
+    width: number,
+    height: number,
+    b: ReturnType<typeof computeWallBounds>,
+    uiScale: number,
+    fs: (px1080: number) => number,
+  ): void {
+    const bg = new Graphics();
+    bg.rect(0, 0, width, height).fill({ color: HEX.trueBlack });
+
+    // Overhead dark conduit bars vanishing straight into true black
+    for (const frac of [0.22, 0.5, 0.78]) {
+      const px = b.safeLeft + b.safeWidth * frac;
+      bg.rect(px - 10, 0, 20, height).fill({ color: HEX.brassDark, alpha: 0.22 });
+      bg.rect(px - 2, 0, 4, height).fill({ color: HEX.amber, alpha: 0.08 });
+    }
+    bg.ellipse(width * 0.5, height * 0.48, b.safeWidth * 0.52, height * 0.42).fill({
+      color: HEX.moltenOrange,
+      alpha: 0.055,
+    });
+    this.view.addChild(bg);
+
+    const rackW = Math.min(1260, b.safeWidth);
+    const rackH = Math.min(470, Math.max(320, b.safeHeight - 96));
+    const rackX = Math.round(b.centerX - rackW / 2);
+    const rackY = Math.round(b.centerY - rackH / 2);
+
+    this.view.addChild(
+      makeText(
+        'STARTING PRESS -- SHIFT LOADOUT RACK',
+        {
+          fontFamily: FONT_STACK.serif,
+          fontSize: fs(26),
+          fontWeight: 'bold',
+          letterSpacing: 3,
+          fill: HEX.lampHot,
+        },
+        b.centerX,
+        rackY - 30,
+      ),
+    );
+    this.view.addChild(
+      makeText(
+        'Select your Press configuration before pulling the lever',
+        { fontSize: fs(14), fill: HEX.newsprintDim },
+        b.centerX,
+        rackY - 8,
+      ),
+    );
+
+    drawBrassPanel(this.view, rackX, rackY, rackW, rackH, {
+      fill: HEX.ironPanel,
+      border: HEX.brass,
+      borderWidth: 2.5,
+    });
+
+    this.view.addChild(
+      makeText(
+        'WALL 4 -- RIVETED BRASS LOADOUT RACK',
+        { fontSize: fs(14), fontWeight: 'bold', letterSpacing: 2, fill: HEX.brassLight },
+        rackX + rackW / 2,
+        rackY + 26,
+      ),
+    );
+
+    if (loadouts.length === 0) {
+      this.renderStandbyLoadoutBox(rackX + 36, rackY + 60, rackW - 72, rackH - 96, fs);
+    } else {
+      const padX = 28;
+      const gap = Math.round(Math.max(14, 22 * uiScale));
+      const count = loadouts.length;
+      const cardW = Math.floor((rackW - padX * 2 - gap * (count - 1)) / count);
+      const cardY = rackY + 52;
+      const cardH = rackH - 78;
+
+      loadouts.forEach((loadout, idx) => {
+        const cx = rackX + padX + idx * (cardW + gap);
+        this.renderLoadoutCard(
+          loadout,
+          state.selectedLoadoutId === loadout.id,
+          cx,
+          cardY,
+          cardW,
+          cardH,
+          false,
+          fs,
+        );
+      });
+    }
+
+    this.view.addChild(
+      makeText(
+        '[A] PNEUMATIC  |  [D] CRUCIBLE  |  [1] PRESS',
+        { fontSize: fs(13), letterSpacing: 1.4, fill: HEX.brass },
+        b.centerX,
+        rackY + rackH + 24,
+      ),
+    );
+  }
+
+  private renderDockedLoadoutRack(
+    state: GameState,
+    loadouts: readonly PressLoadoutDef[],
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    fs: (px1080: number) => number,
+  ): void {
+    drawBrassPanel(this.view, x, y, w, h, {
+      fill: HEX.ironPanel,
+      border: HEX.brass,
+      borderWidth: 2,
+    });
+    this.view.addChild(
+      makeText(
+        'STARTING PRESS -- SHIFT LOADOUT RACK',
+        { fontSize: fs(13), fontWeight: 'bold', letterSpacing: 1.8, fill: HEX.brassLight },
+        x + 20,
+        y + 15,
+        0,
+        0.5,
+      ),
+    );
+
+    if (loadouts.length === 0) {
+      this.renderStandbyLoadoutBox(x + 20, y + 28, w - 40, h - 38, fs);
+      return;
+    }
+
+    const padX = 18;
+    const gap = 14;
+    const cardY = y + 27;
+    const cardH = h - 37;
+    const count = loadouts.length;
+    const cardW = Math.floor((w - padX * 2 - gap * (count - 1)) / count);
+
+    loadouts.forEach((loadout, idx) => {
+      const cx = x + padX + idx * (cardW + gap);
+      this.renderLoadoutCard(
+        loadout,
+        state.selectedLoadoutId === loadout.id,
+        cx,
+        cardY,
+        cardW,
+        cardH,
+        true,
+        fs,
+      );
+    });
+  }
+
+  private renderStandbyLoadoutBox(
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    fs: (px1080: number) => number,
+  ): void {
+    const g = new Graphics();
+    g.roundRect(x, y, w, h, 3)
+      .fill({ color: HEX.ironDark })
+      .stroke({ color: HEX.brassDark, width: 1.5 });
+    this.view.addChild(g);
+    this.view.addChild(
+      makeText(
+        'LOADOUT RACK STANDBY -- NO SHIFT PROFILES ISSUED',
+        { fontSize: fs(13), fontWeight: 'bold', letterSpacing: 1.2, fill: HEX.newsprintDim },
+        x + w / 2,
+        y + h / 2,
+      ),
+    );
+  }
+
+  private renderLoadoutCard(
+    loadout: PressLoadoutDef,
+    selected: boolean,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    compactDocked: boolean,
+    fs: (px1080: number) => number,
+  ): void {
+    const locked = !loadout.unlocked;
+    const cardG = new Graphics();
+    cardG
+      .roundRect(x, y, w, h, 3)
+      .fill({ color: locked ? HEX.ironDark : selected ? HEX.ironMid : HEX.ironDark })
+      .stroke({
+        color: locked ? HEX.brassDark : selected ? HEX.amber : HEX.brass,
+        width: selected && !locked ? 2.5 : 1.5,
+      });
+    this.view.addChild(cardG);
+
+    const buttonLabel = locked ? 'LOCKED' : selected ? 'EQUIPPED' : 'SELECT LOADOUT';
+
+    if (compactDocked) {
+      const btnW = Math.min(130, Math.max(106, Math.round(w * 0.34)));
+      const btnH = 32;
+      const textMaxW = Math.max(120, w - btnW - 30);
+
+      const upperName = loadout.name.toUpperCase();
+      const baseNameSize = fs(15);
+      const approxNameW = upperName.length * baseNameSize * 0.64;
+      const nameSize =
+        approxNameW > textMaxW
+          ? Math.max(8.5, Math.floor((baseNameSize * textMaxW) / approxNameW))
+          : baseNameSize;
+
+      this.view.addChild(
+        makeText(
+          upperName,
+          {
+            fontFamily: FONT_STACK.serif,
+            fontSize: nameSize,
+            fontWeight: 'bold',
+            fill: locked ? HEX.newsprintDim : selected ? HEX.amber : HEX.newsprint,
+          },
+          x + 12,
+          y + Math.round(h * 0.19),
+          0,
+          0.5,
+        ),
+      );
+      this.view.addChild(
+        makeText(
+          loadout.tagline,
+          {
+            fontSize: 9,
+            fill: HEX.newsprintDim,
+            wordWrap: true,
+            wordWrapWidth: textMaxW,
+          },
+          x + 12,
+          y + Math.round(h * 0.39),
+          0,
+          0.5,
+        ),
+      );
+      this.view.addChild(
+        makeText(
+          `FINGERS: ${loadout.startingFingers}  |  CLAMPS: ${loadout.startingClamps}`,
+          {
+            fontSize: 9.5,
+            fontWeight: 'bold',
+            fill: locked ? HEX.newsprintDim : HEX.brassLight,
+          },
+          x + 12,
+          y + Math.round(h * 0.61),
+          0,
+          0.5,
+        ),
+      );
+      this.view.addChild(
+        makeText(
+          loadout.modifierSummary,
+          {
+            fontSize: 9,
+            fill: locked ? HEX.newsprintDim : HEX.newsprint,
+            wordWrap: true,
+            wordWrapWidth: textMaxW,
+          },
+          x + 12,
+          y + Math.round(h * 0.82),
+          0,
+          0.5,
+        ),
+      );
+
+      this.view.addChild(
+        makeBrassButton(
+          buttonLabel,
+          x + w - btnW - 10,
+          y + Math.round((h - btnH) / 2),
+          btnW,
+          btnH,
+          {
+            disabled: locked,
+            active: selected && !locked,
+            fontSize: 9,
+            onClick: () => {
+              this.juice.triggerCameraJolt(2.5);
+              this.engine.selectPressLoadout?.(loadout.id);
+            },
+          },
+        ),
+      );
+      return;
+    }
+
+    // Full Jam centered card
+    const statusPill = new Graphics();
+    statusPill
+      .roundRect(x + 16, y + 16, w - 32, 24, 2)
+      .fill({
+        color: locked ? HEX.charcoal : selected ? HEX.amberDim : HEX.brassDark,
+      })
+      .stroke({
+        color: locked ? HEX.brassDark : selected ? HEX.amber : HEX.brass,
+        width: 1.2,
+      });
+    this.view.addChild(statusPill);
+    this.view.addChild(
+      makeText(
+        locked ? 'SEALED CONFIGURATION' : selected ? 'ACTIVE CONFIGURATION' : 'AVAILABLE CONFIGURATION',
+        { fontSize: fs(11), fontWeight: 'bold', letterSpacing: 1, fill: HEX.newsprint },
+        x + w / 2,
+        y + 28,
+      ),
+    );
+
+    this.view.addChild(
+      makeText(
+        loadout.name.toUpperCase(),
+        {
+          fontFamily: FONT_STACK.serif,
+          fontSize: fs(21),
+          fontWeight: 'bold',
+          fill: locked ? HEX.newsprintDim : selected ? HEX.lampHot : HEX.newsprint,
+          wordWrap: true,
+          wordWrapWidth: w - 28,
+          align: 'center',
+        },
+        x + w / 2,
+        y + 74,
+      ),
+    );
+
+    this.view.addChild(
+      makeText(
+        loadout.tagline,
+        {
+          fontSize: fs(13),
+          fill: HEX.newsprintDim,
+          wordWrap: true,
+          wordWrapWidth: w - 32,
+          align: 'center',
+        },
+        x + w / 2,
+        y + 122,
+      ),
+    );
+
+    // Riveted brass stat plate for FINGERS & CLAMPS
+    const statY = y + 158;
+    const statH = 54;
+    const statG = new Graphics();
+    statG
+      .roundRect(x + 18, statY, w - 36, statH, 3)
+      .fill({ color: HEX.ironPanel })
+      .stroke({ color: HEX.brassDark, width: 1.5 });
+    statG.rect(x + w / 2, statY + 8, 1, statH - 16).fill({ color: HEX.brassDark });
+    this.view.addChild(statG);
+
+    this.view.addChild(
+      makeText(
+        `FINGERS: ${loadout.startingFingers}`,
+        { fontSize: fs(14), fontWeight: 'bold', fill: locked ? HEX.newsprintDim : HEX.amber },
+        x + 18 + (w - 36) * 0.25,
+        statY + statH / 2,
+      ),
+    );
+    this.view.addChild(
+      makeText(
+        `CLAMPS: ${loadout.startingClamps}`,
+        { fontSize: fs(14), fontWeight: 'bold', fill: locked ? HEX.newsprintDim : HEX.brassLight },
+        x + 18 + (w - 36) * 0.75,
+        statY + statH / 2,
+      ),
+    );
+
+    const modCenterY = Math.round((statY + statH + (y + h - 62)) * 0.5);
+    this.view.addChild(
+      makeText(
+        loadout.modifierSummary,
+        {
+          fontSize: fs(13),
+          fill: locked ? HEX.newsprintDim : HEX.newsprint,
+          wordWrap: true,
+          wordWrapWidth: w - 36,
+          align: 'center',
+        },
+        x + w / 2,
+        modCenterY,
+      ),
+    );
+
+    this.view.addChild(
+      makeBrassButton(buttonLabel, x + 22, y + h - 54, w - 44, 38, {
+        disabled: locked,
+        active: selected && !locked,
+        fontSize: fs(13),
+        onClick: () => {
+          this.juice.triggerCameraJolt(2.5);
+          this.engine.selectPressLoadout?.(loadout.id);
+        },
+      }),
+    );
   }
 
   public tick(deltaSec: number): void {

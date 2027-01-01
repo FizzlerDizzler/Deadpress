@@ -131,3 +131,110 @@ export function playImpactThump(
   osc.start(start);
   osc.stop(end + 0.02);
 }
+
+/**
+ * Synthesizes deterministic molten-lead bubbling paired with crisp brass micro-ticks.
+ */
+export function playBubbleChatter(
+  ctx: AudioContext,
+  dest: AudioNode,
+  baseHz: number,
+  count: number,
+  spacingSec: number,
+  gainPeak: number,
+): void {
+  const safeBaseHz = Math.max(60, baseHz);
+  const safeCount = Math.max(1, Math.min(24, Math.floor(count)));
+  const safeSpacing = Math.max(0.015, spacingSec);
+  const safeGain = Math.max(0.0001, gainPeak);
+
+  // Deterministic LCG seeded from pitch and count (no Math.random()).
+  let seed = (Math.imul(Math.floor(safeBaseHz), 2654435761) ^ Math.imul(safeCount, 1597334677) ^ 0x1924beef) >>> 0;
+  const nextUnit = (): number => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 0xffffffff;
+  };
+
+  for (let i = 0; i < safeCount; i += 1) {
+    const jitterSec = (nextUnit() - 0.5) * safeSpacing * 0.35;
+    const delaySec = Math.max(0, i * safeSpacing + jitterSec);
+    const start = ctx.currentTime + delaySec;
+    const dur = 0.042 + nextUnit() * 0.036;
+    const end = start + dur;
+
+    const startHz = safeBaseHz * (0.78 + nextUnit() * 0.65);
+    const endHz = startHz * (1.75 + nextUnit() * 0.85);
+    const bubbleGain = Math.max(0.0001, safeGain * (0.65 + nextUnit() * 0.35));
+
+    const osc = ctx.createOscillator();
+    osc.type = i % 2 === 0 ? 'sine' : 'triangle';
+    osc.frequency.setValueAtTime(startHz, start);
+    osc.frequency.exponentialRampToValueAtTime(endHz, end);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.exponentialRampToValueAtTime(bubbleGain, start + 0.005);
+    gain.gain.exponentialRampToValueAtTime(0.0001, end);
+
+    osc.connect(gain);
+    gain.connect(dest);
+    osc.start(start);
+    osc.stop(end + 0.02);
+
+    // Crisp brass matrix micro-tick accompanying each bubble pop.
+    playNoiseBurst(ctx, dest, {
+      durationSec: 0.018,
+      filterType: 'bandpass',
+      startFreqHz: 2400 + nextUnit() * 1400,
+      endFreqHz: 1400 + nextUnit() * 600,
+      q: 3.4,
+      gainPeak: Math.max(0.0001, safeGain * 0.38),
+      delaySec: delaySec + 0.008,
+      attackSec: 0.002,
+    });
+  }
+}
+
+/**
+ * Synthesizes a pneumatic tube vacuum whoosh with a low air-seal thump.
+ */
+export function playVacuumWhoosh(
+  ctx: AudioContext,
+  dest: AudioNode,
+  durationSec: number,
+  gainPeak: number,
+): void {
+  const safeDur = Math.max(0.08, durationSec);
+  const safeGain = Math.max(0.0001, gainPeak);
+
+  playNoiseBurst(ctx, dest, {
+    durationSec: safeDur * 0.68,
+    filterType: 'bandpass',
+    startFreqHz: 320,
+    endFreqHz: 1850,
+    q: 2.2,
+    gainPeak: safeGain,
+    attackSec: safeDur * 0.22,
+  });
+
+  playNoiseBurst(ctx, dest, {
+    durationSec: safeDur * 0.56,
+    filterType: 'bandpass',
+    startFreqHz: 1700,
+    endFreqHz: 250,
+    q: 2.6,
+    gainPeak: safeGain * 0.68,
+    delaySec: safeDur * 0.42,
+    attackSec: 0.012,
+  });
+
+  playImpactThump(
+    ctx,
+    dest,
+    145,
+    38,
+    Math.min(0.22, safeDur * 0.42),
+    safeGain * 0.9,
+    safeDur * 0.66,
+  );
+}
