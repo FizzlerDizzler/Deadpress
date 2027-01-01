@@ -72,6 +72,8 @@ export interface JamRunSnapshot {
   readonly holdJamChance: number;
   readonly clampPrice: number;
   readonly clampReadout: string;
+  /** Null until the first Proof Check resolves. False after a miss, even once the next clipboard opens. */
+  readonly lastProofCheckPassed: boolean | null;
 }
 
 export function toContractEditorTrigger(trigger: EditorTrigger): ContractEditorTrigger {

@@ -92,6 +92,34 @@ describe('jam sprint', () => {
     expect(seen.every((item) => !item.includes('manicule_hit') && !item.includes('asterism_jackpot'))).toBe(true);
   });
 
+  it('does not report a failed Proof Check as passed after the chop', () => {
+    const run = createRunManager(3);
+    run.selectCycleMode('short_edition');
+    let guard = 0;
+    while (run.getState().phase === 'press_active' && guard < 12) {
+      run.pullLever();
+      guard += 1;
+    }
+    if (run.getState().phase !== 'guillotine_choice') {
+      for (let seed = 1; seed < 40 && run.getState().phase !== 'guillotine_choice'; seed += 1) {
+        run.resetRun(seed);
+        run.selectCycleMode('short_edition');
+        guard = 0;
+        while (run.getState().phase === 'press_active' && guard < 12) {
+          run.pullLever();
+          guard += 1;
+        }
+      }
+    }
+    expect(run.getState().phase).toBe('guillotine_choice');
+    expect(run.getJamSnapshot().lastProofCheckPassed).toBe(false);
+    run.chooseGuillotineHand('left');
+    expect(run.getState().phase).not.toBe('between_cycles');
+    expect(run.getState().phase).toBe('cycle_select');
+    expect(run.getState().cycle.currentCheckpointPassed).toBe(false);
+    expect(run.getJamSnapshot().lastProofCheckPassed).toBe(false);
+  });
+
   it('seals breaker and dispatch actions under the jam ruleset', () => {
     const run = createRunManager(1);
     expect(run.getJamSnapshot().jamRuleset).toBe(true);

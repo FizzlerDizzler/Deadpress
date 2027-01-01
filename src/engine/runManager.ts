@@ -314,6 +314,7 @@ export function createRunManager(initialSeed = 192401): RunManager {
   let lastHoldRefusal: string | null = null;
   let lastQuotaReveal: QuotaRevealEvent | null = null;
   let lastSurplusScrip = 0;
+  let lastProofCheckPassed: boolean | null = null;
   let boltPullsThisCycle = 0;
   let timesFulfilled = 0;
   let state: GameState = createInitialState(seed);
@@ -637,6 +638,7 @@ export function createRunManager(initialSeed = 192401): RunManager {
       const remaining = Math.max(0, banked - target);
       const scrip = editionClear ? surplusScrip(remaining, quotaCurve().surplusScripDivisor) : 0;
       lastSurplusScrip = scrip;
+      lastProofCheckPassed = true;
       state = {
         ...state,
         phase: editionClear ? 'cycle_select' : 'between_cycles',
@@ -676,6 +678,7 @@ export function createRunManager(initialSeed = 192401): RunManager {
 
     const penalty =
       cycleNumber >= 3 ? state.quota.cycle3MissPenaltyFingers : 1;
+    lastProofCheckPassed = false;
     state = {
       ...state,
       phase: 'guillotine_choice',
@@ -801,12 +804,15 @@ export function createRunManager(initialSeed = 192401): RunManager {
       pushTicker('chief_editor', 'CHIEF EDITOR', 'overtime', 'danger');
       return;
     }
+    // A missed check must not reopen as between_cycles: the clipboard treats
+    // that phase as PROOF CHECK PASSED. cycle_select keeps the miss visible.
     state = {
       ...state,
-      phase: 'between_cycles',
+      phase: lastProofCheckPassed === false ? 'cycle_select' : 'between_cycles',
       cycle: {
         ...state.cycle,
         cycleNumber: (state.cycle.cycleNumber + 1) as 1 | 2 | 3 | 4,
+        currentCheckpointPassed: lastProofCheckPassed === true,
         roomSwivelUnlocked: true,
         guillotineArmed: false,
       },
@@ -855,6 +861,7 @@ export function createRunManager(initialSeed = 192401): RunManager {
         holdJamChance: currentHoldJam(held),
         clampPrice: clampPriceForQuota(state.quota.finalQuota),
         clampReadout: clampReadout(clampsOwned, held, currentHoldJam(held)),
+        lastProofCheckPassed,
       };
     },
 
@@ -1364,6 +1371,7 @@ export function createRunManager(initialSeed = 192401): RunManager {
       lastHoldRefusal = null;
       lastQuotaReveal = null;
       lastSurplusScrip = 0;
+      lastProofCheckPassed = null;
       boltPullsThisCycle = 0;
       timesFulfilled = 0;
       state = createInitialState(seed);
