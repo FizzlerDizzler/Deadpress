@@ -1,15 +1,15 @@
-import { Container, Graphics } from 'pixi.js';
+import { Container, Graphics, Text } from 'pixi.js';
 import {
   PRESS_COLS,
   PRESS_ROWS,
   type DeadpressEngine,
-  type FingerStatus,
   type GameState,
-  type GlyphId,
+  type HandSide,
   type PressCol,
-  type PressRow,
 } from '../contracts';
 import { FONT_STACK, HEX } from '../ui/palette';
+import { FirstPersonHands } from './FirstPersonHands';
+import { PressAnimator } from './PressAnimator';
 import {
   computeWallBounds,
   drawBrassPanel,
@@ -17,51 +17,133 @@ import {
   makeBrassButton,
   makeText,
   type BunkerWallScene,
+  type StageJuiceHooks,
 } from './wallUtils';
 
 const ROMAN_COLS = ['I', 'II', 'III', 'IV', 'V'] as const;
 
 export class Wall1PressScene implements BunkerWallScene {
   public readonly view = new Container();
+  private readonly staticLayer = new Container();
+  private readonly modalLayer = new Container();
   private readonly engine: DeadpressEngine;
+  private readonly juice: StageJuiceHooks;
+  private readonly pressAnimator: PressAnimator;
+  private readonly hands: FirstPersonHands;
+
+  private lastState: GameState | null = null;
+  private lastWidth = 1280;
+  private lastHeight = 720;
+
   private leverArmPivot: Container | null = null;
   private leverPullAnim = 0;
-  private lastPullCount = 0;
-  private pulseClock = 0;
-  private bladeGlow: Graphics | null = null;
-  private reducedFlashing = false;
-  private guillotineArmed = false;
+  private gaugeText: Text | null = null;
+  private gaugeFill: Graphics | null = null;
+  private gaugeRect = { x: 0, y: 0, w: 0, h: 0 };
+  private rollingBonusImpressions = 0;
+  private guillotineChoiceAnnounced = false;
+  private baseBankedBeforePull = 0;
 
-  public constructor(engine: DeadpressEngine) {
+  public constructor(engine: DeadpressEngine, juice: StageJuiceHooks) {
     this.engine = engine;
+    this.juice = juice;
+
+    this.pressAnimator = new PressAnimator(
+      juice,
+      (rollingDelta) => {
+        this.rollingBonusImpressions = rollingDelta;
+        this.refreshGaugeLive();
+      },
+      () => {
+        this.rollingBonusImpressions = 0;
+        if (this.lastState) {
+          this.rebuild(this.lastState, this.lastWidth, this.lastHeight);
+        }
+      },
+    );
+    this.hands = new FirstPersonHands();
+
+    this.view.addChild(this.staticLayer);
+    this.view.addChild(this.pressAnimator.view);
+    this.view.addChild(this.hands.view);
+    this.view.addChild(this.modalLayer);
+  }
+
+  /** Safe entry point for Spacebar / Lever click honoring animation phase. */
+  public requestPull(): void {
+    if (this.hands.isChopping()) return;
+    if (this.pressAnimator.isBusy()) {
+      this.pressAnimator.fastForwardHold();
+      return;
+    }
+    const state = this.engine.getState();
+    if (state.phase === 'guillotine_choice' || state.phase === 'game_over') return;
+    this.baseBankedBeforePull = state.cycle.bankedImpressions;
+    this.engine.pullLever();
   }
 
   public update(state: GameState, width: number, height: number): void {
-    this.reducedFlashing = state.settings.reducedFlashing;
-    this.guillotineArmed =
-      state.cycle.guillotineArmed || state.cycle.pendingGuillotineChops > 0;
-    if (state.pullHistoryCount > this.lastPullCount) {
+    if (!state.lastPull && this.pressAnimator.getLastPullIndex() > 0) {
+      this.pressAnimator.reset();
+    }
+    const prevPullIndex = this.pressAnimator.getLastPullIndex();
+    const newPull = state.lastPull;
+    const isFreshPull = Boolean(newPull && newPull.pullIndex > prevPullIndex);
+
+    this.lastState = state;
+    this.lastWidth = width;
+    this.lastHeight = height;
+
+    this.rebuild(state, width, height);
+
+    if (isFreshPull && newPull) {
       this.leverPullAnim = 1.0;
-      this.lastPullCount = state.pullHistoryCount;
+      this.pressAnimator.startPull(newPull, state);
+    }
+  }
+
+  private rebuild(state: GameState, width: number, height: number): void {
+    this.staticLayer.removeChildren().forEach((c) => c.destroy({ children: true }));
+    this.modalLayer.removeChildren().forEach((c) => c.destroy({ children: true }));
+    this.leverArmPivot = null;
+    this.gaugeText = null;
+    this.gaugeFill = null;
+
+    const showGuillotineChoice =
+      state.phase === 'guillotine_choice' &&
+      state.cycle.pendingGuillotineChops > 0 &&
+      !this.pressAnimator.isBusy() &&
+      !this.hands.isChopping();
+
+    const armed =
+      state.cycle.guillotineArmed ||
+      state.cycle.pendingGuillotineChops > 0 ||
+      showGuillotineChoice;
+
+    if (showGuillotineChoice) {
+      this.juice.setCameraPitchOffset(14);
+      if (!this.guillotineChoiceAnnounced) {
+        this.guillotineChoiceAnnounced = true;
+        this.juice.audio.playGuillotineArm();
+      }
+    } else {
+      this.guillotineChoiceAnnounced = false;
+      this.juice.setCameraPitchOffset(0);
     }
 
-    this.view.removeChildren().forEach((child) => child.destroy({ children: true }));
-    this.leverArmPivot = null;
-    this.bladeGlow = null;
-
     drawBunkerBackdrop(
-      this.view,
+      this.staticLayer,
       width,
       height,
-      this.guillotineArmed ? HEX.censorRed : HEX.amber,
-      this.reducedFlashing,
+      armed ? HEX.censorRed : HEX.amber,
+      state.settings.reducedFlashing,
     );
 
     const b = computeWallBounds(width, height);
     const scale = Math.min(1, b.safeWidth / 1140, b.safeHeight / 700);
 
     // Wall station title plaque
-    this.view.addChild(
+    this.staticLayer.addChild(
       makeText(
         'WALL 1 — BRASS LINOTYPE PRESS',
         {
@@ -82,9 +164,9 @@ export class Wall1PressScene implements BunkerWallScene {
     const cabinetX = Math.round(b.centerX - cabinetW / 2 - 42 * scale);
     const cabinetY = Math.round(b.safeTop + 36);
 
-    // 1. Overhead Brass Ticker-Tape housing on top of cabinet
+    // 1. Overhead Brass Ticker-Tape housing
     const tickerH = 38;
-    drawBrassPanel(this.view, cabinetX + 26, cabinetY, cabinetW - 52, tickerH, {
+    drawBrassPanel(this.staticLayer, cabinetX + 26, cabinetY, cabinetW - 52, tickerH, {
       fill: HEX.ironDark,
       border: HEX.brass,
       rivets: false,
@@ -99,7 +181,7 @@ export class Wall1PressScene implements BunkerWallScene {
     const rawTicker = latestMsg ? `${latestMsg.speakerLabel}: ${latestMsg.text}` : '';
     const clippedTicker =
       rawTicker.length > 98 ? `${rawTicker.slice(0, 95)}…` : rawTicker;
-    this.view.addChild(
+    this.staticLayer.addChild(
       makeText(
         clippedTicker,
         { fontSize: 10, fontWeight: 'bold', fill: tickerColor, letterSpacing: 0.4 },
@@ -111,22 +193,22 @@ export class Wall1PressScene implements BunkerWallScene {
     // 2. Main Linotype Press body
     const bodyY = cabinetY + tickerH + 8;
     const bodyH = cabinetH - tickerH - 8;
-    drawBrassPanel(this.view, cabinetX, bodyY, cabinetW, bodyH, {
+    drawBrassPanel(this.staticLayer, cabinetX, bodyY, cabinetW, bodyH, {
       fill: HEX.ironPanel,
-      border: HEX.brass,
+      border: armed ? HEX.censorRedDark : HEX.brass,
       borderWidth: 3,
     });
 
-    // Quota & Proof-Check Gauge inside top of cabinet
+    // Quota & Proof-Check Gauge
     const gaugeX = cabinetX + 24;
     const gaugeY = bodyY + 18;
     const gaugeW = cabinetW - 48;
     const gaugeH = 34;
     this.drawQuotaGauge(state, gaugeX, gaugeY, gaugeW, gaugeH);
 
-    // 3. 5×3 Reel-Cylinder Matrix
+    // 3. 5×3 Reel-Cylinder Matrix geometry passed to PressAnimator
     const matrixTop = gaugeY + gaugeH + 16;
-    const matrixBottom = bodyY + bodyH - 58;
+    const matrixBottom = bodyY + bodyH - 56;
     const matrixH = Math.max(150, matrixBottom - matrixTop);
     const matrixW = cabinetW - 48;
     const matrixX = cabinetX + 24;
@@ -135,30 +217,20 @@ export class Wall1PressScene implements BunkerWallScene {
     const rowGap = 6;
     const headerH = 22;
     const holdBtnH = 26;
+    const cellAreaY = matrixTop + headerH;
     const cellAreaH = matrixH - headerH;
     const cellH = (cellAreaH - rowGap * (PRESS_ROWS - 1)) / PRESS_ROWS;
-
-    const glyphKeys = Object.keys(state.glyphCatalog);
-    const grid = state.lastPull?.grid;
-    const winningCells = new Set<string>();
-    for (const hit of state.lastPull?.patternHits ?? []) {
-      for (const c of hit.cells) {
-        winningCells.add(`${c.col},${c.row}`);
-      }
-    }
 
     for (let col = 0; col < PRESS_COLS; col += 1) {
       const cx = matrixX + col * (colW + colGap);
       const isHeld = state.cycle.heldColumns[col];
-
-      // Column Roman plate
       const plate = new Graphics();
       plate
         .roundRect(cx, matrixTop, colW, headerH - 3, 2)
         .fill({ color: isHeld ? HEX.amberDim : HEX.ironDark })
         .stroke({ color: isHeld ? HEX.amber : HEX.brassDark, width: 1 });
-      this.view.addChild(plate);
-      this.view.addChild(
+      this.staticLayer.addChild(plate);
+      this.staticLayer.addChild(
         makeText(
           `COL ${ROMAN_COLS[col]}`,
           {
@@ -172,73 +244,17 @@ export class Wall1PressScene implements BunkerWallScene {
         ),
       );
 
-      // Vertical cylinder housing background
-      const cyl = new Graphics();
-      cyl
-        .roundRect(cx, matrixTop + headerH, colW, cellAreaH, 3)
-        .fill({ color: HEX.ironDark })
-        .stroke({ color: isHeld ? HEX.amber : HEX.brass, width: isHeld ? 2 : 1.5 });
-      this.view.addChild(cyl);
-
-      // 3 stamped rows
-      for (let row = 0; row < PRESS_ROWS; row += 1) {
-        const cy = matrixTop + headerH + row * (cellH + rowGap);
-        const fallbackId: GlyphId = glyphKeys[(col * 3 + row) % glyphKeys.length];
-        const glyphId = grid ? grid[col as PressCol][row as PressRow] : fallbackId;
-        const def = state.glyphCatalog[glyphId];
-        const isWin = winningCells.has(`${col},${row}`);
-        const isHazard = def?.kind === 'hazard';
-
-        const cellG = new Graphics();
-        cellG
-          .roundRect(cx + 4, cy + 3, colW - 8, cellH - 6, 2)
-          .fill({
-            color: isHazard ? HEX.censorRedDark : isWin ? HEX.amberDim : HEX.ironMid,
-          })
-          .stroke({
-            color: isHazard ? HEX.censorRed : isWin ? HEX.amber : HEX.brassDark,
-            width: isWin || isHazard ? 2 : 1,
-          });
-        this.view.addChild(cellG);
-
-        // Stamped proof-sheet glyph symbol
-        this.view.addChild(
-          makeText(
-            def?.symbol ?? '?',
-            {
-              fontFamily: FONT_STACK.serif,
-              fontSize: Math.max(22, Math.min(38, Math.round(cellH * 0.48))),
-              fontWeight: 'bold',
-              fill: isHazard
-                ? HEX.censorRed
-                : isWin
-                  ? HEX.newsprint
-                  : HEX.amber,
-            },
-            cx + colW / 2,
-            cy + cellH * 0.42,
-          ),
-        );
-
-        // Small glyph name + base value pulled strictly from GlyphDef
-        this.view.addChild(
-          makeText(
-            def ? `${def.name.toUpperCase()} (${def.baseValue})` : glyphId,
-            {
-              fontSize: 8.5,
-              fill: isHazard ? HEX.newsprint : HEX.newsprintDim,
-            },
-            cx + colW / 2,
-            cy + cellH - 12,
-          ),
-        );
-      }
-
-      // Column Hold toggle button below cylinder
-      const holdDisabled = state.hands.penalties.columnHoldDisabled;
-      this.view.addChild(
+      const holdDisabled =
+        state.hands.penalties.columnHoldDisabled ||
+        showGuillotineChoice ||
+        this.pressAnimator.isBusy();
+      this.staticLayer.addChild(
         makeBrassButton(
-          holdDisabled ? 'LOCKED' : isHeld ? 'HELD' : 'HOLD',
+          state.hands.penalties.columnHoldDisabled
+            ? 'LOCKED'
+            : isHeld
+              ? 'HELD'
+              : 'HOLD',
           cx + 2,
           matrixBottom + 8,
           colW - 4,
@@ -247,13 +263,27 @@ export class Wall1PressScene implements BunkerWallScene {
             active: isHeld,
             disabled: holdDisabled,
             fontSize: 10,
-            onClick: () => this.engine.toggleColumnHold(col as PressCol),
+            onClick: () => {
+              this.juice.audio.playBreakerSnap();
+              this.engine.toggleColumnHold(col as PressCol);
+            },
           },
         ),
       );
     }
 
-    // 4. Cycle Mode selector buttons below hold row inside lower skirt
+    this.pressAnimator.build(state, {
+      x: matrixX,
+      y: matrixTop,
+      colW,
+      colGap,
+      cellAreaY,
+      cellAreaH,
+      cellH,
+      rowGap,
+    });
+
+    // 4. Cycle Mode selector buttons below cabinet skirt
     const modeRowY = bodyY + bodyH + 10;
     const modeGap = 12;
     const modeCount = state.cycle.availableModes.length;
@@ -261,7 +291,7 @@ export class Wall1PressScene implements BunkerWallScene {
     state.cycle.availableModes.forEach((cfg, idx) => {
       const mx = cabinetX + idx * (modeBtnW + modeGap);
       const active = state.cycle.selectedMode === cfg.mode;
-      this.view.addChild(
+      this.staticLayer.addChild(
         makeBrassButton(
           `${cfg.label} (${cfg.pulls}P · ${cfg.stampReward}★)`,
           mx,
@@ -270,6 +300,7 @@ export class Wall1PressScene implements BunkerWallScene {
           34,
           {
             active,
+            disabled: showGuillotineChoice || this.pressAnimator.isBusy(),
             fontSize: 11,
             onClick: () => this.engine.selectCycleMode(cfg.mode),
           },
@@ -277,11 +308,9 @@ export class Wall1PressScene implements BunkerWallScene {
       );
     });
 
-    // Pulls counter plaque on right side of lower skirt
-    const pullsText = `PULLS: ${state.cycle.pullsRemaining}/${state.cycle.pullsTotal}`;
-    this.view.addChild(
+    this.staticLayer.addChild(
       makeText(
-        pullsText,
+        `PULLS: ${state.cycle.pullsRemaining}/${state.cycle.pullsTotal}`,
         { fontSize: 12, fontWeight: 'bold', letterSpacing: 1, fill: HEX.amber },
         cabinetX + cabinetW - 6,
         modeRowY + 17,
@@ -297,8 +326,53 @@ export class Wall1PressScene implements BunkerWallScene {
     const leverBoxH = bodyH - 86;
     this.drawImpressionLever(state, leverBoxX, leverBoxY, leverBoxW, leverBoxH);
 
-    // 6. Guillotine Blade Rail & First-Person Hands silhouette at bottom
-    this.drawHandsAndGuillotine(state, b, cabinetX, cabinetW, modeRowY + 48);
+    // 6. First-Person Hands & Brass Guillotine Hand-Rest
+    const restW = Math.min(cabinetW + 140, b.safeWidth - 16);
+    const restX = Math.round(b.centerX - restW / 2);
+    const restH = Math.min(114, Math.max(92, b.safeBottom - (modeRowY + 48)));
+    const restY = b.safeBottom - restH;
+    this.hands.rebuild(
+      state.hands,
+      { restX, restY, restW, restH, centerX: b.centerX },
+      armed,
+      state.settings.reducedFlashing,
+    );
+
+    // 7. Guillotine Clamp Choice overlay when Proof Check is missed
+    if (showGuillotineChoice) {
+      this.drawGuillotineChoiceModal(state, cabinetX, bodyY, cabinetW, bodyH);
+    } else if (state.phase === 'game_over') {
+      const ow = Math.min(540, cabinetW - 40);
+      const oh = 108;
+      const ox = cabinetX + (cabinetW - ow) / 2;
+      const oy = bodyY + (bodyH - oh) / 2;
+      drawBrassPanel(this.modalLayer, ox, oy, ow, oh, {
+        fill: HEX.ironDark,
+        border: HEX.censorRed,
+        borderWidth: 3,
+      });
+      this.modalLayer.addChild(
+        makeText(
+          'OPERATOR UNFIT — DISPATCHING REPLACEMENT',
+          {
+            fontFamily: FONT_STACK.serif,
+            fontSize: 16,
+            fontWeight: 'bold',
+            fill: HEX.censorRed,
+            letterSpacing: 1.5,
+          },
+          ox + ow / 2,
+          oy + 38,
+        ),
+      );
+      this.modalLayer.addChild(
+        makeBrassButton('BEGIN NEW SHIFT', ox + ow / 2 - 96, oy + 62, 192, 32, {
+          active: true,
+          fontSize: 11,
+          onClick: () => this.engine.resetRun(),
+        }),
+      );
+    }
   }
 
   private drawQuotaGauge(
@@ -308,46 +382,54 @@ export class Wall1PressScene implements BunkerWallScene {
     w: number,
     h: number,
   ): void {
+    this.gaugeRect = { x, y, w, h };
     const q = state.quota;
-    const banked = state.cycle.bankedImpressions;
-    const ratio = q.finalQuota > 0 ? Math.min(1, banked / q.finalQuota) : 0;
-
-    const g = new Graphics();
-    g.roundRect(x, y, w, h, 3)
+    const frame = new Graphics();
+    frame
+      .roundRect(x, y, w, h, 3)
       .fill({ color: HEX.ironDark })
       .stroke({ color: HEX.brass, width: 1.5 });
+    this.staticLayer.addChild(frame);
 
-    // Filled ink progress bar
-    if (ratio > 0) {
-      g.roundRect(x + 2, y + 2, Math.max(4, (w - 4) * ratio), h - 4, 2).fill({
-        color: banked >= state.cycle.currentCheckpointTarget ? HEX.amber : HEX.brass,
-      });
-    }
+    const fill = new Graphics();
+    this.gaugeFill = fill;
+    this.staticLayer.addChild(fill);
 
-    // Proof Check tick markers (driven by EditionQuota ratios — zero hardcoding)
     const c1Pct = q.proofCheckCycle1Ratio;
     const c2Pct = q.proofCheckCycle2Ratio;
     const c1X = x + Math.round(w * c1Pct);
     const c2X = x + Math.round(w * c2Pct);
 
-    // Top & bottom notch markers so text inside the gauge remains crisp and unobstructed
-    g.rect(c1X - 1.5, y - 4, 3, 9).fill({ color: HEX.censorRed });
-    g.rect(c1X - 1.5, y + h - 5, 3, 9).fill({ color: HEX.censorRed });
-    g.rect(c2X - 1.5, y - 4, 3, 9).fill({ color: HEX.censorRed });
-    g.rect(c2X - 1.5, y + h - 5, 3, 9).fill({ color: HEX.censorRed });
-    this.view.addChild(g);
+    const ticks = new Graphics();
+    ticks.rect(c1X - 1.5, y - 4, 3, 9).fill({ color: HEX.censorRed });
+    ticks.rect(c1X - 1.5, y + h - 5, 3, 9).fill({ color: HEX.censorRed });
+    ticks.rect(c2X - 1.5, y - 4, 3, 9).fill({ color: HEX.censorRed });
+    ticks.rect(c2X - 1.5, y + h - 5, 3, 9).fill({ color: HEX.censorRed });
+    this.staticLayer.addChild(ticks);
 
-    this.view.addChild(
-      makeText(
-        `ED.${q.editionNumber} · C${state.cycle.cycleNumber} · ${banked}/${q.finalQuota} IMP`,
-        { fontSize: 10.5, fontWeight: 'bold', fill: HEX.newsprint, letterSpacing: 0.8 },
-        x + 12,
-        y + h / 2,
-        0,
-        0.5,
-      ),
+    const badgeLeft = new Graphics();
+    badgeLeft
+      .roundRect(x + 6, y + 6, 206, h - 12, 2)
+      .fill({ color: HEX.ironDark, alpha: 0.78 });
+    this.staticLayer.addChild(badgeLeft);
+
+    const badgeRight = new Graphics();
+    badgeRight
+      .roundRect(x + w - 256, y + 6, 250, h - 12, 2)
+      .fill({ color: HEX.ironDark, alpha: 0.78 });
+    this.staticLayer.addChild(badgeRight);
+
+    this.gaugeText = makeText(
+      '',
+      { fontSize: 10.5, fontWeight: 'bold', fill: HEX.newsprint, letterSpacing: 0.8 },
+      x + 12,
+      y + h / 2,
+      0,
+      0.5,
     );
-    this.view.addChild(
+    this.staticLayer.addChild(this.gaugeText);
+
+    this.staticLayer.addChild(
       makeText(
         `CHK1 ${Math.round(c1Pct * 100)}% (${q.proofCheckCycle1Target})  ·  CHK2 ${Math.round(c2Pct * 100)}% (${q.proofCheckCycle2Target})`,
         { fontSize: 10, fill: HEX.amber },
@@ -357,6 +439,29 @@ export class Wall1PressScene implements BunkerWallScene {
         0.5,
       ),
     );
+    this.refreshGaugeLive();
+  }
+
+  private refreshGaugeLive(): void {
+    const state = this.lastState;
+    if (!state || !this.gaugeFill || !this.gaugeText) return;
+    const { x, y, w, h } = this.gaugeRect;
+    const q = state.quota;
+    const displayBanked = this.pressAnimator.isBusy() && this.rollingBonusImpressions > 0
+      ? Math.min(state.cycle.bankedImpressions, this.baseBankedBeforePull + this.rollingBonusImpressions)
+      : state.cycle.bankedImpressions;
+    const ratio = q.finalQuota > 0 ? Math.min(1, displayBanked / q.finalQuota) : 0;
+
+    this.gaugeFill.clear();
+    if (ratio > 0) {
+      this.gaugeFill
+        .roundRect(x + 2, y + 2, Math.max(4, (w - 4) * ratio), h - 4, 2)
+        .fill({
+          color: displayBanked >= state.cycle.currentCheckpointTarget ? HEX.amber : HEX.brass,
+        });
+    }
+
+    this.gaugeText.text = `ED.${q.editionNumber} · C${state.cycle.cycleNumber} · ${displayBanked}/${q.finalQuota} IMP`;
   }
 
   private drawImpressionLever(
@@ -366,13 +471,12 @@ export class Wall1PressScene implements BunkerWallScene {
     w: number,
     h: number,
   ): void {
-    const housing = drawBrassPanel(this.view, x, y, w, h, {
+    const housing = drawBrassPanel(this.staticLayer, x, y, w, h, {
       fill: HEX.ironDark,
       border: HEX.brass,
       borderWidth: 2,
     });
 
-    // Vertical track slot
     const trackX = x + w / 2 - 7;
     const trackY = y + 44;
     const trackH = h - 114;
@@ -381,9 +485,8 @@ export class Wall1PressScene implements BunkerWallScene {
       .roundRect(trackX, trackY, 14, trackH, 7)
       .fill({ color: HEX.charcoal })
       .stroke({ color: HEX.brassDark, width: 2 });
-    this.view.addChild(slot);
+    this.staticLayer.addChild(slot);
 
-    // Animated lever arm
     const pivot = new Container();
     pivot.position.set(x + w / 2, trackY + trackH * 0.72);
     const arm = new Graphics();
@@ -392,7 +495,6 @@ export class Wall1PressScene implements BunkerWallScene {
       color: HEX.brassLight,
       width: 1,
     });
-    // Heavy cast-iron grip knob
     arm
       .roundRect(-24, -armLen - 22, 48, 26, 6)
       .fill({
@@ -401,13 +503,12 @@ export class Wall1PressScene implements BunkerWallScene {
       .stroke({ color: HEX.newsprint, width: 1.5 });
     arm.rect(-18, -armLen - 16, 36, 4).fill({ color: HEX.amber, alpha: 0.35 });
     pivot.addChild(arm);
-    this.view.addChild(pivot);
+    this.staticLayer.addChild(pivot);
     this.leverArmPivot = pivot;
 
-    // Pull action button at base of housing
     const disabled =
       state.phase === 'guillotine_choice' || state.phase === 'game_over';
-    this.view.addChild(
+    this.staticLayer.addChild(
       makeBrassButton(
         state.hands.penalties.rightHandUnusable ? 'LEFT PULL' : 'PULL [SPC]',
         x + 8,
@@ -418,7 +519,7 @@ export class Wall1PressScene implements BunkerWallScene {
           active: !disabled,
           disabled,
           fontSize: 10.5,
-          onClick: () => this.engine.pullLever(),
+          onClick: () => this.requestPull(),
         },
       ),
     );
@@ -426,13 +527,13 @@ export class Wall1PressScene implements BunkerWallScene {
     if (!disabled) {
       housing.eventMode = 'static';
       housing.cursor = 'pointer';
-      housing.on('pointertap', () => this.engine.pullLever());
+      housing.on('pointertap', () => this.requestPull());
       pivot.eventMode = 'static';
       pivot.cursor = 'pointer';
-      pivot.on('pointertap', () => this.engine.pullLever());
+      pivot.on('pointertap', () => this.requestPull());
     }
 
-    this.view.addChild(
+    this.staticLayer.addChild(
       makeText(
         'LEVER',
         { fontSize: 10, fontWeight: 'bold', letterSpacing: 2, fill: HEX.brassLight },
@@ -442,218 +543,158 @@ export class Wall1PressScene implements BunkerWallScene {
     );
   }
 
-  private drawHandsAndGuillotine(
+  private drawGuillotineChoiceModal(
     state: GameState,
-    b: ReturnType<typeof computeWallBounds>,
     cabinetX: number,
+    bodyY: number,
     cabinetW: number,
-    topY: number,
+    bodyH: number,
   ): void {
-    const restH = Math.max(88, b.safeBottom - topY);
-    const restW = Math.min(cabinetW + 140, b.safeWidth - 16);
-    const restX = Math.round(b.centerX - restW / 2);
-    const restY = Math.round(b.safeBottom - Math.min(restH, 108));
-    const drawH = b.safeBottom - restY;
+    const dim = new Graphics();
+    dim.rect(cabinetX, bodyY, cabinetW, bodyH).fill({ color: HEX.ironDark, alpha: 0.78 });
+    this.modalLayer.addChild(dim);
 
-    // Brass guillotine hand-rest base bar
-    drawBrassPanel(this.view, restX, restY, restW, drawH, {
-      fill: HEX.ironDark,
-      border: this.guillotineArmed ? HEX.censorRed : HEX.brassDark,
-      borderWidth: this.guillotineArmed ? 2 : 1.5,
-      rivets: false,
+    const mw = Math.min(590, cabinetW - 64);
+    const mh = 214;
+    const mx = cabinetX + (cabinetW - mw) / 2;
+    const my = bodyY + (bodyH - mh) / 2;
+    drawBrassPanel(this.modalLayer, mx, my, mw, mh, {
+      fill: HEX.charcoal,
+      border: HEX.censorRed,
+      borderWidth: 3,
     });
 
-    // Hanging Guillotine blade edge telegraph
-    const blade = new Graphics();
-    const bladeW = Math.min(340, restW * 0.42);
-    const bladeX = b.centerX - bladeW / 2;
-    blade
-      .poly([
-        bladeX,
-        restY + 2,
-        bladeX + bladeW,
-        restY + 2,
-        bladeX + bladeW - 14,
-        restY + 18,
-        bladeX + 14,
-        restY + 12,
-      ])
-      .fill({ color: this.guillotineArmed ? HEX.censorRed : HEX.ironPlate })
-      .stroke({ color: HEX.newsprint, width: 1, alpha: 0.7 });
-    this.view.addChild(blade);
-    this.bladeGlow = blade;
-
-    // Center Blood-Ink Multiplier & Hand Status readout
-    const bloodLabel = `BLOOD INK ×${state.hands.bloodInkMult.toFixed(2)}  ·  LOST: ${state.hands.totalFingersLost}/10`;
-    this.view.addChild(
+    this.modalLayer.addChild(
       makeText(
-        bloodLabel,
+        'PROOF CHECK MISSED — FEED THE CLAMP',
         {
-          fontSize: 10.5,
+          fontFamily: FONT_STACK.serif,
+          fontSize: 17,
           fontWeight: 'bold',
-          letterSpacing: 1,
-          fill: state.hands.totalFingersLost > 0 ? HEX.censorRed : HEX.brassLight,
+          letterSpacing: 2,
+          fill: HEX.censorRed,
         },
-        b.centerX,
-        restY + 34,
+        mx + mw / 2,
+        my + 32,
+      ),
+    );
+    const bloodPct = Math.round(state.hands.bloodInkPerFinger * 100);
+    this.modalLayer.addChild(
+      makeText(
+        `CHOPS REQUIRED: ${state.cycle.pendingGuillotineChops}  ·  BLOOD INK BONUS: +${bloodPct}% MULT PER LOST FINGER`,
+        { fontSize: 10.5, fontWeight: 'bold', fill: HEX.amber, letterSpacing: 0.8 },
+        mx + mw / 2,
+        my + 60,
       ),
     );
 
-    // Draw Left & Right First-Person hand silhouettes
-    this.drawHandSilhouette(
-      'LEFT HAND (WORKBENCH)',
-      state.hands.leftDigitStatuses,
-      restX + 26,
-      restY + 12,
-      'left',
-    );
-    this.drawHandSilhouette(
-      'RIGHT HAND (LEVER)',
-      state.hands.rightDigitStatuses,
-      restX + restW - 226,
-      restY + 12,
-      'right',
-    );
+    const cardW = (mw - 64) / 2;
+    const cardY = my + 84;
+    const cardH = 108;
 
-    // Guillotine choice buttons when a Mid-Cycle Proof Check is missed
-    if (state.phase === 'guillotine_choice' && state.cycle.pendingGuillotineChops > 0) {
-      const btnW = 158;
-      this.view.addChild(
-        makeBrassButton(
-          'CHOP LEFT HAND',
-          b.centerX - btnW - 10,
-          restY + drawH - 42,
-          btnW,
-          30,
-          {
-            danger: true,
-            disabled: state.hands.leftFingers <= 0,
-            fontSize: 10.5,
-            onClick: () => this.engine.chooseGuillotineHand('left'),
-          },
-        ),
-      );
-      this.view.addChild(
-        makeBrassButton(
-          'CHOP RIGHT HAND',
-          b.centerX + 10,
-          restY + drawH - 42,
-          btnW,
-          30,
-          {
-            danger: true,
-            disabled: state.hands.rightFingers <= 0,
-            fontSize: 10.5,
-            onClick: () => this.engine.chooseGuillotineHand('right'),
-          },
-        ),
-      );
-    } else if (state.phase === 'game_over') {
-      this.view.addChild(
-        makeText(
-          'OPERATOR UNFIT — DISPATCHING REPLACEMENT',
-          { fontSize: 12, fontWeight: 'bold', fill: HEX.censorRed },
-          cabinetX + cabinetW / 2,
-          restY + drawH - 22,
-        ),
-      );
-    } else {
-      this.view.addChild(
-        makeText(
-          state.hands.penalties.activePenalties.length > 0
-            ? state.hands.penalties.activePenalties.map((p) => p.label).join(' · ')
-            : 'GUILLOTINE CLAMP — STANDBY',
-          {
-            fontSize: 10,
-            fill:
-              state.hands.penalties.activePenalties.length > 0
-                ? HEX.amber
-                : HEX.newsprintDim,
-          },
-          b.centerX,
-          restY + drawH - 22,
-        ),
-      );
-    }
+    const triggerChoice = (hand: HandSide): void => {
+      if (this.hands.isChopping()) return;
+      this.modalLayer.removeChildren().forEach((c) => c.destroy({ children: true }));
+      this.juice.audio.playGuillotineChop();
+      this.juice.triggerRedFlash(0.85);
+      this.juice.triggerCameraJolt(14);
+      this.hands.triggerChop(hand, () => {
+        this.engine.chooseGuillotineHand(hand);
+      });
+    };
+
+    // Left Hand Choice Card
+    this.drawChoiceHandCard(
+      mx + 22,
+      cardY,
+      cardW,
+      cardH,
+      'CLAMP LEFT HAND',
+      `${state.hands.leftFingers}/5 FINGERS INTACT`,
+      'Locks Workbench Type-Die slots',
+      state.hands.leftFingers <= 0,
+      () => triggerChoice('left'),
+    );
+    // Right Hand Choice Card
+    this.drawChoiceHandCard(
+      mx + 42 + cardW,
+      cardY,
+      cardW,
+      cardH,
+      'CLAMP RIGHT HAND',
+      `${state.hands.rightFingers}/5 FINGERS INTACT`,
+      'Degrades Lever grip & holds',
+      state.hands.rightFingers <= 0,
+      () => triggerChoice('right'),
+    );
   }
 
-  private drawHandSilhouette(
-    label: string,
-    statuses: readonly [
-      FingerStatus,
-      FingerStatus,
-      FingerStatus,
-      FingerStatus,
-      FingerStatus,
-    ],
+  private drawChoiceHandCard(
     x: number,
     y: number,
-    side: 'left' | 'right',
+    w: number,
+    h: number,
+    buttonLabel: string,
+    countText: string,
+    warningText: string,
+    disabled: boolean,
+    onClick: () => void,
   ): void {
     const g = new Graphics();
-    const fingerHeights = side === 'left' ? [26, 36, 42, 38, 28] : [28, 38, 42, 36, 26];
-    const spacing = 36;
-    const baseY = y + 66;
+    g.roundRect(x, y, w, h, 3)
+      .fill({ color: HEX.ironDark })
+      .stroke({ color: disabled ? HEX.brassDark : HEX.censorRedDark, width: 1.5 });
+    this.modalLayer.addChild(g);
 
-    // Palm base
-    g.roundRect(x + 8, baseY, 178, 22, 6)
-      .fill({ color: HEX.newsprintDim, alpha: 0.28 })
-      .stroke({ color: HEX.brassDark, width: 1.5 });
-
-    statuses.forEach((status, i) => {
-      const fx = x + 16 + i * spacing;
-      const fullH = fingerHeights[i];
-      if (status === 'intact') {
-        g.roundRect(fx, baseY - fullH, 22, fullH + 4, 8)
-          .fill({ color: HEX.newsprint, alpha: 0.72 })
-          .stroke({ color: HEX.brass, width: 1.5 });
-      } else if (status === 'bandaged_stub') {
-        const stubH = Math.round(fullH * 0.42);
-        g.roundRect(fx, baseY - stubH, 22, stubH + 4, 5)
-          .fill({ color: HEX.newsprintDim })
-          .stroke({ color: HEX.censorRed, width: 2 });
-        g.rect(fx + 2, baseY - stubH + 3, 18, 4).fill({ color: HEX.censorRed });
-      } else {
-        // Brass Splint prosthetic
-        g.roundRect(fx + 2, baseY - fullH, 18, fullH + 4, 4)
-          .fill({ color: HEX.brass })
-          .stroke({ color: HEX.amber, width: 1.5 });
-        g.rect(fx + 5, baseY - Math.round(fullH * 0.55), 12, 3).fill({
-          color: HEX.ironDark,
-        });
-      }
-    });
-    this.view.addChild(g);
-
-    this.view.addChild(
+    this.modalLayer.addChild(
       makeText(
-        label,
-        { fontSize: 9.5, fontWeight: 'bold', letterSpacing: 1, fill: HEX.brassLight },
-        x + 97,
-        y + 4,
+        countText,
+        { fontSize: 11, fontWeight: 'bold', fill: disabled ? HEX.newsprintDim : HEX.newsprint },
+        x + w / 2,
+        y + 22,
       ),
+    );
+    this.modalLayer.addChild(
+      makeText(
+        warningText,
+        { fontSize: 9.5, fill: HEX.brassLight },
+        x + w / 2,
+        y + 42,
+      ),
+    );
+    this.modalLayer.addChild(
+      makeBrassButton(buttonLabel, x + 16, y + 60, w - 32, 34, {
+        danger: true,
+        disabled,
+        fontSize: 11,
+        onClick,
+      }),
     );
   }
 
   public tick(deltaSec: number): void {
-    this.pulseClock += deltaSec;
-    if (this.leverArmPivot) {
-      if (this.leverPullAnim > 0) {
-        this.leverPullAnim = Math.max(0, this.leverPullAnim - deltaSec * 2.8);
-        const swing = Math.sin(this.leverPullAnim * Math.PI);
+    if (this.leverPullAnim > 0) {
+      const drag = this.lastState?.hands.penalties.leverDragFactor ?? 1;
+      this.leverPullAnim = Math.max(0, this.leverPullAnim - (deltaSec * 2.6) / drag);
+      const swing = Math.sin(this.leverPullAnim * Math.PI);
+      if (this.leverArmPivot) {
         this.leverArmPivot.rotation = swing * 0.85;
-      } else {
+      }
+      this.hands.setLeverThrow(swing);
+    } else {
+      if (this.leverArmPivot) {
         this.leverArmPivot.rotation = 0;
       }
+      this.hands.setLeverThrow(0);
     }
-    if (this.bladeGlow && this.guillotineArmed && !this.reducedFlashing) {
-      this.bladeGlow.alpha = 0.72 + Math.sin(this.pulseClock * 8) * 0.28;
-    } else if (this.bladeGlow) {
-      this.bladeGlow.alpha = 1;
-    }
+
+    this.pressAnimator.tick(deltaSec);
+    this.hands.tick(deltaSec);
   }
 
   public destroy(): void {
+    this.pressAnimator.destroy();
+    this.hands.destroy();
     this.view.destroy({ children: true });
   }
 }

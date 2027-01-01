@@ -1,31 +1,62 @@
 import type { AccessibilitySettings, EngineEvents } from '../contracts';
+import {
+  playImpactThump,
+  playMetallicBell,
+  playNoiseBurst,
+} from './synthPrimitives';
+
+interface SlowRollNodes {
+  osc: OscillatorNode;
+  subOsc: OscillatorNode;
+  filter: BiquadFilterNode;
+  gain: GainNode;
+}
 
 /**
- * Sprint 1 Audio Bus — lightweight Web Audio API hook.
- * Zero external asset dependencies. Lazy-initializes on first user gesture.
- * Sprint 2 (`feat/ag-press-juice`) expands this into the full procedural SFX synth.
+ * DEADPRESS Procedural Web Audio SFX Synth (Zero External Asset Dependencies).
+ *
+ * Routes every synthesized sound through a DynamicsCompressorNode -> master GainNode
+ * so rapid tally cascades never clip. Safe to instantiate headless or before unlock.
  */
 export class AudioBus {
   private ctx: AudioContext | null = null;
+  private masterGain: GainNode | null = null;
+  private compressor: DynamicsCompressorNode | null = null;
   private muted = false;
   private masterVolume = 0.65;
+  private slowRoll: SlowRollNodes | null = null;
+  private lastSpinTickMs = 0;
 
   public unlock(): void {
     if (typeof window === 'undefined') return;
     if (!this.ctx) {
       const AudioCtor =
         window.AudioContext ??
-        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+        (window as unknown as { webkitAudioContext?: typeof AudioContext })
+          .webkitAudioContext;
       if (!AudioCtor) return;
       try {
         this.ctx = new AudioCtor();
+        this.compressor = this.ctx.createDynamicsCompressor();
+        this.compressor.threshold.setValueAtTime(-16, this.ctx.currentTime);
+        this.compressor.knee.setValueAtTime(14, this.ctx.currentTime);
+        this.compressor.ratio.setValueAtTime(4, this.ctx.currentTime);
+        this.compressor.attack.setValueAtTime(0.004, this.ctx.currentTime);
+        this.compressor.release.setValueAtTime(0.12, this.ctx.currentTime);
+
+        this.masterGain = this.ctx.createGain();
+        this.syncGain();
+        this.compressor.connect(this.masterGain);
+        this.masterGain.connect(this.ctx.destination);
       } catch {
         this.ctx = null;
+        this.compressor = null;
+        this.masterGain = null;
       }
     }
     if (this.ctx && this.ctx.state === 'suspended') {
       void this.ctx.resume().catch(() => {
-        /* ignore autoplay rejection */
+        /* ignore autoplay rejection until next gesture */
       });
     }
   }
@@ -33,82 +64,378 @@ export class AudioBus {
   public applySettings(settings: AccessibilitySettings): void {
     this.muted = settings.sfxMuted;
     this.masterVolume = Math.max(0, Math.min(1, settings.masterVolume));
+    this.syncGain();
   }
 
   public createEngineHooks(): EngineEvents {
     return {
       onStateChanged: (state) => this.applySettings(state.settings),
-      onLeverPulled: (result) => {
-        if (result.leverJammed) {
-          this.playTone(95, 0.14, 'sawtooth', 0.18);
-          return;
-        }
-        this.playTone(120, 0.11, 'triangle', 0.16);
-        this.playTone(210, 0.08, 'square', 0.05, 0.06);
-      },
-      onPatternScored: (_hit, cascadeIndex) => {
-        const pitch = 290 * Math.pow(1.08, Math.min(cascadeIndex, 16));
-        this.playTone(pitch, 0.12, 'triangle', 0.11);
-      },
-      onBlackoutTriggered: () => {
-        this.playTone(68, 0.35, 'sawtooth', 0.22);
-      },
-      onFingerSevered: () => {
-        this.playTone(880, 0.09, 'sawtooth', 0.14);
-        this.playTone(82, 0.25, 'square', 0.22, 0.07);
-      },
-      onBrassSplintCast: () => {
-        this.playTone(180, 0.18, 'triangle', 0.12);
-      },
-      onBreakerChanged: () => {
-        this.playTone(340, 0.05, 'square', 0.07);
-      },
-      onDispatchSelected: () => {
-        this.playTone(145, 0.15, 'sine', 0.14);
-      },
+      onCycleModeSelected: () => this.playBreakerSnap(),
+      onLeverJammed: () => this.playLeverJam(),
+      onCrucibleGrafted: () => this.playMoltenHiss(),
+      onBrassSplintCast: () => this.playSplintCast(),
+      onDumbwaiterPurchased: () => this.playPneumaticThwump(),
+      onDumbwaiterRestocked: () => this.playPneumaticThwump(),
+      onDispatchSelected: () => this.playPneumaticThwump(),
+      onBreakerChanged: () => this.playBreakerSnap(),
+      // Note: Staggered cylinder stops, slow-roll whirr, blackout slams,
+      // redaction rattles, guillotine SHING-THUNK, and rising pattern chimes
+      // are triggered directly by PressAnimator & Wall1PressScene in exact visual sync.
     };
   }
 
+  private getReadyBus(): { ctx: AudioContext; dest: AudioNode } | null {
+    if (this.muted || !this.ctx || !this.compressor || this.ctx.state !== 'running') {
+      return null;
+    }
+    return { ctx: this.ctx, dest: this.compressor };
+  }
+
+  private syncGain(): void {
+    if (!this.ctx || !this.masterGain) return;
+    const target = this.muted ? 0.0001 : Math.max(0.0001, this.masterVolume);
+    this.masterGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.015);
+  }
+
+  /** Heavy cast-iron lever throw clunk + brass latch + spring rattle. */
+  public playLeverClunk(dragFactor = 1): void {
+    const bus = this.getReadyBus();
+    if (!bus) return;
+    const stretch = Math.max(0.9, Math.min(2.0, dragFactor));
+    playImpactThump(bus.ctx, bus.dest, 135 / stretch, 44, 0.14 * stretch, 0.34);
+    playNoiseBurst(bus.ctx, bus.dest, {
+      durationSec: 0.08 * stretch,
+      filterType: 'bandpass',
+      startFreqHz: 950 / stretch,
+      endFreqHz: 320,
+      q: 2.2,
+      gainPeak: 0.18,
+      delaySec: 0.03 * stretch,
+    });
+    playMetallicBell(bus.ctx, bus.dest, 240, 0.09, 0.07, 0.06 * stretch);
+  }
+
+  /** Crippled-grip metallic double-bind screech + dead thud. */
+  public playLeverJam(): void {
+    const bus = this.getReadyBus();
+    if (!bus) return;
+    playImpactThump(bus.ctx, bus.dest, 98, 42, 0.12, 0.28);
+    playNoiseBurst(bus.ctx, bus.dest, {
+      durationSec: 0.16,
+      filterType: 'bandpass',
+      startFreqHz: 2100,
+      endFreqHz: 680,
+      q: 5.5,
+      gainPeak: 0.2,
+      delaySec: 0.02,
+    });
+    playImpactThump(bus.ctx, bus.dest, 88, 36, 0.11, 0.22, 0.11);
+  }
+
+  /** Subtle brass escapement click throttled during vertical reel spin. */
+  public playReelSpinTick(): void {
+    const bus = this.getReadyBus();
+    if (!bus) return;
+    const nowMs = performance.now();
+    if (nowMs - this.lastSpinTickMs < 62) return;
+    this.lastSpinTickMs = nowMs;
+    playNoiseBurst(bus.ctx, bus.dest, {
+      durationSec: 0.024,
+      filterType: 'highpass',
+      startFreqHz: 1900,
+      q: 1.5,
+      gainPeak: 0.06,
+      attackSec: 0.002,
+    });
+  }
+
+  /** Descending-resonance heavy cylinder ratchet stop thunk for columns 0..4. */
+  public playCylinderStop(colIndex: number): void {
+    const bus = this.getReadyBus();
+    if (!bus) return;
+    const baseHz = 160 - colIndex * 11;
+    playImpactThump(bus.ctx, bus.dest, baseHz, 46, 0.11, 0.3);
+    playNoiseBurst(bus.ctx, bus.dest, {
+      durationSec: 0.045,
+      filterType: 'bandpass',
+      startFreqHz: 1450 - colIndex * 110,
+      endFreqHz: 420,
+      q: 2.5,
+      gainPeak: 0.16,
+      attackSec: 0.002,
+    });
+    playMetallicBell(bus.ctx, bus.dest, 420 - colIndex * 28, 0.08, 0.06);
+  }
+
+  /** Sustained rising mechanical whirr during Column 5 65% speed slow-roll. */
+  public startSlowRollWhirr(): void {
+    this.stopSlowRollWhirr();
+    const bus = this.getReadyBus();
+    if (!bus) return;
+    const now = bus.ctx.currentTime;
+
+    const osc = bus.ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(118, now);
+    osc.frequency.exponentialRampToValueAtTime(285, now + 1.15);
+
+    const subOsc = bus.ctx.createOscillator();
+    subOsc.type = 'triangle';
+    subOsc.frequency.setValueAtTime(59, now);
+    subOsc.frequency.exponentialRampToValueAtTime(142, now + 1.15);
+
+    const filter = bus.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.Q.setValueAtTime(3.2, now);
+    filter.frequency.setValueAtTime(380, now);
+    filter.frequency.exponentialRampToValueAtTime(1650, now + 1.15);
+
+    const gain = bus.ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.11, now + 0.08);
+
+    osc.connect(filter);
+    subOsc.connect(filter);
+    filter.connect(gain);
+    gain.connect(bus.dest);
+
+    osc.start(now);
+    subOsc.start(now);
+    this.slowRoll = { osc, subOsc, filter, gain };
+  }
+
+  /** Cleanly stops any active Column 5 slow-roll tension whirr. */
+  public stopSlowRollWhirr(): void {
+    if (!this.slowRoll) return;
+    const nodes = this.slowRoll;
+    this.slowRoll = null;
+    try {
+      const now = this.ctx?.currentTime ?? 0;
+      nodes.gain.gain.cancelScheduledValues(now);
+      nodes.gain.gain.setTargetAtTime(0.0001, now, 0.02);
+      nodes.osc.stop(now + 0.08);
+      nodes.subOsc.stop(now + 0.08);
+    } catch {
+      /* ignore already-stopped oscillators */
+    }
+  }
+
+  /** Rising brass-bell pattern chime (+8% semitone progression per pattern). */
+  public playScoreChime(cascadeIndex: number, isFinal = false): void {
+    const bus = this.getReadyBus();
+    if (!bus) return;
+    const pitch = 310 * Math.pow(1.08, Math.min(cascadeIndex, 22));
+    playMetallicBell(
+      bus.ctx,
+      bus.dest,
+      pitch,
+      isFinal ? 0.55 : 0.22,
+      isFinal ? 0.28 : 0.16,
+    );
+    if (isFinal) {
+      this.playInkStampHit();
+    }
+  }
+
+  /** Heavy proof-sheet ink-stamp slam accompanying final tally hold. */
+  public playInkStampHit(): void {
+    const bus = this.getReadyBus();
+    if (!bus) return;
+    playImpactThump(bus.ctx, bus.dest, 118, 36, 0.22, 0.42);
+    playNoiseBurst(bus.ctx, bus.dest, {
+      durationSec: 0.11,
+      filterType: 'lowpass',
+      startFreqHz: 1100,
+      endFreqHz: 180,
+      gainPeak: 0.22,
+      attackSec: 0.003,
+    });
+  }
+
+  /** Tense metallic scrape / rising hum when the Guillotine blade arms. */
+  public playGuillotineArm(): void {
+    const bus = this.getReadyBus();
+    if (!bus) return;
+    playNoiseBurst(bus.ctx, bus.dest, {
+      durationSec: 0.34,
+      filterType: 'highpass',
+      startFreqHz: 1400,
+      endFreqHz: 3200,
+      q: 2.0,
+      gainPeak: 0.13,
+      attackSec: 0.06,
+    });
+    playMetallicBell(bus.ctx, bus.dest, 196, 0.45, 0.11, 0.04);
+  }
+
+  /** Signature Guillotine metallic SHING-THUNK sequence. */
+  public playGuillotineChop(): void {
+    const bus = this.getReadyBus();
+    if (!bus) return;
+    // SHING — rapid steel blade slide
+    playNoiseBurst(bus.ctx, bus.dest, {
+      durationSec: 0.12,
+      filterType: 'bandpass',
+      startFreqHz: 2600,
+      endFreqHz: 5400,
+      q: 3.4,
+      gainPeak: 0.28,
+      attackSec: 0.004,
+    });
+    // Steel ring overtone
+    playMetallicBell(bus.ctx, bus.dest, 1180, 0.28, 0.12, 0.01);
+    // THUNK — heavy iron blade striking brass hand-rest at t+95ms
+    playImpactThump(bus.ctx, bus.dest, 145, 32, 0.28, 0.52, 0.095);
+    playNoiseBurst(bus.ctx, bus.dest, {
+      durationSec: 0.14,
+      filterType: 'lowpass',
+      startFreqHz: 1800,
+      endFreqHz: 150,
+      gainPeak: 0.34,
+      delaySec: 0.095,
+      attackSec: 0.002,
+    });
+  }
+
+  /** Warning metallic rattle for 1–2 Redacted Bars on the sheet. */
+  public playRedactedRattle(): void {
+    const bus = this.getReadyBus();
+    if (!bus) return;
+    playNoiseBurst(bus.ctx, bus.dest, {
+      durationSec: 0.11,
+      filterType: 'bandpass',
+      startFreqHz: 480,
+      endFreqHz: 220,
+      q: 1.8,
+      gainPeak: 0.18,
+    });
+    playImpactThump(bus.ctx, bus.dest, 95, 58, 0.09, 0.16, 0.05);
+  }
+
+  /** Heavy Censor Blackout shutter slam (or Bypass Fuse arc if absorbed). */
+  public playBlackoutSlam(bypassed = false): void {
+    const bus = this.getReadyBus();
+    if (!bus) return;
+    if (bypassed) {
+      playNoiseBurst(bus.ctx, bus.dest, {
+        durationSec: 0.24,
+        filterType: 'bandpass',
+        startFreqHz: 2400,
+        endFreqHz: 900,
+        q: 4.0,
+        gainPeak: 0.22,
+      });
+      playMetallicBell(bus.ctx, bus.dest, 520, 0.35, 0.2, 0.04);
+      return;
+    }
+    playImpactThump(bus.ctx, bus.dest, 92, 26, 0.42, 0.5);
+    playNoiseBurst(bus.ctx, bus.dest, {
+      durationSec: 0.36,
+      filterType: 'lowpass',
+      startFreqHz: 980,
+      endFreqHz: 120,
+      gainPeak: 0.28,
+      attackSec: 0.004,
+    });
+  }
+
+  /** Molten lead sizzling steam hiss for Wall 2 Crucible smelting & grafting. */
+  public playMoltenHiss(): void {
+    const bus = this.getReadyBus();
+    if (!bus) return;
+    playNoiseBurst(bus.ctx, bus.dest, {
+      durationSec: 0.48,
+      filterType: 'bandpass',
+      startFreqHz: 3400,
+      endFreqHz: 1850,
+      q: 1.4,
+      gainPeak: 0.18,
+      attackSec: 0.03,
+    });
+    playImpactThump(bus.ctx, bus.dest, 110, 56, 0.18, 0.12);
+  }
+
+  /** Molten lead sizzling steam hiss + cast brass ring for Brass Splints. */
+  public playSplintCast(): void {
+    this.playMoltenHiss();
+    const bus = this.getReadyBus();
+    if (!bus) return;
+    playMetallicBell(bus.ctx, bus.dest, 220, 0.35, 0.16, 0.18);
+  }
+
+  /** Pneumatic air-tube suction thwump for Wall 3 Dumbwaiter & Dispatch Board. */
+  public playPneumaticThwump(): void {
+    const bus = this.getReadyBus();
+    if (!bus) return;
+    playImpactThump(bus.ctx, bus.dest, 195, 52, 0.16, 0.28);
+    playNoiseBurst(bus.ctx, bus.dest, {
+      durationSec: 0.22,
+      filterType: 'bandpass',
+      startFreqHz: 720,
+      endFreqHz: 240,
+      q: 2.8,
+      gainPeak: 0.16,
+      delaySec: 0.02,
+      attackSec: 0.015,
+    });
+  }
+
+  /** Crisp telegraph ratchet click(s) as Ticker-Tape text prints. */
+  public playTickerClick(): void {
+    const bus = this.getReadyBus();
+    if (!bus) return;
+    playNoiseBurst(bus.ctx, bus.dest, {
+      durationSec: 0.018,
+      filterType: 'highpass',
+      startFreqHz: 2600,
+      gainPeak: 0.055,
+      attackSec: 0.001,
+    });
+  }
+
+  /** Heavy iron toggle switch snap for Wall 4 Breaker Panel. */
+  public playBreakerSnap(): void {
+    const bus = this.getReadyBus();
+    if (!bus) return;
+    playImpactThump(bus.ctx, bus.dest, 240, 88, 0.055, 0.2);
+    playNoiseBurst(bus.ctx, bus.dest, {
+      durationSec: 0.03,
+      filterType: 'highpass',
+      startFreqHz: 2100,
+      gainPeak: 0.12,
+      attackSec: 0.002,
+    });
+  }
+
+  /** Mechanical swivel chair creak/detent between bunker walls. */
   public playSwivel(): void {
-    this.playTone(115, 0.09, 'triangle', 0.08);
-    this.playTone(165, 0.06, 'sine', 0.04, 0.04);
+    const bus = this.getReadyBus();
+    if (!bus) return;
+    playImpactThump(bus.ctx, bus.dest, 118, 72, 0.09, 0.12);
+    playNoiseBurst(bus.ctx, bus.dest, {
+      durationSec: 0.075,
+      filterType: 'bandpass',
+      startFreqHz: 420,
+      endFreqHz: 290,
+      q: 2.0,
+      gainPeak: 0.07,
+      delaySec: 0.015,
+    });
   }
 
   public playClick(): void {
-    this.playTone(420, 0.035, 'square', 0.04);
+    this.playBreakerSnap();
   }
 
   public destroy(): void {
+    this.stopSlowRollWhirr();
     if (this.ctx) {
       void this.ctx.close().catch(() => {
         /* ignore close errors */
       });
       this.ctx = null;
+      this.compressor = null;
+      this.masterGain = null;
     }
-  }
-
-  private playTone(
-    frequencyHz: number,
-    durationSec: number,
-    type: OscillatorType,
-    gainPeak: number,
-    delaySec = 0,
-  ): void {
-    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
-    const now = this.ctx.currentTime + delaySec;
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = type;
-    osc.frequency.setValueAtTime(frequencyHz, now);
-
-    const level = Math.max(0.0001, gainPeak * this.masterVolume);
-    gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(level, now + 0.01);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + durationSec);
-
-    osc.connect(gain);
-    gain.connect(this.ctx.destination);
-    osc.start(now);
-    osc.stop(now + durationSec + 0.02);
   }
 }

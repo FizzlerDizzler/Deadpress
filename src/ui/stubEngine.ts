@@ -790,12 +790,22 @@ function createInitialState(seed: number): GameState {
   };
 }
 
-/** Create the temporary Sprint 1 stub implementation of `DeadpressEngine`. */
-export function createStubEngine(initialSeed = 192401): DeadpressEngine {
+/** Optional temporary Sprint 1/2 stub QA controls (never part of `src/contracts/`). */
+export interface StubDebugControls {
+  triggerProofCheckMiss(): void;
+  forceNearMissNextPull(): void;
+}
+
+/** Create the temporary Sprint 1/2 stub engine alongside optional QA triggers. */
+export function createStubEngineWithControls(initialSeed = 192401): {
+  engine: DeadpressEngine;
+  controls: StubDebugControls;
+} {
   let seed = initialSeed;
   let rng = mulberry32(seed);
   let seedStep = 0;
   let tickerSeq = 1;
+  let queueNearMiss = false;
   let state: GameState = createInitialState(seed);
   const listeners = new Set<EngineEvents>();
 
@@ -884,6 +894,77 @@ export function createStubEngine(initialSeed = 192401): DeadpressEngine {
     return hits;
   };
 
+  const detectNearMisses = (grid: PressGrid): PatternId[] => {
+    const nearMisses: PatternId[] = [];
+    // Check row_5: Columns 0..3 share one non-hazard glyph on any row.
+    for (let row = 0; row < PRESS_ROWS; row += 1) {
+      const r = row as PressRow;
+      const g = grid[0][r];
+      if (
+        g !== 'hazard_red' &&
+        grid[1][r] === g &&
+        grid[2][r] === g &&
+        grid[3][r] === g
+      ) {
+        nearMisses.push('row_5');
+        break;
+      }
+    }
+    // Check masthead_15: All 12 cells in Columns 0..3 match.
+    const anchor = grid[0][0];
+    if (anchor !== 'hazard_red') {
+      let allMatch = true;
+      for (let c = 0; c < 4 && allMatch; c += 1) {
+        for (let r = 0; r < PRESS_ROWS; r += 1) {
+          if (grid[c][r] !== anchor) {
+            allMatch = false;
+            break;
+          }
+        }
+      }
+      if (allMatch) {
+        nearMisses.push('masthead_15');
+      }
+    }
+    return nearMisses;
+  };
+
+  const advanceCycleState = (prev: GameState): GameState => {
+    const cfg =
+      prev.cycle.availableModes.find((m) => m.mode === prev.cycle.selectedMode) ??
+      prev.cycle.availableModes[0];
+    const cap = prev.hands.penalties.maxPullsPerCycleCap;
+    const pulls = cap !== null ? Math.min(cfg.pulls, cap) : cfg.pulls;
+
+    const nextCycleNum = (prev.cycle.cycleNumber < 3
+      ? prev.cycle.cycleNumber + 1
+      : 4) as 1 | 2 | 3 | 4;
+    const isOvertime = nextCycleNum === 4;
+    const nextTarget =
+      nextCycleNum === 1
+        ? prev.quota.proofCheckCycle1Target
+        : nextCycleNum === 2
+          ? prev.quota.proofCheckCycle2Target
+          : prev.quota.finalQuota;
+
+    return {
+      ...prev,
+      phase: 'press_active',
+      cycle: {
+        ...prev.cycle,
+        cycleNumber: nextCycleNum,
+        isOvertime,
+        pullsTotal: pulls,
+        pullsRemaining: pulls,
+        pullsUsed: 0,
+        currentCheckpointTarget: nextTarget,
+        currentCheckpointPassed: prev.cycle.bankedImpressions >= nextTarget,
+        guillotineArmed: false,
+        pendingGuillotineChops: 0,
+      },
+    };
+  };
+
   const updateDieLocks = (activeMax: number): DieInstance[] =>
     state.equippedDies.map((die, index) => ({
       ...die,
@@ -929,19 +1010,8 @@ export function createStubEngine(initialSeed = 192401): DeadpressEngine {
       }
 
       if (state.cycle.pullsRemaining <= 0) {
-        // Restart cycle with selected mode in stub preview after Proof Check completes.
-        const cfg =
-          state.cycle.availableModes.find((m) => m.mode === state.cycle.selectedMode) ??
-          state.cycle.availableModes[0];
-        state = {
-          ...state,
-          cycle: {
-            ...state.cycle,
-            pullsRemaining: cfg.pulls,
-            pullsTotal: cfg.pulls,
-            pullsUsed: 0,
-          },
-        };
+        // Advance to next cycle (C1 -> C2 -> C3 -> Overtime) on next pull.
+        state = advanceCycleState(state);
       }
 
       const jammed =
@@ -1021,6 +1091,17 @@ export function createStubEngine(initialSeed = 192401): DeadpressEngine {
         cols[c][r] = pressureTarget;
         forcedSet.add(key);
         forcedCount += 1;
+      }
+
+      if (queueNearMiss) {
+        // Deterministically stage a Columns I–IV row match so Column 5 triggers 65% slow-roll.
+        queueNearMiss = false;
+        const targetGlyph: GlyphId = 'slug_amp';
+        cols[0][1] = targetGlyph;
+        cols[1][1] = targetGlyph;
+        cols[2][1] = targetGlyph;
+        cols[3][1] = targetGlyph;
+        cols[4][1] = targetGlyph; // Complete the full row_5 for tally cascade demo!
       }
 
       const grid: PressGrid = [
@@ -1105,6 +1186,9 @@ export function createStubEngine(initialSeed = 192401): DeadpressEngine {
         );
       }
 
+      const nearMissPatterns = detectNearMisses(grid);
+      const column5SlowRoll = nearMissPatterns.length > 0;
+
       const result: PullResult = {
         pullIndex: state.pullHistoryCount + 1,
         seedStep,
@@ -1113,8 +1197,8 @@ export function createStubEngine(initialSeed = 192401): DeadpressEngine {
         pressureApplied: totalPressure,
         pityValveBonus: state.cycle.pityValvePressure,
         pressureTargetGlyphId: totalPressure > 0 ? pressureTarget : null,
-        nearMissPatterns: [],
-        column5SlowRoll: false,
+        nearMissPatterns,
+        column5SlowRoll,
         patternHits: hits,
         totalImpressions: gained,
         redactedCount,
@@ -1276,7 +1360,7 @@ export function createStubEngine(initialSeed = 192401): DeadpressEngine {
       };
 
       const nextChops = Math.max(0, state.cycle.pendingGuillotineChops - 1);
-      state = {
+      const baseNext: GameState = {
         ...state,
         phase: incapacitated ? 'game_over' : nextChops > 0 ? 'guillotine_choice' : 'press_active',
         economy: {
@@ -1295,6 +1379,10 @@ export function createStubEngine(initialSeed = 192401): DeadpressEngine {
           canPurchase: !penalties.dumbwaiterPurchaseDisabled,
         },
       };
+      state =
+        !incapacitated && nextChops === 0 && baseNext.cycle.pullsRemaining === 0
+          ? advanceCycleState(baseNext)
+          : baseNext;
 
       pushTicker(
         'system',
@@ -1631,6 +1719,7 @@ export function createStubEngine(initialSeed = 192401): DeadpressEngine {
       seed = newSeed ?? seed + 1;
       rng = mulberry32(seed);
       seedStep = 0;
+      queueNearMiss = false;
       const preservedSettings = state.settings;
       state = {
         ...createInitialState(seed),
@@ -1640,5 +1729,49 @@ export function createStubEngine(initialSeed = 192401): DeadpressEngine {
     },
   };
 
-  return engine;
+  const controls: StubDebugControls = {
+    triggerProofCheckMiss: () => {
+      if (state.phase === 'game_over') return;
+      const checkIndex = Math.min(2, state.cycle.cycleNumber - 1);
+      const pendingChops = state.quota.proofChecks[checkIndex]?.fingerPenaltyOnMiss ?? 1;
+      state = {
+        ...state,
+        phase: 'guillotine_choice',
+        cycle: {
+          ...state.cycle,
+          pullsRemaining: 0,
+          currentCheckpointPassed: false,
+          guillotineArmed: true,
+          pendingGuillotineChops: pendingChops,
+        },
+      };
+      pushTicker(
+        'chief_editor',
+        'CHIEF EDITOR',
+        'PROOF CHECK MISSED [STUB QA]. SELECT LEFT OR RIGHT HAND FOR THE CLAMP.',
+        'danger',
+      );
+      for (const listener of listeners) {
+        listener.onProofCheckFailed?.(state.quota.proofChecks[checkIndex], pendingChops);
+      }
+      emitState();
+    },
+    forceNearMissNextPull: () => {
+      queueNearMiss = true;
+      pushTicker(
+        'system',
+        'STUB QA',
+        'COLUMN 5 SLOW-ROLL (65%) QUEUED — PRESS SPACE OR PULL LEVER.',
+        'warning',
+      );
+      emitState();
+    },
+  };
+
+  return { engine, controls };
+}
+
+/** Backwards-compatible Sprint 1 stub factory. */
+export function createStubEngine(initialSeed = 192401): DeadpressEngine {
+  return createStubEngineWithControls(initialSeed).engine;
 }

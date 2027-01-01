@@ -18,7 +18,7 @@ export interface WallLayoutBounds {
 export function computeWallBounds(width: number, height: number): WallLayoutBounds {
   const safeLeft = Math.max(88, Math.round(width * 0.07));
   const safeRight = width - safeLeft;
-  const safeTop = 66;
+  const safeTop = 74;
   const safeBottom = height - 58;
   const safeWidth = Math.max(320, safeRight - safeLeft);
   const safeHeight = Math.max(240, safeBottom - safeTop);
@@ -246,6 +246,16 @@ export function makeBrassButton(
   }
 
   return container;
+}
+
+import type { AudioBus } from '../audio/audioBus';
+
+/** Juice & post-process callbacks provided by `BunkerStage` to active scenes. */
+export interface StageJuiceHooks {
+  readonly audio: AudioBus;
+  triggerCameraJolt(pixels: number): void;
+  setCameraPitchOffset(offsetY: number): void;
+  triggerRedFlash(intensity: number): void;
 }
 
 /** Shared interface implemented by each of the 4 bunker wall scenes. */

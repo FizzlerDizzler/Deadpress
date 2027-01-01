@@ -1,16 +1,18 @@
-import { Application, Container } from 'pixi.js';
+import { Application, Container, Rectangle } from 'pixi.js';
+import type { AudioBus } from '../audio/audioBus';
 import {
   BUNKER_WALL_CLOCKWISE,
   type BunkerWall,
   type DeadpressEngine,
   type GameState,
 } from '../contracts';
+import { PrintBunkerFilter } from '../shaders/printBunkerFilter';
 import { HEX } from '../ui/palette';
 import { Wall1PressScene } from './Wall1PressScene';
 import { Wall2CrucibleScene } from './Wall2CrucibleScene';
 import { Wall3PneumaticScene } from './Wall3PneumaticScene';
 import { Wall4BreakerScene } from './Wall4BreakerScene';
-import type { BunkerWallScene } from './wallUtils';
+import type { BunkerWallScene, StageJuiceHooks } from './wallUtils';
 
 export interface WallNeighbors {
   readonly left: BunkerWall;
@@ -28,19 +30,31 @@ export function getWallNeighbors(wall: BunkerWall): WallNeighbors {
 }
 
 /**
- * Owns the PixiJS v8 Application and all 4 swivel bunker wall scenes.
+ * Owns the PixiJS v8 WebGL Application, `PrintBunkerFilter` post-processing,
+ * camera jolt / pitch / red-flash juice, and all 4 swivel bunker wall scenes.
  */
 export class BunkerStage {
   private readonly host: HTMLElement;
   private readonly engine: DeadpressEngine;
+  private readonly audio: AudioBus;
   private readonly app = new Application();
   private readonly viewport = new Container();
   private readonly scenes: Record<BunkerWall, BunkerWallScene>;
+  private bunkerFilter: PrintBunkerFilter | null = null;
+
   private activeWall: BunkerWall = 'press';
   private outgoingWall: BunkerWall | null = null;
   private transitionProgress = 1;
   private transitionDirection: -1 | 1 = 1;
   private transitionDurationSec = 0.22;
+
+  private shakeMagnitude = 0;
+  private shakeClock = 0;
+  private targetPitchY = 0;
+  private currentPitchY = 0;
+  private redFlash = 0;
+  private shaderClock = 0;
+
   private currentState: GameState;
   private onWallChange?: (wall: BunkerWall) => void;
   private resizeObserver: ResizeObserver | null = null;
@@ -51,14 +65,26 @@ export class BunkerStage {
   public constructor(
     host: HTMLElement,
     engine: DeadpressEngine,
+    audio: AudioBus,
     onWallChange?: (wall: BunkerWall) => void,
   ) {
     this.host = host;
     this.engine = engine;
+    this.audio = audio;
     this.onWallChange = onWallChange;
     this.currentState = engine.getState();
+
+    const juice: StageJuiceHooks = {
+      audio: this.audio,
+      triggerCameraJolt: (px) => this.triggerCameraJolt(px),
+      setCameraPitchOffset: (offsetY) => {
+        this.targetPitchY = offsetY;
+      },
+      triggerRedFlash: (intensity) => this.triggerRedFlash(intensity),
+    };
+
     this.scenes = {
-      press: new Wall1PressScene(this.engine),
+      press: new Wall1PressScene(this.engine, juice),
       crucible: new Wall2CrucibleScene(this.engine),
       pneumatic: new Wall3PneumaticScene(this.engine),
       breaker: new Wall4BreakerScene(this.engine),
@@ -75,6 +101,7 @@ export class BunkerStage {
       backgroundColor: HEX.charcoal,
       antialias: true,
       autoDensity: true,
+      preference: 'webgl',
       resolution: Math.min(window.devicePixelRatio || 1, 2),
     });
 
@@ -89,6 +116,15 @@ export class BunkerStage {
     this.host.appendChild(this.app.canvas);
 
     this.app.stage.addChild(this.viewport);
+    this.viewport.filterArea = new Rectangle(0, 0, this.width, this.height);
+    try {
+      this.bunkerFilter = new PrintBunkerFilter();
+      this.bunkerFilter.applySettings(this.currentState.settings);
+      this.syncFilters();
+    } catch {
+      this.bunkerFilter = null;
+    }
+
     for (const wall of BUNKER_WALL_CLOCKWISE) {
       const scene = this.scenes[wall];
       scene.view.visible = wall === this.activeWall;
@@ -107,6 +143,16 @@ export class BunkerStage {
       this.resizeObserver.observe(this.host);
     } else {
       window.addEventListener('resize', this.handleResize);
+    }
+  }
+
+  public triggerPullShortcut(): void {
+    if (this.activeWall !== 'press') return;
+    const pressScene = this.scenes.press;
+    if (pressScene instanceof Wall1PressScene) {
+      pressScene.requestPull();
+    } else {
+      this.engine.pullLever();
     }
   }
 
@@ -133,17 +179,43 @@ export class BunkerStage {
     this.transitionTo(wall, direction);
   }
 
+  public triggerCameraJolt(pixels: number): void {
+    const cap = this.currentState.settings.reducedFlashing ? 4 : 18;
+    this.shakeMagnitude = Math.min(cap, Math.max(this.shakeMagnitude, pixels));
+  }
+
+  public triggerRedFlash(intensity: number): void {
+    const clamped = Math.max(0, Math.min(1, intensity));
+    this.redFlash = Math.max(this.redFlash, clamped);
+    this.syncFilters();
+  }
+
   public renderState(state: GameState): void {
     this.currentState = state;
+    if (this.bunkerFilter) {
+      this.bunkerFilter.applySettings(state.settings);
+      this.syncFilters();
+    }
     if (!this.app.renderer) return;
     for (const wall of BUNKER_WALL_CLOCKWISE) {
       this.scenes[wall].update(state, this.width, this.height);
     }
   }
 
+  private syncFilters(): void {
+    if (!this.bunkerFilter) return;
+    this.bunkerFilter.redFlash = this.redFlash;
+    this.viewport.filters = this.bunkerFilter.isActive() ? [this.bunkerFilter] : null;
+  }
+
   private transitionTo(target: BunkerWall, direction: -1 | 1): void {
     if (target === this.activeWall) return;
     const instant = this.currentState.settings.reducedFlashing;
+
+    // Reset pitch tilt when leaving Wall 1
+    if (target !== 'press') {
+      this.targetPitchY = 0;
+    }
 
     if (this.outgoingWall && this.outgoingWall !== target) {
       this.scenes[this.outgoingWall].view.visible = false;
@@ -181,6 +253,7 @@ export class BunkerStage {
     this.width = nextW;
     this.height = nextH;
     this.app.renderer.resize(nextW, nextH);
+    this.viewport.filterArea = new Rectangle(0, 0, nextW, nextH);
     this.renderState(this.currentState);
     if (this.transitionProgress >= 1) {
       this.scenes[this.activeWall].view.x = 0;
@@ -188,6 +261,7 @@ export class BunkerStage {
   };
 
   private tick(deltaSec: number): void {
+    // 1. Horizontal wall swivel easing
     if (this.transitionProgress < 1 && this.outgoingWall) {
       this.transitionProgress = Math.min(
         1,
@@ -204,6 +278,34 @@ export class BunkerStage {
         this.scenes[this.outgoingWall].view.visible = false;
         this.scenes[this.outgoingWall].view.x = 0;
         this.outgoingWall = null;
+      }
+    }
+
+    // 2. Camera shake & downward Guillotine pitch damping
+    this.shakeClock += deltaSec;
+    this.currentPitchY += (this.targetPitchY - this.currentPitchY) * Math.min(1, deltaSec * 8);
+    let joltX = 0;
+    let joltY = 0;
+    if (this.shakeMagnitude > 0.1) {
+      joltX = Math.sin(this.shakeClock * 73) * this.shakeMagnitude;
+      joltY = Math.cos(this.shakeClock * 61) * this.shakeMagnitude * 0.7;
+      this.shakeMagnitude *= Math.pow(0.008, deltaSec);
+    } else {
+      this.shakeMagnitude = 0;
+    }
+    this.viewport.position.set(joltX, this.currentPitchY + joltY);
+
+    // 3. WebGL shader uniform updates
+    if (this.bunkerFilter) {
+      if (!this.currentState.settings.reducedFlashing) {
+        this.shaderClock += deltaSec;
+        this.bunkerFilter.time = this.shaderClock;
+      } else {
+        this.bunkerFilter.time = 0;
+      }
+      if (this.redFlash > 0.001) {
+        this.redFlash = Math.max(0, this.redFlash - deltaSec * 2.1);
+        this.syncFilters();
       }
     }
 

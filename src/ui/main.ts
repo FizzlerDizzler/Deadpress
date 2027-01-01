@@ -3,7 +3,7 @@ import { AudioBus } from '../audio/audioBus';
 import { BunkerStage } from '../scenes/BunkerStage';
 import { BunkerOverlay } from '../shaders/bunkerOverlay';
 import { HudOverlay } from './HudOverlay';
-import { createStubEngine } from './stubEngine';
+import { createStubEngineWithControls } from './stubEngine';
 
 async function bootstrap(): Promise<void> {
   const appRoot = document.getElementById('app');
@@ -15,25 +15,26 @@ async function bootstrap(): Promise<void> {
   stageHost.className = 'dp-stage-host';
   appRoot.appendChild(stageHost);
 
-  const engine = createStubEngine();
+  const { engine, controls } = createStubEngineWithControls();
   const audio = new AudioBus();
   const overlay = new BunkerOverlay(appRoot);
 
   let hud: HudOverlay | null = null;
 
-  const stage = new BunkerStage(stageHost, engine, (wall) => {
+  const stage = new BunkerStage(stageHost, engine, audio, (wall) => {
     hud?.setActiveWall(wall);
     audio.playSwivel();
   });
 
   await stage.init();
 
-  hud = new HudOverlay(appRoot, engine, {
+  hud = new HudOverlay(appRoot, engine, audio, {
     onSwivelLeft: () => stage.swivelLeft(),
     onSwivelRight: () => stage.swivelRight(),
     onSelectWall: (wall) => stage.goToWall(wall),
-    onPullShortcut: () => engine.pullLever(),
+    onPullShortcut: () => stage.triggerPullShortcut(),
     onUserGesture: () => audio.unlock(),
+    stubControls: controls,
   });
 
   const audioHooks = audio.createEngineHooks();
