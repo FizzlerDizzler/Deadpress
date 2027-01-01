@@ -1,0 +1,77 @@
+{
+  "glyphs": [
+    {
+      "id": "slug_dot",
+      "name": "Lead Period",
+      "symbol": ".",
+      "baseValue": 2,
+      "baseWeight": 22,
+      "kind": "standard",
+      "visualMotif": "Small stamped dot"
+    },
+    {
+      "id": "slug_sec",
+      "name": "Section Mark",
+      "symbol": "§",
+      "baseValue": 3,
+      "baseWeight": 18,
+      "kind": "standard",
+      "visualMotif": "Ornate double-S"
+    },
+    {
+      "id": "slug_cog",
+      "name": "Brass Cog",
+      "symbol": "⚙",
+      "baseValue": 4,
+      "baseWeight": 15,
+      "kind": "standard",
+      "visualMotif": "Industrial gear"
+    },
+    {
+      "id": "slug_amp",
+      "name": "Ampersand",
+      "symbol": "&",
+      "baseValue": 6,
+      "baseWeight": 12,
+      "kind": "standard",
+      "visualMotif": "Heavy serif &"
+    },
+    {
+      "id": "slug_dag",
+      "name": "Obelisk",
+      "symbol": "†",
+      "baseValue": 8,
+      "baseWeight": 10,
+      "kind": "standard",
+      "visualMotif": "Printer's dagger mark"
+    },
+    {
+      "id": "slug_eye",
+      "name": "Editorial Eye",
+      "symbol": "◉",
+      "baseValue": 12,
+      "baseWeight": 7,
+      "kind": "standard",
+      "visualMotif": "Engraved halftone eye"
+    },
+    {
+      "id": "slug_crown",
+      "name": "Masthead Seal",
+      "symbol": "✦",
+      "baseValue": 20,
+      "baseWeight": 4,
+      "kind": "standard",
+      "visualMotif": "Art-Deco sunburst seal"
+    },
+    {
+      "id": "hazard_red",
+      "name": "Redacted Bar",
+      "symbol": "███",
+      "baseValue": 0,
+      "baseWeight": 2,
+      "kind": "hazard",
+      "visualMotif": "Thick black ink smear",
+      "colorHex": "#C1121F"
+    }
+  ]
+}

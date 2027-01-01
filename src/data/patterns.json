@@ -1,0 +1,874 @@
+{
+  "patterns": [
+    {
+      "id": "row_3",
+      "name": "Row of 3",
+      "description": "Any 3 horizontally adjacent matching glyphs.",
+      "multiplier": 1,
+      "cellCount": 3,
+      "shapes": [
+        [
+          {
+            "col": 0,
+            "row": 0
+          },
+          {
+            "col": 1,
+            "row": 0
+          },
+          {
+            "col": 2,
+            "row": 0
+          }
+        ],
+        [
+          {
+            "col": 1,
+            "row": 0
+          },
+          {
+            "col": 2,
+            "row": 0
+          },
+          {
+            "col": 3,
+            "row": 0
+          }
+        ],
+        [
+          {
+            "col": 2,
+            "row": 0
+          },
+          {
+            "col": 3,
+            "row": 0
+          },
+          {
+            "col": 4,
+            "row": 0
+          }
+        ],
+        [
+          {
+            "col": 0,
+            "row": 1
+          },
+          {
+            "col": 1,
+            "row": 1
+          },
+          {
+            "col": 2,
+            "row": 1
+          }
+        ],
+        [
+          {
+            "col": 1,
+            "row": 1
+          },
+          {
+            "col": 2,
+            "row": 1
+          },
+          {
+            "col": 3,
+            "row": 1
+          }
+        ],
+        [
+          {
+            "col": 2,
+            "row": 1
+          },
+          {
+            "col": 3,
+            "row": 1
+          },
+          {
+            "col": 4,
+            "row": 1
+          }
+        ],
+        [
+          {
+            "col": 0,
+            "row": 2
+          },
+          {
+            "col": 1,
+            "row": 2
+          },
+          {
+            "col": 2,
+            "row": 2
+          }
+        ],
+        [
+          {
+            "col": 1,
+            "row": 2
+          },
+          {
+            "col": 2,
+            "row": 2
+          },
+          {
+            "col": 3,
+            "row": 2
+          }
+        ],
+        [
+          {
+            "col": 2,
+            "row": 2
+          },
+          {
+            "col": 3,
+            "row": 2
+          },
+          {
+            "col": 4,
+            "row": 2
+          }
+        ]
+      ],
+      "cascadeOrder": 1
+    },
+    {
+      "id": "col_3",
+      "name": "Full Column",
+      "description": "Any full vertical column of 3 matching glyphs.",
+      "multiplier": 1.2,
+      "cellCount": 3,
+      "shapes": [
+        [
+          {
+            "col": 0,
+            "row": 0
+          },
+          {
+            "col": 0,
+            "row": 1
+          },
+          {
+            "col": 0,
+            "row": 2
+          }
+        ],
+        [
+          {
+            "col": 1,
+            "row": 0
+          },
+          {
+            "col": 1,
+            "row": 1
+          },
+          {
+            "col": 1,
+            "row": 2
+          }
+        ],
+        [
+          {
+            "col": 2,
+            "row": 0
+          },
+          {
+            "col": 2,
+            "row": 1
+          },
+          {
+            "col": 2,
+            "row": 2
+          }
+        ],
+        [
+          {
+            "col": 3,
+            "row": 0
+          },
+          {
+            "col": 3,
+            "row": 1
+          },
+          {
+            "col": 3,
+            "row": 2
+          }
+        ],
+        [
+          {
+            "col": 4,
+            "row": 0
+          },
+          {
+            "col": 4,
+            "row": 1
+          },
+          {
+            "col": 4,
+            "row": 2
+          }
+        ]
+      ],
+      "cascadeOrder": 2
+    },
+    {
+      "id": "diag_3",
+      "name": "Diagonal 3",
+      "description": "Any 3-cell diagonal of matching glyphs.",
+      "multiplier": 1.5,
+      "cellCount": 3,
+      "shapes": [
+        [
+          {
+            "col": 0,
+            "row": 0
+          },
+          {
+            "col": 1,
+            "row": 1
+          },
+          {
+            "col": 2,
+            "row": 2
+          }
+        ],
+        [
+          {
+            "col": 0,
+            "row": 2
+          },
+          {
+            "col": 1,
+            "row": 1
+          },
+          {
+            "col": 2,
+            "row": 0
+          }
+        ],
+        [
+          {
+            "col": 1,
+            "row": 0
+          },
+          {
+            "col": 2,
+            "row": 1
+          },
+          {
+            "col": 3,
+            "row": 2
+          }
+        ],
+        [
+          {
+            "col": 1,
+            "row": 2
+          },
+          {
+            "col": 2,
+            "row": 1
+          },
+          {
+            "col": 3,
+            "row": 0
+          }
+        ],
+        [
+          {
+            "col": 2,
+            "row": 0
+          },
+          {
+            "col": 3,
+            "row": 1
+          },
+          {
+            "col": 4,
+            "row": 2
+          }
+        ],
+        [
+          {
+            "col": 2,
+            "row": 2
+          },
+          {
+            "col": 3,
+            "row": 1
+          },
+          {
+            "col": 4,
+            "row": 0
+          }
+        ]
+      ],
+      "cascadeOrder": 3
+    },
+    {
+      "id": "row_4",
+      "name": "Row of 4",
+      "description": "Any 4 horizontally adjacent matching glyphs.",
+      "multiplier": 2,
+      "cellCount": 4,
+      "shapes": [
+        [
+          {
+            "col": 0,
+            "row": 0
+          },
+          {
+            "col": 1,
+            "row": 0
+          },
+          {
+            "col": 2,
+            "row": 0
+          },
+          {
+            "col": 3,
+            "row": 0
+          }
+        ],
+        [
+          {
+            "col": 1,
+            "row": 0
+          },
+          {
+            "col": 2,
+            "row": 0
+          },
+          {
+            "col": 3,
+            "row": 0
+          },
+          {
+            "col": 4,
+            "row": 0
+          }
+        ],
+        [
+          {
+            "col": 0,
+            "row": 1
+          },
+          {
+            "col": 1,
+            "row": 1
+          },
+          {
+            "col": 2,
+            "row": 1
+          },
+          {
+            "col": 3,
+            "row": 1
+          }
+        ],
+        [
+          {
+            "col": 1,
+            "row": 1
+          },
+          {
+            "col": 2,
+            "row": 1
+          },
+          {
+            "col": 3,
+            "row": 1
+          },
+          {
+            "col": 4,
+            "row": 1
+          }
+        ],
+        [
+          {
+            "col": 0,
+            "row": 2
+          },
+          {
+            "col": 1,
+            "row": 2
+          },
+          {
+            "col": 2,
+            "row": 2
+          },
+          {
+            "col": 3,
+            "row": 2
+          }
+        ],
+        [
+          {
+            "col": 1,
+            "row": 2
+          },
+          {
+            "col": 2,
+            "row": 2
+          },
+          {
+            "col": 3,
+            "row": 2
+          },
+          {
+            "col": 4,
+            "row": 2
+          }
+        ]
+      ],
+      "cascadeOrder": 4
+    },
+    {
+      "id": "corner_4",
+      "name": "Four Corners",
+      "description": "All 4 outer corners of the 5×3 sheet.",
+      "multiplier": 2.5,
+      "cellCount": 4,
+      "shapes": [
+        [
+          {
+            "col": 0,
+            "row": 0
+          },
+          {
+            "col": 4,
+            "row": 0
+          },
+          {
+            "col": 0,
+            "row": 2
+          },
+          {
+            "col": 4,
+            "row": 2
+          }
+        ]
+      ],
+      "cascadeOrder": 5
+    },
+    {
+      "id": "row_5",
+      "name": "Full Line",
+      "description": "Full horizontal row of 5 matching glyphs.",
+      "multiplier": 3.5,
+      "cellCount": 5,
+      "shapes": [
+        [
+          {
+            "col": 0,
+            "row": 0
+          },
+          {
+            "col": 1,
+            "row": 0
+          },
+          {
+            "col": 2,
+            "row": 0
+          },
+          {
+            "col": 3,
+            "row": 0
+          },
+          {
+            "col": 4,
+            "row": 0
+          }
+        ],
+        [
+          {
+            "col": 0,
+            "row": 1
+          },
+          {
+            "col": 1,
+            "row": 1
+          },
+          {
+            "col": 2,
+            "row": 1
+          },
+          {
+            "col": 3,
+            "row": 1
+          },
+          {
+            "col": 4,
+            "row": 1
+          }
+        ],
+        [
+          {
+            "col": 0,
+            "row": 2
+          },
+          {
+            "col": 1,
+            "row": 2
+          },
+          {
+            "col": 2,
+            "row": 2
+          },
+          {
+            "col": 3,
+            "row": 2
+          },
+          {
+            "col": 4,
+            "row": 2
+          }
+        ]
+      ],
+      "cascadeOrder": 6
+    },
+    {
+      "id": "cross_5",
+      "name": "Plus Cross",
+      "description": "Plus-sign (+) of 5 matching cells.",
+      "multiplier": 4,
+      "cellCount": 5,
+      "shapes": [
+        [
+          {
+            "col": 1,
+            "row": 0
+          },
+          {
+            "col": 0,
+            "row": 1
+          },
+          {
+            "col": 1,
+            "row": 1
+          },
+          {
+            "col": 2,
+            "row": 1
+          },
+          {
+            "col": 1,
+            "row": 2
+          }
+        ],
+        [
+          {
+            "col": 2,
+            "row": 0
+          },
+          {
+            "col": 1,
+            "row": 1
+          },
+          {
+            "col": 2,
+            "row": 1
+          },
+          {
+            "col": 3,
+            "row": 1
+          },
+          {
+            "col": 2,
+            "row": 2
+          }
+        ],
+        [
+          {
+            "col": 3,
+            "row": 0
+          },
+          {
+            "col": 2,
+            "row": 1
+          },
+          {
+            "col": 3,
+            "row": 1
+          },
+          {
+            "col": 4,
+            "row": 1
+          },
+          {
+            "col": 3,
+            "row": 2
+          }
+        ]
+      ],
+      "cascadeOrder": 7
+    },
+    {
+      "id": "zig_5",
+      "name": "Zig-Zag 5",
+      "description": "V or inverted-V across 5 columns.",
+      "multiplier": 4.5,
+      "cellCount": 5,
+      "shapes": [
+        [
+          {
+            "col": 0,
+            "row": 0
+          },
+          {
+            "col": 1,
+            "row": 1
+          },
+          {
+            "col": 2,
+            "row": 2
+          },
+          {
+            "col": 3,
+            "row": 1
+          },
+          {
+            "col": 4,
+            "row": 0
+          }
+        ],
+        [
+          {
+            "col": 0,
+            "row": 2
+          },
+          {
+            "col": 1,
+            "row": 1
+          },
+          {
+            "col": 2,
+            "row": 0
+          },
+          {
+            "col": 3,
+            "row": 1
+          },
+          {
+            "col": 4,
+            "row": 2
+          }
+        ]
+      ],
+      "cascadeOrder": 8
+    },
+    {
+      "id": "x_5",
+      "name": "X-Cross",
+      "description": "Full 5-cell X-cross in a 3×3 window.",
+      "multiplier": 5,
+      "cellCount": 5,
+      "shapes": [
+        [
+          {
+            "col": 0,
+            "row": 0
+          },
+          {
+            "col": 2,
+            "row": 0
+          },
+          {
+            "col": 1,
+            "row": 1
+          },
+          {
+            "col": 0,
+            "row": 2
+          },
+          {
+            "col": 2,
+            "row": 2
+          }
+        ],
+        [
+          {
+            "col": 1,
+            "row": 0
+          },
+          {
+            "col": 3,
+            "row": 0
+          },
+          {
+            "col": 2,
+            "row": 1
+          },
+          {
+            "col": 1,
+            "row": 2
+          },
+          {
+            "col": 3,
+            "row": 2
+          }
+        ],
+        [
+          {
+            "col": 2,
+            "row": 0
+          },
+          {
+            "col": 4,
+            "row": 0
+          },
+          {
+            "col": 3,
+            "row": 1
+          },
+          {
+            "col": 2,
+            "row": 2
+          },
+          {
+            "col": 4,
+            "row": 2
+          }
+        ]
+      ],
+      "cascadeOrder": 9
+    },
+    {
+      "id": "frame_10",
+      "name": "Perimeter Frame",
+      "description": "Outer perimeter ring of the 5×3 sheet.",
+      "multiplier": 7,
+      "cellCount": 12,
+      "shapes": [
+        [
+          {
+            "col": 0,
+            "row": 0
+          },
+          {
+            "col": 0,
+            "row": 1
+          },
+          {
+            "col": 0,
+            "row": 2
+          },
+          {
+            "col": 1,
+            "row": 0
+          },
+          {
+            "col": 1,
+            "row": 2
+          },
+          {
+            "col": 2,
+            "row": 0
+          },
+          {
+            "col": 2,
+            "row": 2
+          },
+          {
+            "col": 3,
+            "row": 0
+          },
+          {
+            "col": 3,
+            "row": 2
+          },
+          {
+            "col": 4,
+            "row": 0
+          },
+          {
+            "col": 4,
+            "row": 1
+          },
+          {
+            "col": 4,
+            "row": 2
+          }
+        ]
+      ],
+      "cascadeOrder": 10
+    },
+    {
+      "id": "masthead_15",
+      "name": "Full Masthead",
+      "description": "Full 5×3 sheet, all 15 cells identical.",
+      "multiplier": 12,
+      "cellCount": 15,
+      "shapes": [
+        [
+          {
+            "col": 0,
+            "row": 0
+          },
+          {
+            "col": 0,
+            "row": 1
+          },
+          {
+            "col": 0,
+            "row": 2
+          },
+          {
+            "col": 1,
+            "row": 0
+          },
+          {
+            "col": 1,
+            "row": 1
+          },
+          {
+            "col": 1,
+            "row": 2
+          },
+          {
+            "col": 2,
+            "row": 0
+          },
+          {
+            "col": 2,
+            "row": 1
+          },
+          {
+            "col": 2,
+            "row": 2
+          },
+          {
+            "col": 3,
+            "row": 0
+          },
+          {
+            "col": 3,
+            "row": 1
+          },
+          {
+            "col": 3,
+            "row": 2
+          },
+          {
+            "col": 4,
+            "row": 0
+          },
+          {
+            "col": 4,
+            "row": 1
+          },
+          {
+            "col": 4,
+            "row": 2
+          }
+        ]
+      ],
+      "cascadeOrder": 11
+    }
+  ]
+}
