@@ -19,8 +19,8 @@ describe('integration rules', () => {
     const state = run.getState();
     expect(state.phase).toBe('cycle_select');
     expect(state.tickerLog.length).toBeGreaterThan(0);
-    expect(state.cycle.pullsTotal).toBe(7);
-    expect(state.cycle.availableModes.map((m) => m.pulls)).toEqual([7, 4]);
+    expect(state.cycle.pullsTotal).toBe(6);
+    expect(state.cycle.availableModes.map((m) => m.pulls)).toEqual([6, 4]);
     expect(state.dumbwaiter.offers).toHaveLength(3);
     expect(state.dumbwaiter.canPurchase).toBe(false);
   });

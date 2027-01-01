@@ -28,6 +28,8 @@ import {
 } from '../contracts/types';
 import { DIE_CATALOG, DIE_LIST, GLYPH_CATALOG, PATTERN_CATALOG, QUOTAS, SHOP, getDie } from './catalog';
 import { makeTickerMessage, pickTickerLine, type TickerPool } from './ticker';
+import { composeHeadline } from './headline';
+import type { EditorTrigger, HeadlineReveal, JamEngineEvents, JamRunSnapshot } from './jamTypes';
 import type { TickerMessage, TickerSpeaker } from '../contracts/types';
 import {
   applyBloodInkRate,
@@ -245,6 +247,8 @@ function effectAmount(
 export interface RunManager extends DeadpressEngine {
   grantDie(dieId: string): boolean;
   startNextCycle(mode?: CycleMode): void;
+  subscribeJam(events: JamEngineEvents): () => void;
+  getJamSnapshot(): JamRunSnapshot;
 }
 
 export function createRunManager(initialSeed = 192401): RunManager {
@@ -260,8 +264,12 @@ export function createRunManager(initialSeed = 192401): RunManager {
   let shopOpen = false;
   let cylinderPressureBonus = 0;
   let cylinderEditionBonus = 0;
+  let editionHits: ScoringPatternHit[] = [];
+  let lastHeadline: HeadlineReveal | null = null;
   let state: GameState = createInitialState(seed);
   const listeners = new Set<EngineEvents>();
+  const jamListeners = new Set<JamEngineEvents>();
+  const jamRuleset = QUOTAS.jamRuleset !== false;
 
   function emit(): void {
     for (const listener of listeners) listener.onStateChanged?.(state);
@@ -323,6 +331,34 @@ export function createRunManager(initialSeed = 192401): RunManager {
     );
     state = { ...state, tickerLog: [...state.tickerLog.slice(-15), msg] };
     for (const listener of listeners) listener.onTickerMessage?.(msg);
+  }
+
+  function emitEditor(
+    trigger: EditorTrigger,
+    tone: 'neutral' | 'warning' | 'danger' | 'whisper' | 'triumph' = 'danger',
+  ): void {
+    const before = tickerSeq;
+    pushTicker('chief_editor', 'CHIEF EDITOR', trigger, tone);
+    const text = state.tickerLog[state.tickerLog.length - 1]?.text ?? '';
+    void before;
+    for (const listener of jamListeners) {
+      listener.onEditorLine?.({ trigger, text, tone });
+    }
+  }
+
+  function revealHeadline(): void {
+    lastHeadline = composeHeadline(rng, state.editionNumber, editionHits);
+    editionHits = [];
+    pushTicker('chief_editor', 'FRONT PAGE', 'jamWin', 'triumph');
+    state = {
+      ...state,
+      tickerLog: [
+        ...state.tickerLog.slice(-15),
+        makeTickerMessage(tickerSeq + 1, 'chief_editor', 'FRONT PAGE', lastHeadline.headline, 'triumph'),
+      ],
+    };
+    tickerSeq += 1;
+    for (const listener of jamListeners) listener.onHeadlineReveal?.(lastHeadline);
   }
 
   function openShop(): void {
@@ -532,6 +568,9 @@ export function createRunManager(initialSeed = 192401): RunManager {
         spent: target,
         target,
       });
+      if (banked - target <= Math.max(4, Math.round(target * 0.08))) {
+        emitEditor('quota_barely', 'warning');
+      }
       openShop();
       if (editionClear) advanceEdition();
       return;
@@ -554,12 +593,25 @@ export function createRunManager(initialSeed = 192401): RunManager {
       },
     };
     pushTicker('chief_editor', 'CHIEF EDITOR', 'proofFail', 'danger', { target });
+    for (const listener of jamListeners) {
+      listener.onHandChoiceRequired?.({
+        pendingChops: penalty,
+        leftFingers: state.hands.effectiveLeftFingers,
+        rightFingers: state.hands.effectiveRightFingers,
+      });
+    }
   }
 
   function advanceEdition(): void {
     const nextEdition = state.editionNumber + 1;
+      revealHeadline();
     if (nextEdition > state.totalEditions) {
-      state = { ...state, phase: 'true_ending' };
+      if (jamRuleset) {
+        state = { ...state, phase: 'true_ending' };
+        pushTicker('chief_editor', 'CHIEF EDITOR', 'jamWin', 'triumph');
+      } else {
+        state = { ...state, phase: 'true_ending' };
+      }
       return;
     }
     const quota = makeQuota(nextEdition);
@@ -645,6 +697,21 @@ export function createRunManager(initialSeed = 192401): RunManager {
       };
     },
 
+    subscribeJam: (events) => {
+      jamListeners.add(events);
+      return () => {
+        jamListeners.delete(events);
+      };
+    },
+
+    getJamSnapshot: () => ({
+      jamRuleset,
+      awaitingHandChoice: state.phase === 'guillotine_choice',
+      lastHeadline,
+      leftFingers: state.hands.effectiveLeftFingers,
+      rightFingers: state.hands.effectiveRightFingers,
+    }),
+
     selectCycleMode: (mode) => {
       if (state.phase === 'game_over' || state.phase === 'true_ending' || state.phase === 'guillotine_choice') {
         return;
@@ -720,6 +787,7 @@ export function createRunManager(initialSeed = 192401): RunManager {
         }
         state = { ...state, lastPull: result };
         pushTicker('system', 'IMPRESSION LEVER', 'jam', 'warning');
+        emitEditor('jam', 'warning');
         emit();
         return result;
       }
@@ -789,6 +857,9 @@ export function createRunManager(initialSeed = 192401): RunManager {
           target: state.cycle.currentCheckpointTarget,
         });
       }
+      if (!finalResult.leverJammed && finalResult.column5SlowRoll) emitEditor('near_miss', 'warning');
+      if (!finalResult.leverJammed && finalResult.totalImpressions >= 40) emitEditor('big_hit', 'triumph');
+      if (!wipe) editionHits.push(...finalResult.patternHits);
 
       if (pullsRemaining <= 0) {
         const passed = state.cycle.bankedImpressions + state.cycle.unbankedImpressions >= state.cycle.currentCheckpointTarget;
@@ -841,6 +912,7 @@ export function createRunManager(initialSeed = 192401): RunManager {
         listener.onFingerSevered?.(chosen, cut.digit, state.hands);
       }
       pushTicker('system', 'GUILLOTINE CLAMP', 'fingerLoss', 'danger');
+      emitEditor('finger_lost', 'danger');
       afterGuillotine();
       if (state.phase === 'game_over' || state.phase === 'true_ending') {
         for (const listener of listeners) listener.onRunEnded?.(state.phase, state);
@@ -950,6 +1022,7 @@ export function createRunManager(initialSeed = 192401): RunManager {
       };
       refreshLocks();
       pushTicker('system', 'DUMBWAITER', 'shopBuy', 'neutral');
+      emitEditor('shop_buy', 'neutral');
       for (const listener of listeners) listener.onDumbwaiterPurchased?.(soldOffer);
       emit();
     },
@@ -981,6 +1054,7 @@ export function createRunManager(initialSeed = 192401): RunManager {
     },
 
     selectDispatchNode: (nodeId) => {
+      if (jamRuleset) return;
       const node = state.dispatchBoard.nodes.find((n) => n.id === nodeId);
       if (!node) return;
       const selected: DispatchNode = { ...node, visited: true, available: false };
@@ -997,6 +1071,7 @@ export function createRunManager(initialSeed = 192401): RunManager {
     },
 
     inspectBrassPlate: () => {
+      if (jamRuleset) return;
       state = {
         ...state,
         bunkerPuzzle: {
@@ -1010,6 +1085,7 @@ export function createRunManager(initialSeed = 192401): RunManager {
     },
 
     toggleBreakerFuse: (slotIndex) => {
+      if (jamRuleset) return;
       const fuseSlots = state.bunkerPuzzle.fuseSlots.map((slot) =>
         slot.slotIndex === slotIndex
           ? {
@@ -1025,6 +1101,7 @@ export function createRunManager(initialSeed = 192401): RunManager {
     },
 
     openArchiveDrawer: (drawerId) => {
+      if (jamRuleset) return;
       const archiveDrawers = state.bunkerPuzzle.archiveDrawers.map((drawer) =>
         drawer.drawerId === drawerId && !drawer.locked ? { ...drawer, opened: true } : drawer,
       );
@@ -1034,6 +1111,7 @@ export function createRunManager(initialSeed = 192401): RunManager {
     },
 
     armFinalOverride: () => {
+      if (jamRuleset) return;
       state = {
         ...state,
         bunkerPuzzle: { ...state.bunkerPuzzle, finalOverrideArmed: true },
@@ -1060,7 +1138,10 @@ export function createRunManager(initialSeed = 192401): RunManager {
       shopOpen = false;
       cylinderPressureBonus = 0;
       cylinderEditionBonus = 0;
+      editionHits = [];
+      lastHeadline = null;
       state = createInitialState(seed);
+      emitEditor('run_start', 'warning');
       emit();
     },
 

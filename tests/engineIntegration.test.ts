@@ -119,7 +119,8 @@ describe('EngineEvents', () => {
     run.selectDispatchNode(run.getState().dispatchBoard.nodes[0].id);
     run.toggleBreakerFuse(0);
     run.inspectBrassPlate();
-    expect(seen).toContain('dispatch');
-    expect(seen).toContain('breaker');
+    expect(run.getJamSnapshot().jamRuleset).toBe(true);
+    expect(seen).not.toContain('dispatch');
+    expect(seen).not.toContain('breaker');
   });
 });

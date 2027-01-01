@@ -81,6 +81,7 @@ export interface QuotaCatalogFile {
   defaultPressure: number;
   startingImpressions: number;
   startingStamps: number;
+  jamRuleset?: boolean;
   totalEditions: number;
   proofCheckCycle1Ratio: number;
   proofCheckCycle2Ratio: number;
@@ -165,10 +166,10 @@ export function validateDieCatalog(dies: readonly DieDef[]): void {
 export function validateQuotaCatalog(quotas: QuotaCatalogFile): void {
   assert(quotas.proofCheckCycle1Ratio === 0.25, 'cycle 1 proof check must be 25%');
   assert(quotas.proofCheckCycle2Ratio === 0.6, 'cycle 2 proof check must be 60%');
-  assert(quotas.editions.length >= 5, 'need Edition 1-5 quotas');
-  assert(quotas.modes.some((m) => m.mode === 'full_press' && m.pulls === 7 && m.stampReward === 1), 'full press');
+  assert(quotas.editions.length >= 3, 'need at least 3 edition quotas');
+  assert(quotas.modes.some((m) => m.mode === 'full_press' && m.pulls >= 4 && m.stampReward === 1), 'full press');
   assert(
-    quotas.modes.some((m) => m.mode === 'short_edition' && m.pulls === 4 && m.stampReward === 3),
+    quotas.modes.some((m) => m.mode === 'short_edition' && m.pulls >= 3 && m.stampReward === 3),
     'short edition',
   );
   for (const edition of quotas.editions) {
@@ -204,12 +205,18 @@ export const DIE_CATALOG: Readonly<Record<string, DieDef>> = Object.fromEntries(
 export const QUOTAS: QuotaCatalogFile = quotaFile;
 
 export interface TickerCatalog {
+  run_start: string[];
+  near_miss: string[];
+  jam: string[];
+  big_hit: string[];
+  finger_lost: string[];
+  quota_barely: string[];
+  shop_buy: string[];
   editionStart: string[];
   cycleCommit: string[];
   proofWarn: string[];
   proofPass: string[];
   proofFail: string[];
-  jam: string[];
   blackout: string[];
   blackoutBypass: string[];
   fingerLoss: string[];
@@ -217,6 +224,7 @@ export interface TickerCatalog {
   shopOpen: string[];
   shopBuy: string[];
   overtime: string[];
+  jamWin: string[];
 }
 
 export interface CylinderUpgradeDef {

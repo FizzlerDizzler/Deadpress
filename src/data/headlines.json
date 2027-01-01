@@ -1,0 +1,31 @@
+{
+  "templates": [
+    "{adj} {noun} {verb} {object} — {place} {verb2} {object2}",
+    "{place} DENIES {noun}; {adj} {object} DECLARED OFFICIAL",
+    "CITY CELEBRATES {object} WHILE {noun} {verb} THE {place}"
+  ],
+  "glyphs": {
+    "slug_dot": { "nouns": ["PERIOD", "SPECK", "FULL STOP"], "objects": ["INK", "MARGIN", "SILENCE"] },
+    "slug_sec": { "nouns": ["CLAUSE", "FOOTNOTE", "SECTION"], "objects": ["BYLAW", "DECREE", "AMENDMENT"] },
+    "slug_cog": { "nouns": ["GEAR", "FLYWHEEL", "PISTON"], "objects": ["SHIFT", "QUOTA", "OVERTIME"] },
+    "slug_amp": { "nouns": ["AMPERSAND", "ALLIANCE", "PACT"], "objects": ["SOUP", "RATIONS", "PARADE"] },
+    "slug_dag": { "nouns": ["DAGGER", "OBELISK", "ERRATUM"], "objects": ["CENSOR", "PROOF", "SCANDAL"] },
+    "slug_eye": { "nouns": ["EDITOR", "WITNESS", "INSPECTOR"], "objects": ["GAZE", "AUDIT", "RUMOR"] },
+    "slug_crown": { "nouns": ["MAYOR", "PREFECT", "COMMISSION"], "objects": ["SEAL", "BANNER", "ANTHEM"] },
+    "hazard_red": { "nouns": ["CENSOR", "REDACTOR", "CLERK"], "objects": ["BAR", "SMEAR", "BLACKOUT"] }
+  },
+  "patterns": {
+    "row_3": { "verbs": ["DENIES", "FILES", "STAMPS"], "places": ["CITY DESK", "NIGHT WIRE"] },
+    "col_3": { "verbs": ["STACKS", "LOCKS", "FILES"], "places": ["COLUMN HALL", "TYPE LOFT"] },
+    "diag_3": { "verbs": ["SLANTS", "CUTS", "VEERS"], "places": ["SIDE ALLEY", "PROOF ROOM"] },
+    "row_4": { "verbs": ["PARADES", "MARCHES", "LINES"], "places": ["BROADSHEET", "AVENUE"] },
+    "corner_4": { "verbs": ["CORNERS", "FRAMES", "PINS"], "places": ["FOUR WARDS", "OLD QUARTER"] },
+    "row_5": { "verbs": ["OCCUPIES", "SEALS", "CLAIMS"], "places": ["FULL LINE", "FRONT PAGE"] },
+    "cross_5": { "verbs": ["CROSSES", "BLOCKS", "MARKS"], "places": ["CROSSING", "JUNCTION"] },
+    "zig_5": { "verbs": ["ZIGZAGS", "DODGES", "WEAVES"], "places": ["BACK STAIRS", "INK LANE"] },
+    "x_5": { "verbs": ["CANCELS", "X-ES", "STRIKES"], "places": ["DEAD COLUMN", "CUT DESK"] },
+    "frame_10": { "verbs": ["SURROUNDS", "BORDERS", "FENCES"], "places": ["CITY LIMITS", "PRESS YARD"] },
+    "masthead_15": { "verbs": ["CROWNS", "HEADLINES", "SEALS"], "places": ["MASTHEAD", "FINAL EDITION"] }
+  },
+  "adjectives": ["URGENT", "OFFICIAL", "UNCONFIRMED", "GLORIOUS", "DAMP", "EMERGENCY"]
+}
