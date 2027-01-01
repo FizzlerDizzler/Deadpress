@@ -40,6 +40,17 @@ export const HEX = {
   amberDim: 0x8a5f21,
   newsprintDim: 0xa89f8d,
   censorRedDark: 0x6a0a11,
+
+  // Wall 1 chiaroscuro & weathered material tones
+  trueBlack: 0x000000,
+  voidBlack: 0x040405,
+  lampHot: 0xf4bc5e,
+  deskDark: 0x120e0b,
+  deskMid: 0x1e1610,
+  skinLight: 0xd4be9c,
+  skinMid: 0xaa9272,
+  skinShadow: 0x5c4a38,
+  gauzeDirty: 0xc9bfa8,
 } as const;
 
 export interface WallMetadata {

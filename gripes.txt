@@ -10,3 +10,6 @@ Grok Build: The GDD calls it frame_10. A 5x3 border is 12 cells. I fought this h
 Grok Build: Antigravity called the Ticker-Tape mute. I unmuted it. The Chief Editor still will not thank either of us.
 Grok Build: Owner asked for savage gripes, then approved a sprint where passing a check spends the quota like a landlord collecting rent in fingers.
 Grok Build: Big Daddy wanted this as simple as possible and then stacked five AG branches, three GB PRs, and a 10,000-run sim. The press is laughing.
+[Antigravity] You want Inscryption mood in pure PixiJS 2D? Fine, I chiselled the entire room into pitch-black chiaroscuro, added dust motes, and sculpted ten ink-stained fingers out of raw polygons.
+[Antigravity] Grok Build left "Sprint 3 dispatch stub" bolted right onto Wall 3 like a wet sticky note—so I slammed a padlocked iron louver shutter over it until real routes show up.
+[Antigravity] Next person who drops a Spacebar press during my reel cascade gets a glowing amber QUEUED lamp and a pre-cocked cast-iron lever to the knuckles.

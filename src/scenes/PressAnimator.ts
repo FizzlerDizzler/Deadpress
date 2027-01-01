@@ -153,9 +153,11 @@ export class PressAnimator {
       const cx = geom.x + col * (geom.colW + geom.colGap);
       const isHeld = state.cycle.heldColumns[col];
 
-      // Column window frame
+      // Column window frame (deep cast-iron cylinder recess)
       const frame = new Graphics();
       frame
+        .roundRect(cx - 2, geom.cellAreaY - 2, geom.colW + 4, geom.cellAreaH + 4, 4)
+        .fill({ color: HEX.trueBlack })
         .roundRect(cx, geom.cellAreaY, geom.colW, geom.cellAreaH, 3)
         .fill({ color: HEX.ironDark })
         .stroke({ color: isHeld ? HEX.amber : HEX.brass, width: isHeld ? 2 : 1.5 });
@@ -172,6 +174,34 @@ export class PressAnimator {
       strip.mask = mask;
       strip.position.set(cx, geom.cellAreaY);
       this.view.addChild(strip);
+
+      // 3D cylindrical metal drum shading overlay (dark side cheeks + top/bottom roll-off)
+      const drumShade = new Graphics();
+      const sideW = Math.max(8, Math.round(geom.colW * 0.14));
+      drumShade
+        .rect(cx + 2, geom.cellAreaY + 2, sideW, geom.cellAreaH - 4)
+        .fill({ color: HEX.trueBlack, alpha: 0.42 });
+      drumShade
+        .rect(cx + geom.colW - sideW - 2, geom.cellAreaY + 2, sideW, geom.cellAreaH - 4)
+        .fill({ color: HEX.trueBlack, alpha: 0.46 });
+      // Subtle specular center band running down curved cylinder
+      drumShade
+        .rect(cx + Math.round(geom.colW * 0.34), geom.cellAreaY + 2, Math.round(geom.colW * 0.24), geom.cellAreaH - 4)
+        .fill({ color: HEX.lampHot, alpha: 0.045 });
+      // Top & bottom curved roll-off shadows
+      const rollH = Math.max(14, Math.round(geom.cellAreaH * 0.14));
+      drumShade
+        .rect(cx + 2, geom.cellAreaY + 2, geom.colW - 4, rollH)
+        .fill({ color: HEX.trueBlack, alpha: 0.42 });
+      drumShade
+        .rect(cx + 2, geom.cellAreaY + geom.cellAreaH - rollH - 2, geom.colW - 4, rollH)
+        .fill({ color: HEX.trueBlack, alpha: 0.48 });
+      // Inner thin highlight line catching overhead lamp
+      drumShade
+        .rect(cx + 3, geom.cellAreaY + 2, geom.colW - 6, 1.5)
+        .fill({ color: HEX.amber, alpha: 0.3 });
+      drumShade.eventMode = 'none';
+      this.view.addChild(drumShade);
 
       // 4 visible slots per reel strip (3 on-screen + 1 wrap cell for smooth downward spin)
       const cells: ReelColumnVisual['cells'] = [];
@@ -314,9 +344,19 @@ export class PressAnimator {
         color: isHazard ? HEX.censorRedDark : highlighted ? HEX.amberDim : HEX.ironMid,
       })
       .stroke({
-        color: isHazard ? HEX.censorRed : highlighted ? HEX.amber : HEX.brassDark,
-        width: highlighted || isHazard ? 2 : 1,
+        color: isHazard ? HEX.censorRed : highlighted ? HEX.lampHot : HEX.brassDark,
+        width: highlighted || isHazard ? 2 : 1.2,
       });
+    // Crisp top bevel catching warm overhead tungsten key light
+    cell.bg.rect(6, 4, w - 12, 2).fill({
+      color: isHazard ? HEX.censorRed : highlighted ? HEX.lampHot : HEX.brass,
+      alpha: highlighted ? 0.55 : 0.24,
+    });
+    // Bottom recessed seam shadow
+    cell.bg.rect(6, h - 6, w - 12, 2).fill({
+      color: HEX.trueBlack,
+      alpha: 0.5,
+    });
 
     // Subtle vertical motion streak while spinning
     if (isSpinning) {
@@ -336,7 +376,7 @@ export class PressAnimator {
       ? HEX.censorRed
       : highlighted
         ? HEX.newsprint
-        : HEX.amber;
+        : HEX.lampHot;
 
     cell.label.text = isSpinning
       ? ''

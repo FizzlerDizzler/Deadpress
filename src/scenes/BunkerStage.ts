@@ -98,7 +98,7 @@ export class BunkerStage {
     await this.app.init({
       width: this.width,
       height: this.height,
-      backgroundColor: HEX.charcoal,
+      backgroundColor: HEX.trueBlack,
       antialias: true,
       autoDensity: true,
       preference: 'webgl',
@@ -120,6 +120,7 @@ export class BunkerStage {
     try {
       this.bunkerFilter = new PrintBunkerFilter();
       this.bunkerFilter.applySettings(this.currentState.settings);
+      this.bunkerFilter.spotlight = this.activeWall === 'press';
       this.syncFilters();
     } catch {
       this.bunkerFilter = null;
@@ -225,6 +226,10 @@ export class BunkerStage {
     this.outgoingWall = this.activeWall;
     this.activeWall = target;
     this.transitionDirection = direction;
+    if (this.bunkerFilter) {
+      this.bunkerFilter.spotlight = target === 'press';
+      this.syncFilters();
+    }
 
     const incomingView = this.scenes[target].view;
     incomingView.visible = true;

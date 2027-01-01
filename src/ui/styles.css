@@ -46,8 +46,8 @@ body,
   inset: 0;
   background: radial-gradient(
     ellipse at center,
-    rgba(14, 14, 16, 0) 58%,
-    rgba(14, 14, 16, 0.52) 100%
+    rgba(0, 0, 0, 0) 64%,
+    rgba(0, 0, 0, 0.28) 100%
   );
 }
 
@@ -631,6 +631,80 @@ button:focus-visible,
 input:focus-visible {
   outline: 2px solid var(--dp-amber);
   outline-offset: 2px;
+}
+
+/* --- Wall 1 Minimal Diegetic Chrome (Dark Desk Scene) --- */
+.dp-hud-root[data-active-wall='press'] .dp-topbar {
+  background: transparent;
+  border-bottom: none;
+  box-shadow: none;
+  height: 38px;
+  padding: 4px 12px;
+  pointer-events: none;
+}
+
+.dp-hud-root[data-active-wall='press'] .dp-brand,
+.dp-hud-root[data-active-wall='press'] .dp-stat-chip {
+  display: none;
+}
+
+.dp-hud-root[data-active-wall='press'] .dp-wall-tabs {
+  pointer-events: auto;
+  opacity: 0.38;
+  transition: opacity 140ms ease;
+}
+
+.dp-hud-root[data-active-wall='press'] .dp-wall-tabs:hover,
+.dp-hud-root[data-active-wall='press'] .dp-wall-tabs:focus-within {
+  opacity: 0.96;
+}
+
+.dp-hud-root[data-active-wall='press'] .dp-wall-tab {
+  background: rgba(8, 8, 9, 0.72);
+  border-color: rgba(93, 73, 44, 0.55);
+  padding: 4px 8px;
+  font-size: 10px;
+}
+
+.dp-hud-root[data-active-wall='press'] .dp-stats {
+  pointer-events: auto;
+}
+
+.dp-hud-root[data-active-wall='press'] .dp-icon-btn {
+  opacity: 0.42;
+  background: rgba(8, 8, 9, 0.72);
+  transition: opacity 140ms ease;
+}
+
+.dp-hud-root[data-active-wall='press'] .dp-icon-btn:hover,
+.dp-hud-root[data-active-wall='press'] .dp-icon-btn:focus-visible {
+  opacity: 0.96;
+}
+
+.dp-hud-root[data-active-wall='press'] .dp-edge-arrow {
+  opacity: 0.22;
+  background: rgba(6, 6, 7, 0.55);
+  border-color: rgba(93, 73, 44, 0.42);
+  transition: opacity 140ms ease, background 120ms ease, border-color 120ms ease;
+}
+
+.dp-hud-root[data-active-wall='press'] .dp-edge-arrow:hover,
+.dp-hud-root[data-active-wall='press'] .dp-edge-arrow:focus-visible {
+  opacity: 0.92;
+  background: rgba(93, 73, 44, 0.88);
+  border-color: var(--dp-amber);
+}
+
+.dp-hud-root[data-active-wall='press'] .dp-penalty-strip {
+  top: 38px;
+  opacity: 0.88;
+}
+
+.dp-hud-root[data-active-wall='press'] .dp-ticker-bar {
+  height: 34px;
+  background: rgba(5, 5, 6, 0.86);
+  border-top: 1px solid rgba(93, 73, 44, 0.45);
+  font-size: 10.5px;
 }
 
 /* --- Responsive Polish (1280×720 Compact Desktop) --- */

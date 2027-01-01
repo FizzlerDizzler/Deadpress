@@ -156,11 +156,15 @@ export class Wall3PneumaticScene implements BunkerWallScene {
     // -----------------------------------------------------------------------
     // 2. Pneumatic Dumbwaiter Service Shaft (Left Lower)
     // -----------------------------------------------------------------------
+    const shopLockedByHand = state.hands.penalties.dumbwaiterPurchaseDisabled;
+    const shopClosed = !state.dumbwaiter.canPurchase;
+    const shopDisabled = shopLockedByHand || shopClosed;
+
     const shopY = topY + chuteH + 16;
     const shopH = panelH - chuteH - 16;
     drawBrassPanel(this.view, b.safeLeft, shopY, leftW, shopH, {
       fill: HEX.ironPanel,
-      border: state.hands.penalties.dumbwaiterPurchaseDisabled ? HEX.censorRedDark : HEX.brass,
+      border: shopLockedByHand ? HEX.censorRedDark : shopClosed ? HEX.brassDark : HEX.brass,
       borderWidth: 2,
     });
     // Vertical counterweight shaft rails
@@ -184,9 +188,10 @@ export class Wall3PneumaticScene implements BunkerWallScene {
       fumble > 0
         ? `RESTOCK (${state.dumbwaiter.restockInkCost} INK · -${fumble}★)`
         : `RESTOCK (${state.dumbwaiter.restockInkCost} INK)`;
+    const canAffordRestock = state.economy.impressions >= state.dumbwaiter.restockInkCost;
     this.view.addChild(
       makeBrassButton(restockLabel, b.safeLeft + leftW - 196, shopY + 12, 174, 28, {
-        disabled: state.hands.penalties.dumbwaiterPurchaseDisabled,
+        disabled: shopDisabled || !canAffordRestock,
         danger: fumble > 0,
         fontSize: 9,
         onClick: () => {
@@ -196,8 +201,9 @@ export class Wall3PneumaticScene implements BunkerWallScene {
       }),
     );
 
+    const hasBottomBanner = shopLockedByHand || shopClosed;
     const offerAreaTop = shopY + 48;
-    const offerAreaH = Math.max(200, shopH - 64 - (state.hands.penalties.dumbwaiterPurchaseDisabled ? 36 : 0));
+    const offerAreaH = Math.max(200, shopH - 64 - (hasBottomBanner ? 36 : 0));
     const offerCount = Math.max(1, state.dumbwaiter.offers.length);
     const offerGap = Math.max(8, Math.round(offerAreaH * 0.04));
     const offerH = Math.floor((offerAreaH - offerGap * (offerCount - 1)) / offerCount);
@@ -205,10 +211,14 @@ export class Wall3PneumaticScene implements BunkerWallScene {
       const oy = offerAreaTop + idx * (offerH + offerGap);
       const ow = leftW - 44;
       const ox = b.safeLeft + 22;
+      const canAfford =
+        offer.currency === 'stamps'
+          ? state.economy.brassStamps >= offer.cost
+          : state.economy.impressions >= offer.cost;
       const og = new Graphics();
       og.roundRect(ox, oy, ow, offerH, 3)
-        .fill({ color: offer.sold ? HEX.ironDark : HEX.ironMid })
-        .stroke({ color: offer.sold ? HEX.brassDark : HEX.brass, width: 1.5 });
+        .fill({ color: offer.sold || shopClosed ? HEX.ironDark : HEX.ironMid })
+        .stroke({ color: offer.sold || shopClosed ? HEX.brassDark : HEX.brass, width: 1.5 });
       this.view.addChild(og);
 
       this.view.addChild(
@@ -217,7 +227,7 @@ export class Wall3PneumaticScene implements BunkerWallScene {
           {
             fontSize: 11,
             fontWeight: 'bold',
-            fill: offer.sold ? HEX.newsprintDim : HEX.amber,
+            fill: offer.sold || shopClosed ? HEX.newsprintDim : HEX.amber,
           },
           ox + 14,
           oy + Math.round(offerH * 0.28),
@@ -230,7 +240,7 @@ export class Wall3PneumaticScene implements BunkerWallScene {
           offer.description,
           {
             fontSize: offerH < 78 ? 9 : 10,
-            fill: offer.sold ? HEX.newsprintDim : HEX.newsprint,
+            fill: offer.sold || shopClosed ? HEX.newsprintDim : HEX.newsprint,
             wordWrap: true,
             wordWrapWidth: ow - 148,
           },
@@ -245,8 +255,8 @@ export class Wall3PneumaticScene implements BunkerWallScene {
         : `${offer.cost} ${offer.currency === 'stamps' ? '★ STAMPS' : 'INK'}`;
       this.view.addChild(
         makeBrassButton(priceLabel, ox + ow - 122, oy + Math.round((offerH - 34) / 2), 108, 34, {
-          disabled: offer.sold || state.hands.penalties.dumbwaiterPurchaseDisabled,
-          active: !offer.sold,
+          disabled: offer.sold || shopDisabled || !canAfford,
+          active: !offer.sold && !shopDisabled && canAfford,
           fontSize: 9.5,
           onClick: () => {
             this.juice.triggerCameraJolt(3);
@@ -256,7 +266,7 @@ export class Wall3PneumaticScene implements BunkerWallScene {
       );
     });
 
-    if (state.hands.penalties.dumbwaiterPurchaseDisabled) {
+    if (shopLockedByHand) {
       const lock = new Graphics();
       lock
         .roundRect(b.safeLeft + 24, shopY + shopH - 44, leftW - 48, 30, 3)
@@ -267,6 +277,21 @@ export class Wall3PneumaticScene implements BunkerWallScene {
         makeText(
           'SHOP LOCKED — LEFT HAND CANNOT OPERATE CRANK',
           { fontSize: 10, fontWeight: 'bold', fill: HEX.newsprint },
+          b.safeLeft + leftW / 2,
+          shopY + shopH - 29,
+        ),
+      );
+    } else if (shopClosed) {
+      const seal = new Graphics();
+      seal
+        .roundRect(b.safeLeft + 24, shopY + shopH - 44, leftW - 48, 30, 3)
+        .fill({ color: HEX.ironDark, alpha: 0.95 })
+        .stroke({ color: HEX.brass, width: 1.5 });
+      this.view.addChild(seal);
+      this.view.addChild(
+        makeText(
+          'SHAFT SEALED — CLEAR A PROOF CHECK TO OPEN DUMBWAITER',
+          { fontSize: 9.5, fontWeight: 'bold', letterSpacing: 0.6, fill: HEX.amber },
           b.safeLeft + leftW / 2,
           shopY + shopH - 29,
         ),
@@ -282,6 +307,108 @@ export class Wall3PneumaticScene implements BunkerWallScene {
       border: HEX.brass,
       borderWidth: 2.5,
     });
+
+    const isStubDispatch =
+      !state.dispatchBoard.visible ||
+      state.dispatchBoard.nodes.length === 0 ||
+      state.dispatchBoard.nodes.every((n) =>
+        /sprint\s*3|stub/i.test(`${n.description} ${n.rewardSummary}`),
+      );
+
+    if (isStubDispatch) {
+      this.view.addChild(
+        makeText(
+          'PNEUMATIC DISPATCH BOARD · STANDBY',
+          { fontSize: 12, fontWeight: 'bold', letterSpacing: 2, fill: HEX.brassLight },
+          boardX + rightW / 2,
+          topY + 24,
+        ),
+      );
+      this.view.addChild(
+        makeText(
+          'Directives route here after an Edition clears',
+          { fontSize: 9.5, fill: HEX.newsprintDim },
+          boardX + rightW / 2,
+          topY + 44,
+        ),
+      );
+
+      const shutterX = boardX + 26;
+      const shutterY = topY + 68;
+      const shutterW = rightW - 52;
+      const shutterH = panelH - 96;
+      const shutterBg = new Graphics();
+      shutterBg
+        .roundRect(shutterX, shutterY, shutterW, shutterH, 4)
+        .fill({ color: HEX.ironDark })
+        .stroke({ color: HEX.brassDark, width: 2 });
+
+      // Dimmed 3-lane vertical brass pipes behind sealed louvers
+      const stubLaneW = shutterW / 3;
+      for (let l = 0; l < 3; l += 1) {
+        const lx = shutterX + l * stubLaneW + stubLaneW / 2;
+        shutterBg
+          .rect(lx - 9, shutterY + 8, 18, shutterH - 16)
+          .fill({ color: HEX.brassDark, alpha: 0.25 })
+          .stroke({ color: HEX.brassDark, width: 1, alpha: 0.4 });
+      }
+
+      // Riveted horizontal iron security shutter louvers
+      for (let sy = shutterY + 14; sy < shutterY + shutterH - 10; sy += 22) {
+        shutterBg
+          .rect(shutterX + 6, sy, shutterW - 12, 13)
+          .fill({ color: HEX.ironMid, alpha: 0.86 })
+          .stroke({ color: HEX.charcoal, width: 1 });
+        shutterBg
+          .rect(shutterX + 8, sy + 1, shutterW - 16, 2)
+          .fill({ color: HEX.brassDark, alpha: 0.26 });
+      }
+
+      // Diagonal padlocked brass crossbar
+      const barY = shutterY + shutterH / 2;
+      shutterBg
+        .rect(shutterX + 10, barY - 46, shutterW - 20, 92)
+        .fill({ color: HEX.ironDark, alpha: 0.94 })
+        .stroke({ color: HEX.brass, width: 2 });
+      shutterBg.rect(shutterX + 14, barY - 40, shutterW - 28, 3).fill({
+        color: HEX.brassDark,
+      });
+      shutterBg.rect(shutterX + 14, barY + 37, shutterW - 28, 3).fill({
+        color: HEX.brassDark,
+      });
+      this.view.addChild(shutterBg);
+
+      this.view.addChild(
+        makeText(
+          'ROUTE MANIFOLD SEALED',
+          {
+            fontFamily: FONT_STACK.serif,
+            fontSize: 16,
+            fontWeight: 'bold',
+            letterSpacing: 2.2,
+            fill: HEX.amber,
+          },
+          shutterX + shutterW / 2,
+          barY - 12,
+        ),
+      );
+      this.view.addChild(
+        makeText(
+          'Awaiting Chief Editor route orders — Dumbwaiter shaft operates at left.',
+          {
+            fontSize: 10,
+            fill: HEX.newsprintDim,
+            wordWrap: true,
+            wordWrapWidth: shutterW - 60,
+            align: 'center',
+          },
+          shutterX + shutterW / 2,
+          barY + 18,
+        ),
+      );
+      return;
+    }
+
     this.view.addChild(
       makeText(
         'PNEUMATIC DISPATCH BOARD · 3-LANE ROUTE GRAPH',

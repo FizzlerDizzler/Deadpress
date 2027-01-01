@@ -4,6 +4,7 @@ import type { AccessibilitySettings } from '../contracts';
 const VERTEX_SHADER = `
 in vec2 aPosition;
 out vec2 vTextureCoord;
+out vec2 vScreenUv;
 
 uniform vec4 uInputSize;
 uniform vec4 uOutputFrame;
@@ -23,17 +24,20 @@ vec2 filterTextureCoord(void) {
 void main(void) {
   gl_Position = filterVertexPosition();
   vTextureCoord = filterTextureCoord();
+  vScreenUv = aPosition;
 }
 `;
 
 const FRAGMENT_SHADER = `
 in vec2 vTextureCoord;
+in vec2 vScreenUv;
 out vec4 finalColor;
 
 uniform sampler2D uTexture;
 uniform float uTime;
 uniform float uHalftone;
 uniform float uDither;
+uniform float uSpotlight;
 uniform float uRedFlash;
 uniform float uReducedFlashing;
 
@@ -62,6 +66,12 @@ float bayer4x4(vec2 pos) {
   return (m + 0.5) / 16.0;
 }
 
+float hash21(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+
 void main(void) {
   vec4 src = texture(uTexture, vTextureCoord);
   vec3 col = src.rgb;
@@ -71,11 +81,39 @@ void main(void) {
     col /= src.a;
   }
 
-  // 1. 5-bit (32-level) ordered Bayer dither for subtle 1920s ink-press feel
+  // 0. Wall 1 pitch-dark overhead tungsten spotlight falling hard to true black
+  if (uSpotlight > 0.5) {
+    // Wide enough to illuminate the Press, crown ticker, flank dials & lever/QUEUED lamp
+    // while keeping far corners and upper/rear void crushed to pure #000000.
+    float dPress = length((vScreenUv - vec2(0.50, 0.42)) * vec2(1.04, 1.32));
+    float pressPool = 1.0 - smoothstep(0.32, 0.64, dPress);
+    float dHands = length((vScreenUv - vec2(0.50, 0.80)) * vec2(1.08, 1.92));
+    float handsPool = (1.0 - smoothstep(0.24, 0.58, dHands)) * 0.94;
+    float light = clamp(max(pressPool, handsPool), 0.0, 1.0);
+    // Keep the top void pitch-black while cleanly lighting the Press crown ticker below y=0.06
+    float topFade = smoothstep(0.015, 0.085, vScreenUv.y);
+    light *= mix(0.22, 1.0, topFade);
+    vec3 warmTint = mix(vec3(0.90, 0.83, 0.78), vec3(1.10, 0.99, 0.86), light);
+    col = col * warmTint * pow(light, 1.05);
+    col *= smoothstep(0.008, 0.055, light);
+  }
+
+  // 1. Ordered Bayer dither (chunky 2x2 chiaroscuro on Wall 1, gentle 1x1 on Walls 2-4)
   if (uDither > 0.5) {
-    float threshold = (bayer4x4(floor(gl_FragCoord.xy)) - 0.5) * 0.032;
-    vec3 dithered = floor((col + threshold) * 31.0 + 0.5) / 31.0;
-    col = mix(col, clamp(dithered, 0.0, 1.0), 0.42);
+    if (uSpotlight > 0.5) {
+      vec2 chunky = floor(gl_FragCoord.xy * 0.5);
+      float threshold = (bayer4x4(chunky) - 0.5) * 0.088;
+      vec3 dithered = floor((col + threshold) * 21.0 + 0.5) / 21.0;
+      col = mix(col, clamp(dithered, 0.0, 1.0), 0.72);
+      float luma = dot(col, vec3(0.299, 0.587, 0.114));
+      float timeStep = (uReducedFlashing > 0.5) ? 0.0 : floor(uTime * 12.0) * 0.37;
+      float grain = (hash21(chunky + timeStep) - 0.5) * 0.022 * smoothstep(0.04, 0.25, luma);
+      col += vec3(grain);
+    } else {
+      float threshold = (bayer4x4(floor(gl_FragCoord.xy)) - 0.5) * 0.032;
+      vec3 dithered = floor((col + threshold) * 31.0 + 0.5) / 31.0;
+      col = mix(col, clamp(dithered, 0.0, 1.0), 0.42);
+    }
   }
 
   // 2. Subtle newsprint halftone dots + fine CRT scanlines + warm tungsten corner falloff
@@ -86,14 +124,15 @@ void main(void) {
     float luma = dot(col, vec3(0.299, 0.587, 0.114));
     float halftone = smoothstep(0.68, 0.96, dotDist) * (1.0 - luma * 0.55) * 0.022;
     float flicker = (uReducedFlashing > 0.5) ? 0.0 : sin(uTime * 19.0) * 0.005;
-    col -= vec3(scan + halftone);
-    col += vec3(flicker, flicker * 0.8, flicker * 0.45);
+    float vis = (uSpotlight > 0.5) ? smoothstep(0.02, 0.12, luma) : 1.0;
+    col -= vec3(scan + halftone) * vis;
+    col += vec3(flicker, flicker * 0.8, flicker * 0.45) * vis;
   }
 
   // 3. Censor-red (#C1121F) chop / blackout flash (clamped gently if reduced flashing is ON)
   if (uRedFlash > 0.001) {
     vec3 censorRed = vec3(0.757, 0.071, 0.122);
-    vec2 centered = vTextureCoord - 0.5;
+    vec2 centered = vScreenUv - 0.5;
     float edge = clamp(length(centered) * 1.65, 0.0, 1.0);
     float strength = (uReducedFlashing > 0.5)
       ? uRedFlash * edge * 0.28
@@ -109,8 +148,8 @@ void main(void) {
 
 /**
  * PixiJS v8 WebGL post-processing filter implementing DEADPRESS's
- * toggleable 5-bit ordered dither, subtle halftone/CRT scanlines, and
- * censor-red Guillotine/Blackout flash.
+ * toggleable 5-bit ordered dither, subtle halftone/CRT scanlines,
+ * Wall 1 chiaroscuro spotlight falloff, and censor-red Guillotine/Blackout flash.
  */
 export class PrintBunkerFilter extends Filter {
   public constructor() {
@@ -127,6 +166,7 @@ export class PrintBunkerFilter extends Filter {
           uTime: { value: 0, type: 'f32' },
           uHalftone: { value: 1, type: 'f32' },
           uDither: { value: 1, type: 'f32' },
+          uSpotlight: { value: 1, type: 'f32' },
           uRedFlash: { value: 0, type: 'f32' },
           uReducedFlashing: { value: 0, type: 'f32' },
         }),
@@ -159,6 +199,13 @@ export class PrintBunkerFilter extends Filter {
     this.uniforms.uDither = enabled ? 1 : 0;
   }
 
+  public get spotlight(): boolean {
+    return this.uniforms.uSpotlight > 0.5;
+  }
+  public set spotlight(enabled: boolean) {
+    this.uniforms.uSpotlight = enabled ? 1 : 0;
+  }
+
   public get redFlash(): number {
     return this.uniforms.uRedFlash;
   }
@@ -183,6 +230,6 @@ export class PrintBunkerFilter extends Filter {
   }
 
   public isActive(): boolean {
-    return this.halftone || this.dither || this.redFlash > 0.001;
+    return this.halftone || this.dither || this.spotlight || this.redFlash > 0.001;
   }
 }
