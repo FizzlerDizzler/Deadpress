@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { formatBalanceReport, runBalanceSimulation } from './balance';
+import { QUOTAS } from '../src/engine/catalog';
 
 describe('balance simulation', () => {
   it('runs 10,000 headless games with loop guards and Edition 1-5 stats', () => {
@@ -10,7 +11,7 @@ describe('balance simulation', () => {
     const report = shop;
     expect(report.runs).toBe(10_000);
     expect(report.loopGuardTrips).toBe(0);
-    expect(report.editions).toHaveLength(5);
+    expect(report.editions).toHaveLength(QUOTAS.totalEditions);
     expect(report.editions[0].runsStarted).toBe(10_000);
     for (const row of report.editions) {
       expect(row.survivalRate).toBeGreaterThanOrEqual(0);

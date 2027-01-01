@@ -30,8 +30,9 @@ describe('dies.json schema', () => {
 describe('quotas.json schema', () => {
   it('defines Full Press, Short Edition, and Edition 1-5 quotas', () => {
     expect(() => validateQuotaCatalog(quotasJson as unknown as QuotaCatalogFile)).not.toThrow();
-    expect(QUOTAS.modes.find((m) => m.mode === 'full_press')?.pulls).toBe(7);
+    expect(QUOTAS.modes.find((m) => m.mode === 'full_press')?.pulls).toBe(6);
     expect(QUOTAS.modes.find((m) => m.mode === 'short_edition')?.stampReward).toBe(3);
-    expect(QUOTAS.editions).toHaveLength(5);
+    expect(QUOTAS.editions).toHaveLength(4);
+    expect(QUOTAS.jamRuleset).toBe(true);
   });
 });

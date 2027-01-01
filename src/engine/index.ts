@@ -37,5 +37,14 @@ export {
   severFinger,
 } from './handState';
 export { createDeadpressEngine, createRunManager } from './runManager';
+export { composeHeadline } from './headline';
+export type {
+  EditorLineEvent,
+  EditorTrigger,
+  HandChoiceRequest,
+  HeadlineReveal,
+  JamEngineEvents,
+  JamRunSnapshot,
+} from './jamTypes';
 export type { RunManager } from './runManager';
 export { DIE_CATALOG, DIE_LIST, QUOTAS, getDie, validateDieCatalog, validateQuotaCatalog } from './catalog';

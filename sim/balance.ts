@@ -44,7 +44,8 @@ function playRun(seed: number, shopAware: boolean): {
   loopGuard: boolean;
 } {
   const run = createRunManager(seed);
-  const fingersLostByEdition = [0, 0, 0, 0, 0];
+  const editionCount = QUOTAS.totalEditions;
+  const fingersLostByEdition = Array.from({ length: editionCount }, () => 0);
   let lastEdition = 1;
   let lastLost = 0;
   let pulls = 0;
@@ -52,7 +53,7 @@ function playRun(seed: number, shopAware: boolean): {
 
   const snapshotLoss = () => {
     const state = run.getState();
-    const edition = Math.min(5, Math.max(1, state.editionNumber));
+    const edition = Math.min(editionCount, Math.max(1, state.editionNumber));
     const lost = state.hands.totalFingersLost;
     fingersLostByEdition[edition - 1] += Math.max(0, lost - lastLost);
     lastLost = lost;
@@ -91,7 +92,7 @@ function playRun(seed: number, shopAware: boolean): {
   snapshotLoss();
   void lastEdition;
   return {
-    clearedThrough: end.phase === 'true_ending' ? 5 : Math.max(0, end.editionNumber - 1),
+    clearedThrough: end.phase === 'true_ending' ? editionCount : Math.max(0, end.editionNumber - 1),
     fingersLostByEdition,
     phase: end.phase,
     loopGuard,
@@ -99,9 +100,10 @@ function playRun(seed: number, shopAware: boolean): {
 }
 
 export function runBalanceSimulation(runs = 10_000, seed0 = 192401, shopAware = false): BalanceReport {
-  const started = [0, 0, 0, 0, 0];
-  const cleared = [0, 0, 0, 0, 0];
-  const fingers = [0, 0, 0, 0, 0];
+  const editionCount = QUOTAS.totalEditions;
+  const started = Array.from({ length: editionCount }, () => 0);
+  const cleared = Array.from({ length: editionCount }, () => 0);
+  const fingers = Array.from({ length: editionCount }, () => 0);
   let gameOver = 0;
   let trueEnding = 0;
   let fingersOverall = 0;
@@ -112,7 +114,7 @@ export function runBalanceSimulation(runs = 10_000, seed0 = 192401, shopAware = 
     if (result.loopGuard) loopGuardTrips += 1;
     if (result.phase === 'game_over') gameOver += 1;
     if (result.phase === 'true_ending') trueEnding += 1;
-    for (let e = 1; e <= 5; e += 1) {
+    for (let e = 1; e <= editionCount; e += 1) {
       if (result.clearedThrough >= e - 1) {
         started[e - 1] += 1;
         fingers[e - 1] += result.fingersLostByEdition[e - 1];
@@ -124,7 +126,7 @@ export function runBalanceSimulation(runs = 10_000, seed0 = 192401, shopAware = 
 
   return {
     runs,
-    editions: [1, 2, 3, 4, 5].map((edition) => ({
+    editions: Array.from({ length: editionCount }, (_, i) => i + 1).map((edition) => ({
       edition,
       runsStarted: started[edition - 1],
       runsCleared: cleared[edition - 1],
