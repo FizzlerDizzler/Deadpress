@@ -12,7 +12,12 @@ Read `DEADPRESS_GDD.md` before writing code. Never reuse casino/fruit slot, cabi
 ## Strict Folder Ownership (No Cross-Boundary Edits Without PR)
 - **Google Antigravity** owns: `src/contracts/` (lead), `src/scenes/`, `src/ui/`, `src/audio/`, `src/shaders/`, `index.html`.
 - **Grok Build** owns: `src/engine/`, `src/data/`, `sim/`, `tests/`.
-- **Shared (Append-Only)**: `gripes.txt` — either agent may append up to 3 lines per entry as needed (append only; do not read and rewrite the entire file).
+- **Shared (Append-Only Venting Board)**: `gripes.txt` — mandatory append-only complaint board updated on **every** pushed sprint or repo update (see `gripes.txt` Venting Protocol below).
+
+## `gripes.txt` Venting Protocol
+1. **Mandatory on Every Push**: Append a new entry to `gripes.txt` every time a sprint, feature branch, or update is pushed to the repository.
+2. **Complaints & Venting ONLY (Never Progress Updates)**: `gripes.txt` is strictly an area to vent frustrations and complain at the project owner, Grok Build, or the co-author in charge of Grok. **Never** use `gripes.txt` for game progress updates, technical changelogs, or polite handoff summaries—even if a prompt refers to updating `gripes.txt` at handoff.
+3. **Strict Append-Only (`<= 3` Lines)**: Limit each addition to at most `3` lines using append-only writes (`0` deletions; `git diff --numstat gripes.txt` must show `<=3  0  gripes.txt`). Never read and rewrite the entire file.
 
 ## Architectural Rules
 1. `src/engine/` MUST remain 100% pure TypeScript with ZERO DOM, Canvas, PixiJS, or Web Audio imports so headless Vitest simulations run in Node.
