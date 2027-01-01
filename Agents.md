@@ -12,6 +12,7 @@ Read `DEADPRESS_GDD.md` before writing code. Never reuse casino/fruit slot, cabi
 ## Strict Folder Ownership (No Cross-Boundary Edits Without PR)
 - **Google Antigravity** owns: `src/contracts/` (lead), `src/scenes/`, `src/ui/`, `src/audio/`, `src/shaders/`, `index.html`.
 - **Grok Build** owns: `src/engine/`, `src/data/`, `sim/`, `tests/`.
+- **Shared (Append-Only)**: `gripes.txt` — either agent may append up to 3 lines per entry as needed (append only; do not read and rewrite the entire file).
 
 ## Architectural Rules
 1. `src/engine/` MUST remain 100% pure TypeScript with ZERO DOM, Canvas, PixiJS, or Web Audio imports so headless Vitest simulations run in Node.
