@@ -218,6 +218,10 @@ export class HudOverlay {
     this.toggleMute = this.createToggle('Mute Web Audio SFX', (checked) => {
       this.engine.updateSettings({ sfxMuted: checked });
     });
+    const toggleMusicMute = this.createToggle('Mute Music (Lyria)', (checked) => {
+      this.audio.setMusicMuted(checked);
+    });
+    toggleMusicMute.checked = this.audio.isMusicMuted();
 
     // Master Volume Slider
     const volWrap = document.createElement('div');

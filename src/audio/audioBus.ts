@@ -1,4 +1,5 @@
 import type { AccessibilitySettings, EngineEvents } from '../contracts';
+import { MusicPlayer, type MusicCue } from './musicPlayer';
 import {
   playImpactThump,
   playMetallicBell,
@@ -26,6 +27,7 @@ export class AudioBus {
   private masterVolume = 0.65;
   private slowRoll: SlowRollNodes | null = null;
   private lastSpinTickMs = 0;
+  private readonly music = new MusicPlayer();
 
   public unlock(): void {
     if (typeof window === 'undefined') return;
@@ -59,6 +61,25 @@ export class AudioBus {
         /* ignore autoplay rejection until next gesture */
       });
     }
+    if (this.ctx && this.masterGain) {
+      this.music.attach(this.ctx, this.masterGain);
+    }
+  }
+
+  public setMusicCue(cue: MusicCue): void {
+    this.music.setCue(cue);
+  }
+
+  public setMusicMuted(muted: boolean): void {
+    this.music.setMuted(muted);
+  }
+
+  public isMusicMuted(): boolean {
+    return this.music.isMuted();
+  }
+
+  public duckMusic(holdSec = 1.6): void {
+    this.music.duck(holdSec);
   }
 
   public applySettings(settings: AccessibilitySettings): void {
@@ -270,6 +291,7 @@ export class AudioBus {
 
   /** Heavy iron clamp jaws slamming shut + slow ominous steel blade SHING rise. */
   public playGuillotineClampLock(): void {
+    this.duckMusic(2.0);
     const bus = this.getReadyBus();
     if (!bus) return;
     // Heavy jaw lock slam
@@ -299,6 +321,7 @@ export class AudioBus {
 
   /** Brutal layered cast-iron blade strike THUNK synced to the exact impact frame. */
   public playGuillotineImpact(): void {
+    this.duckMusic(2.0);
     const bus = this.getReadyBus();
     if (!bus) return;
     // Sub-bass cast-iron punch
@@ -478,6 +501,7 @@ export class AudioBus {
 
   public destroy(): void {
     this.stopSlowRollWhirr();
+    this.music.destroy();
     if (this.ctx) {
       void this.ctx.close().catch(() => {
         /* ignore close errors */

@@ -1,6 +1,6 @@
 import './styles.css';
 import { AudioBus } from '../audio/audioBus';
-import type { HeadlineReveal } from '../contracts';
+import type { BunkerWall, GameState, HeadlineReveal } from '../contracts';
 import { BunkerStage } from '../scenes/BunkerStage';
 import { BunkerOverlay } from '../shaders/bunkerOverlay';
 import {
@@ -51,9 +51,24 @@ async function bootstrap(): Promise<void> {
     },
   });
 
+  const syncMusicCue = (wall: BunkerWall, state: GameState): void => {
+    if (
+      state.phase === 'guillotine_choice' ||
+      state.cycle.guillotineArmed ||
+      state.cycle.isOvertime
+    ) {
+      audio.setMusicCue('tension');
+    } else if (wall === 'crucible' || wall === 'pneumatic') {
+      audio.setMusicCue('shop');
+    } else {
+      audio.setMusicCue('press');
+    }
+  };
+
   const displayHeadlineNow = (reveal: HeadlineReveal): void => {
     const st = engine.getState();
     const isFinal = st.phase === 'true_ending' || st.phase === 'jam_complete';
+    audio.duckMusic(1.8);
     audio.playInkStampHit();
     stage?.triggerCameraJolt(9);
     broadsheet.show(reveal, st, isFinal);
@@ -78,6 +93,7 @@ async function bootstrap(): Promise<void> {
     (wall) => {
       hud?.setActiveWall(wall);
       audio.playSwivel();
+      syncMusicCue(wall, engine.getState());
     },
     {
       onPullVisualSettled: () => {
@@ -128,6 +144,7 @@ async function bootstrap(): Promise<void> {
       }
       stage?.renderState(state);
       hud?.update(state);
+      syncMusicCue(stage?.getActiveWall() ?? 'press', state);
     },
   });
 
