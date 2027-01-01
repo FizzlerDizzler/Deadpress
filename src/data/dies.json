@@ -1,0 +1,232 @@
+{
+  "dies": [
+    {
+      "id": "brass_caliper",
+      "name": "Brass Caliper",
+      "archetype": "pressure",
+      "rarity": "common",
+      "stampCost": 1,
+      "description": "+2 Pressure on Pull 1.",
+      "flavorText": "The first bite of the cylinder is always the deepest.",
+      "iconKey": "caliper",
+      "coreEtching": {
+        "id": "etch_caliper",
+        "name": "First-Pull Clamp",
+        "description": "+2 Pressure on Pull 1.",
+        "trigger": "on_pull_start",
+        "effectKey": "add_pressure_pull_1",
+        "params": { "amount": 2 },
+        "graftableTo": "both"
+      }
+    },
+    {
+      "id": "steam_regulator",
+      "name": "Steam Regulator",
+      "archetype": "pressure",
+      "rarity": "common",
+      "stampCost": 2,
+      "description": "Every 3rd pull grants +4 Pressure.",
+      "flavorText": "A brass valve that coughs when the boiler sulks.",
+      "iconKey": "regulator",
+      "coreEtching": {
+        "id": "etch_regulator",
+        "name": "Vent Valve",
+        "description": "+4 Pressure every 3rd pull.",
+        "trigger": "on_pull_start",
+        "effectKey": "add_pressure_interval",
+        "params": { "interval": 3, "amount": 4 },
+        "graftableTo": "both"
+      }
+    },
+    {
+      "id": "heavy_flywheel",
+      "name": "Heavy Flywheel",
+      "archetype": "pressure",
+      "rarity": "uncommon",
+      "stampCost": 2,
+      "description": "+1 Pressure per consecutive scoring pull.",
+      "flavorText": "Momentum is a kind of mercy.",
+      "iconKey": "flywheel",
+      "coreEtching": {
+        "id": "etch_flywheel",
+        "name": "Stored Torque",
+        "description": "+1 Pressure per consecutive scoring pull.",
+        "trigger": "on_pull_start",
+        "effectKey": "add_pressure_streak",
+        "params": { "amount": 1 },
+        "graftableTo": "both"
+      }
+    },
+    {
+      "id": "double_strike_roller",
+      "name": "Double-Strike Roller",
+      "archetype": "ink_scaling",
+      "rarity": "uncommon",
+      "stampCost": 2,
+      "description": "The last pattern each pull scores twice.",
+      "flavorText": "The roller comes back for the wet ink.",
+      "iconKey": "roller",
+      "coreEtching": {
+        "id": "etch_roller",
+        "name": "Second Impression",
+        "description": "The last pattern each pull scores twice.",
+        "trigger": "on_pattern_score",
+        "effectKey": "retrigger_last_pattern",
+        "params": { "times": 1 },
+        "graftableTo": "die"
+      }
+    },
+    {
+      "id": "lead_type_case",
+      "name": "Lead Type-Case",
+      "archetype": "ink_scaling",
+      "rarity": "common",
+      "stampCost": 1,
+      "description": "+1 base value to all § and & permanently per Edition.",
+      "flavorText": "The case remembers every masthead it has set.",
+      "iconKey": "typecase",
+      "coreEtching": {
+        "id": "etch_typecase",
+        "name": "Sorted Cases",
+        "description": "+1 base value to § and & per Edition.",
+        "trigger": "passive_stat",
+        "effectKey": "boost_sec_amp",
+        "params": { "amount": 1 },
+        "graftableTo": "both"
+      }
+    },
+    {
+      "id": "halftone_screen",
+      "name": "Halftone Screen",
+      "archetype": "ink_scaling",
+      "rarity": "uncommon",
+      "stampCost": 2,
+      "description": "×1.5 Pattern Mult if 3+ patterns score in one pull.",
+      "flavorText": "Dots become a picture only when they crowd.",
+      "iconKey": "halftone",
+      "coreEtching": {
+        "id": "etch_halftone",
+        "name": "Dot Gain",
+        "description": "×1.5 Pattern Mult if 3+ patterns score.",
+        "trigger": "on_pattern_score",
+        "effectKey": "halftone_mult",
+        "params": { "threshold": 3, "mult": 1.5 },
+        "graftableTo": "die"
+      }
+    },
+    {
+      "id": "slag_ladle",
+      "name": "Slag Ladle",
+      "archetype": "crucible_flesh",
+      "rarity": "common",
+      "stampCost": 1,
+      "description": "Melting a Die or Severed Digit grants +3 Brass Stamps.",
+      "flavorText": "Waste metal still spends.",
+      "iconKey": "ladle",
+      "coreEtching": {
+        "id": "etch_ladle",
+        "name": "Skim the Dross",
+        "description": "+3 Brass Stamps when the Crucible is used.",
+        "trigger": "on_crucible_smelt",
+        "effectKey": "smelt_stamps",
+        "params": { "amount": 3 },
+        "graftableTo": "die"
+      }
+    },
+    {
+      "id": "hot_mold",
+      "name": "Hot Mold",
+      "archetype": "crucible_flesh",
+      "rarity": "uncommon",
+      "stampCost": 2,
+      "description": "Grafted Etchings trigger with +25% bonus effect.",
+      "flavorText": "The mold is still smoking when the graft takes.",
+      "iconKey": "mold",
+      "coreEtching": {
+        "id": "etch_hot_mold",
+        "name": "White Heat",
+        "description": "Grafted Etchings gain +25% effect.",
+        "trigger": "passive_stat",
+        "effectKey": "hot_mold_bonus",
+        "params": { "mult": 1.25 },
+        "graftableTo": "die"
+      }
+    },
+    {
+      "id": "tourniquet_clamp",
+      "name": "Tourniquet Clamp",
+      "archetype": "crucible_flesh",
+      "rarity": "rare",
+      "stampCost": 3,
+      "description": "Doubles the Blood-Ink multiplier from missing fingers, +30% per finger instead of +15%.",
+      "flavorText": "The ink trough drinks faster when the clamp is tight.",
+      "iconKey": "tourniquet",
+      "coreEtching": {
+        "id": "etch_tourniquet",
+        "name": "Open Vein",
+        "description": "Blood-Ink becomes +30% per missing finger.",
+        "trigger": "passive_stat",
+        "effectKey": "blood_ink_double",
+        "params": { "perFinger": 0.3 },
+        "graftableTo": "die"
+      }
+    },
+    {
+      "id": "censors_razor",
+      "name": "Censor's Razor",
+      "archetype": "sabotage",
+      "rarity": "uncommon",
+      "stampCost": 2,
+      "description": "+50% Edition Mult per Redacted Bar on the sheet, if fewer than 3.",
+      "flavorText": "A little censorship sells. Too much burns the run.",
+      "iconKey": "razor",
+      "coreEtching": {
+        "id": "etch_razor",
+        "name": "Thin Redaction",
+        "description": "+50% Edition Mult per Redacted Bar if count < 3.",
+        "trigger": "on_pull_end",
+        "effectKey": "censor_mult",
+        "params": { "perBar": 0.5, "maxBars": 2 },
+        "graftableTo": "both"
+      }
+    },
+    {
+      "id": "bypass_fuse",
+      "name": "Bypass Fuse",
+      "archetype": "sabotage",
+      "rarity": "rare",
+      "stampCost": 3,
+      "description": "Absorbs 1 Blackout per Edition and converts it to +3 Pulls.",
+      "flavorText": "The censor's lamp flickers, then holds.",
+      "iconKey": "fuse",
+      "coreEtching": {
+        "id": "etch_fuse",
+        "name": "Shunt",
+        "description": "Absorb 1 Blackout per Edition and grant +3 Pulls.",
+        "trigger": "on_blackout",
+        "effectKey": "bypass_blackout",
+        "params": { "bonusPulls": 3 },
+        "graftableTo": "die"
+      }
+    },
+    {
+      "id": "underground_pamphlet",
+      "name": "Underground Pamphlet",
+      "archetype": "sabotage",
+      "rarity": "rare",
+      "stampCost": 3,
+      "description": "Redacted Bars count as wildcards for † Obelisk patterns.",
+      "flavorText": "What they black out, the dagger still prints.",
+      "iconKey": "pamphlet",
+      "coreEtching": {
+        "id": "etch_pamphlet",
+        "name": "Hidden Dagger",
+        "description": "Redacted Bars wild for Obelisk patterns.",
+        "trigger": "on_pattern_score",
+        "effectKey": "hazard_wild_dag",
+        "params": { "glyphId": "slug_dag" },
+        "graftableTo": "both"
+      }
+    }
+  ]
+}

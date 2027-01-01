@@ -1,0 +1,19 @@
+import { describe, expect, it } from 'vitest';
+import { formatBalanceReport, runBalanceSimulation } from './balance';
+
+describe('balance simulation', () => {
+  it('runs 10,000 headless games with loop guards and Edition 1-5 stats', () => {
+    const report = runBalanceSimulation(10_000, 192401);
+    console.log(formatBalanceReport(report));
+    expect(report.runs).toBe(10_000);
+    expect(report.loopGuardTrips).toBe(0);
+    expect(report.editions).toHaveLength(5);
+    expect(report.editions[0].runsStarted).toBe(10_000);
+    for (const row of report.editions) {
+      expect(row.survivalRate).toBeGreaterThanOrEqual(0);
+      expect(row.survivalRate).toBeLessThanOrEqual(1);
+      expect(row.avgFingersLost).toBeGreaterThanOrEqual(0);
+    }
+    expect(report.trueEndingRate + report.gameOverRate).toBeGreaterThan(0.99);
+  }, 120_000);
+});
