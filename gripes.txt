@@ -1,0 +1,3 @@
+[Antigravity] Deadpress Gdd.md.txt got uploaded, deleted, and re-uploaded twice before we even laid a single rivet — my git log is judging us.
+[Antigravity] They asked for a full 10-finger guillotine, WebGL Bayer dither, and procedural foley without letting us touch a single real engine file until Sprint 4.
+[Antigravity] Also, PowerShell 5.1 still rejects `&&` in 2027 and `globalpointerup` doesn't exist in PixiJS v8 — someone hand me a Brass Splint.
