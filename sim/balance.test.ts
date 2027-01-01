@@ -3,8 +3,11 @@ import { formatBalanceReport, runBalanceSimulation } from './balance';
 
 describe('balance simulation', () => {
   it('runs 10,000 headless games with loop guards and Edition 1-5 stats', () => {
-    const report = runBalanceSimulation(10_000, 192401);
-    console.log(formatBalanceReport(report));
+    const noShop = runBalanceSimulation(10_000, 192401, false);
+    const shop = runBalanceSimulation(10_000, 192401, true);
+    console.log('NO SHOP\n' + formatBalanceReport(noShop));
+    console.log('SHOP BOT\n' + formatBalanceReport(shop));
+    const report = shop;
     expect(report.runs).toBe(10_000);
     expect(report.loopGuardTrips).toBe(0);
     expect(report.editions).toHaveLength(5);

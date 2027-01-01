@@ -7,6 +7,8 @@ import glyphsJson from '../data/glyphs.json';
 import patternsJson from '../data/patterns.json';
 import diesJson from '../data/dies.json';
 import quotasJson from '../data/quotas.json';
+import tickerJson from '../data/ticker.json';
+import shopJson from '../data/shop.json';
 import type {
   CycleModeConfig,
   DieDef,
@@ -200,6 +202,41 @@ export const DIE_CATALOG: Readonly<Record<string, DieDef>> = Object.fromEntries(
   DIE_LIST.map((d) => [d.id, d]),
 );
 export const QUOTAS: QuotaCatalogFile = quotaFile;
+
+export interface TickerCatalog {
+  editionStart: string[];
+  cycleCommit: string[];
+  proofWarn: string[];
+  proofPass: string[];
+  proofFail: string[];
+  jam: string[];
+  blackout: string[];
+  blackoutBypass: string[];
+  fingerLoss: string[];
+  gameOver: string[];
+  shopOpen: string[];
+  shopBuy: string[];
+  overtime: string[];
+}
+
+export interface CylinderUpgradeDef {
+  id: string;
+  name: string;
+  description: string;
+  stampCost: number;
+  effectKey: string;
+  amount: number;
+}
+
+export interface ShopCatalog {
+  offerCount: number;
+  restockInkCost: number;
+  cylinderUpgrades: CylinderUpgradeDef[];
+  bypassFuse: { id: string; name: string; description: string; stampCost: number };
+}
+
+export const TICKER: TickerCatalog = tickerJson as TickerCatalog;
+export const SHOP: ShopCatalog = shopJson as ShopCatalog;
 
 export function getDie(id: string): DieDef {
   const def = DIE_CATALOG[id];
