@@ -1,0 +1,45 @@
+{
+  "defaultPressure": 3,
+  "startingImpressions": 0,
+  "startingStamps": 0,
+  "jamRuleset": true,
+  "totalEditions": 4,
+  "proofCheckCycle1Ratio": 0.25,
+  "proofCheckCycle2Ratio": 0.6,
+  "cycle3MissPenaltyFingers": 2,
+  "overtimeAllowed": true,
+  "overtimePulls": 4,
+  "maxPullsPerRun": 400,
+  "maxTriggerSteps": 32,
+  "modes": [
+    {
+      "mode": "full_press",
+      "label": "FULL PRESS",
+      "pulls": 6,
+      "inkCostPerPull": 0,
+      "stampReward": 1,
+      "riskNote": "Jam 6-pull cycle · 1 Stamp"
+    },
+    {
+      "mode": "short_edition",
+      "label": "SHORT EDITION",
+      "pulls": 4,
+      "inkCostPerPull": 0,
+      "stampReward": 3,
+      "riskNote": "High-risk 4-pull cycle · 3 Stamps"
+    }
+  ],
+  "editions": [
+    { "editionNumber": 1, "editionTitle": "EDITION NO. 1 — CITY DESK", "finalQuota": 292 },
+    { "editionNumber": 2, "editionTitle": "EDITION NO. 2 — NIGHT WIRE", "finalQuota": 440 },
+    { "editionNumber": 3, "editionTitle": "EDITION NO. 3 — WAR EXTRA", "finalQuota": 676 },
+    { "editionNumber": 4, "editionTitle": "EDITION NO. 4 — FINAL PROOF", "finalQuota": 1060 }
+  ],
+  "quotaCurve": {
+    "firstQuota": 318,
+    "baseJump": 128,
+    "quadraticDivisor": 4,
+    "swing": 0.32,
+    "surplusScripDivisor": 5
+  }
+}

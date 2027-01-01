@@ -1,0 +1,74 @@
+{
+  "templates": [
+    "{adj} {noun} {verb} {object} — {place} {verb2} {object2}",
+    "{place} DENIES {noun}; {adj} {object} DECLARED OFFICIAL",
+    "CITY CELEBRATES {object} WHILE {noun} {verb} THE {place}",
+    "{adj} {noun} {verb} {object} AT {place}",
+    "NIGHT WIRE: {noun} {verb} {object}; {place} {verb2}",
+    "{noun} {verb} THE {object} AND {place} {verb2} {object2}",
+    "BULLETIN — {adj} {object} FOUND UNDER {place}",
+    "{place} {verb} {noun} OVER {adj} {object}",
+    "EXTRA: {noun} {verb} {object}; {adj} {place} {verb2} {object2}"
+  ],
+  "glyphs": {
+    "slug_fleuron": {
+      "nouns": ["FLEURON", "ORNAMENT", "DINGBAT", "FLORET", "BORDER", "VIGNETTE", "TAILPIECE", "POSY", "SCROLL"],
+      "objects": ["MARGIN", "WREATH", "PETAL", "FRAME", "GARLAND", "SPRAY", "CORNER", "FILIGREE", "TRIM"]
+    },
+    "slug_sec": {
+      "nouns": ["CLAUSE", "FOOTNOTE", "SECTION", "STATUTE", "RIDER", "CODICIL", "BYLINE", "ARTICLE", "PROVISO"],
+      "objects": ["BYLAW", "DECREE", "AMENDMENT", "WRIT", "CHARTER", "EDICT", "DOCKET", "SEAL", "CLAUSE"]
+    },
+    "slug_amp": {
+      "nouns": ["AMPERSAND", "ALLIANCE", "PACT", "DUET", "CARTEL", "LEAGUE", "UNION", "BLOC", "PAIR"],
+      "objects": ["SOUP", "RATIONS", "PARADE", "TREATY", "TOAST", "BARGAIN", "TRUCE", "LEDGER", "BANQUET"]
+    },
+    "slug_dag": {
+      "nouns": ["DAGGER", "OBELISK", "ERRATUM", "FOOTNOTE", "BLADE", "MARK", "SPIKE", "CUT", "STET"],
+      "objects": ["CENSOR", "PROOF", "SCANDAL", "ERRATA", "MARGIN", "GALLEY", "SLUG", "NOTICE", "CORRECTION"]
+    },
+    "slug_ddag": {
+      "nouns": ["DIESIS", "DOUBLE DAGGER", "TWINS", "PAIR", "SECOND CUT", "CROSSMARK", "DUET", "BIS", "REPEAT"],
+      "objects": ["COMBO", "FOOTNOTE", "MATE", "ECHO", "REPLY", "SEQUEL", "ANNEX", "RIDER", "CODA"]
+    },
+    "slug_bolt": {
+      "nouns": ["WIRE", "FLASH", "OPERATOR", "SPARK", "CABLE", "RELAY", "TICKER", "BOLT", "KEY"],
+      "objects": ["BULLETIN", "DISPATCH", "STATIC", "COPY", "FLASH", "CIRCUIT", "MESSAGE", "ALARM", "SIGNAL"]
+    },
+    "slug_manicule": {
+      "nouns": ["MANICULE", "FINGER", "INDEX", "POINTER", "HAND", "USHER", "BAILIFF", "ACCUSER", "GUIDE"],
+      "objects": ["CULPRIT", "DOOR", "LEDGER", "WITNESS", "EXIT", "BRIBE", "MAP", "SUSPECT", "QUOTA"],
+      "verbs": ["DENOUNCES", "POINTS TO", "NAMES", "ACCUSES", "INDICATES", "SINGLES OUT", "FLAGS", "MARKS", "SPOTS"]
+    },
+    "slug_sunburst": {
+      "nouns": ["SUNBURST", "MAYOR", "PREFECT", "COMMISSION", "MASTHEAD", "SEAL", "RAY", "MEDALLION", "BANNER"],
+      "objects": ["ANTHEM", "PARADE", "PROCLAMATION", "GALA", "FANFARE", "CROWN", "AURA", "PLACARD", "OVATION"]
+    },
+    "slug_asterism": {
+      "nouns": ["ASTERISM", "STAR", "HERALD", "COMET", "ORACLE", "SIREN", "BEACON", "TRINE", "NOVA"],
+      "objects": ["BREAKING NEWS", "JACKPOT", "OMEN", "FLARE", "SCOOP", "PORTENT", "SIREN", "EXTRA", "MIRACLE"]
+    },
+    "hazard_red": {
+      "nouns": ["CENSOR", "REDACTOR", "CLERK", "SMEAR", "BAR", "INK", "VEIL", "BLIND", "STAMP"],
+      "objects": ["BAR", "SMEAR", "BLACKOUT", "VOID", "BLUR", "CUT", "HUSH", "BLANK", "BLOT"]
+    }
+  },
+  "patterns": {
+    "row_3": { "verbs": ["DENIES", "FILES", "STAMPS", "MUTTERS", "POSTS", "WIRES"], "places": ["CITY DESK", "NIGHT WIRE", "COPY HOLE", "DAY SIDE", "REWRITE", "SLOT"] },
+    "col_3": { "verbs": ["STACKS", "LOCKS", "FILES", "RANKS", "COLUMNS", "LIFTS"], "places": ["COLUMN HALL", "TYPE LOFT", "GALLEY RACK", "CASE ROOM", "SLUG BIN", "WELL"] },
+    "diag_3": { "verbs": ["SLANTS", "CUTS", "VEERS", "SKEWS", "BANKS", "TILTS"], "places": ["SIDE ALLEY", "PROOF ROOM", "INK LANE", "BACK SHOP", "STAIR", "CHUTE"] },
+    "row_4": { "verbs": ["PARADES", "MARCHES", "LINES", "FILES PAST", "RANKS", "STRUTS"], "places": ["BROADSHEET", "AVENUE", "FRONT WALK", "PLAZA", "BOARDWALK", "MALL"] },
+    "corner_4": { "verbs": ["CORNERS", "FRAMES", "PINS", "BOXES", "TRAPS", "HEMS"], "places": ["FOUR WARDS", "OLD QUARTER", "CORNER DESK", "WARD FOUR", "BOX", "FRAME"] },
+    "row_5": { "verbs": ["OCCUPIES", "SEALS", "CLAIMS", "FILLS", "TAKES", "LOCKS"], "places": ["FULL LINE", "FRONT PAGE", "BANNER LINE", "MEASURE", "STICK", "FORM"] },
+    "cross_5": { "verbs": ["CROSSES", "BLOCKS", "MARKS", "BRIDGES", "SPANS", "CUTS"], "places": ["CROSSING", "JUNCTION", "CROSSHEAD", "SWITCH", "FORK", "GATE"] },
+    "zig_5": { "verbs": ["ZIGZAGS", "DODGES", "WEAVES", "JOGS", "SWERVES", "THREADS"], "places": ["BACK STAIRS", "INK LANE", "ZIG SHOP", "ALLEY", "MAZE", "RUN"] },
+    "x_5": { "verbs": ["CANCELS", "X-ES", "STRIKES", "KILLS", "SPIKES", "VOIDS"], "places": ["DEAD COLUMN", "CUT DESK", "SPIKE", "HELLBOX", "DUMP", "BIN"] },
+    "frame_10": { "verbs": ["SURROUNDS", "BORDERS", "FENCES", "RINGS", "HEMS", "WALLS"], "places": ["CITY LIMITS", "PRESS YARD", "RULE BOX", "FRAME", "PICA", "CHASE"] },
+    "masthead_15": { "verbs": ["CROWNS", "HEADLINES", "SEALS", "BLAZONS", "BANNERS", "STAMPS"], "places": ["MASTHEAD", "FINAL EDITION", "NAMEPLATE", "FLAG", "EAR", "FOLIO"] }
+  },
+  "adjectives": [
+    "URGENT", "OFFICIAL", "UNCONFIRMED", "GLORIOUS", "DAMP", "EMERGENCY",
+    "SECRET", "SOGGY", "MIDNIGHT", "CROOKED", "BRASS", "FINAL",
+    "UNPAID", "LOUD", "QUIET", "ILLEGAL", "FESTIVE", "SOLEMN"
+  ]
+}

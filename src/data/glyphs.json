@@ -1,0 +1,105 @@
+{
+  "glyphs": [
+    {
+      "id": "slug_fleuron",
+      "name": "Fleuron",
+      "symbol": "❦",
+      "baseValue": 2,
+      "baseWeight": 18,
+      "kind": "standard",
+      "visualMotif": "Common floral printer's ornament, light lead cut"
+    },
+    {
+      "id": "slug_sec",
+      "name": "Section Mark",
+      "symbol": "§",
+      "baseValue": 4,
+      "baseWeight": 15,
+      "kind": "standard",
+      "visualMotif": "Ornate double-S legal dingbat"
+    },
+    {
+      "id": "slug_amp",
+      "name": "Ampersand",
+      "symbol": "&",
+      "baseValue": 6,
+      "baseWeight": 13,
+      "kind": "standard",
+      "visualMotif": "Heavy 1920s serif ampersand"
+    },
+    {
+      "id": "slug_dag",
+      "name": "Dagger",
+      "symbol": "†",
+      "baseValue": 8,
+      "baseWeight": 11,
+      "kind": "standard",
+      "visualMotif": "Single printer's dagger / obelisk"
+    },
+    {
+      "id": "slug_ddag",
+      "name": "Double Dagger",
+      "symbol": "‡",
+      "baseValue": 9,
+      "baseWeight": 9,
+      "kind": "standard",
+      "visualMotif": "Diesis mark; pairs with the dagger"
+    },
+    {
+      "id": "slug_bolt",
+      "name": "Wire Bolt",
+      "symbol": "↯",
+      "baseValue": 7,
+      "baseWeight": 8,
+      "kind": "standard",
+      "visualMotif": "Telegraph lightning flash for wire news"
+    },
+    {
+      "id": "slug_manicule",
+      "name": "Manicule",
+      "symbol": "☞",
+      "baseValue": 14,
+      "baseWeight": 6,
+      "kind": "standard",
+      "visualMotif": "Pointing hand; wild, power follows fingers left",
+      "isWildFor": [
+        "slug_fleuron",
+        "slug_sec",
+        "slug_amp",
+        "slug_dag",
+        "slug_ddag",
+        "slug_bolt",
+        "slug_sunburst",
+        "slug_asterism"
+      ]
+    },
+    {
+      "id": "slug_sunburst",
+      "name": "Sunburst",
+      "symbol": "✦",
+      "baseValue": 18,
+      "baseWeight": 4,
+      "kind": "standard",
+      "visualMotif": "Art Deco radiating masthead seal"
+    },
+    {
+      "id": "slug_asterism",
+      "name": "Asterism",
+      "symbol": "⁂",
+      "baseValue": 28,
+      "baseWeight": 2,
+      "kind": "standard",
+      "visualMotif": "Three stars; rare breaking-news jackpot"
+    },
+    {
+      "id": "hazard_red",
+      "name": "Redacted Bar",
+      "symbol": "███",
+      "baseValue": 0,
+      "baseWeight": 3,
+      "kind": "hazard",
+      "visualMotif": "Thick black ink smear",
+      "colorHex": "#C1121F"
+    }
+  ]
+}
