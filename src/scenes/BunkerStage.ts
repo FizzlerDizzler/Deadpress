@@ -85,9 +85,9 @@ export class BunkerStage {
 
     this.scenes = {
       press: new Wall1PressScene(this.engine, juice),
-      crucible: new Wall2CrucibleScene(this.engine),
-      pneumatic: new Wall3PneumaticScene(this.engine),
-      breaker: new Wall4BreakerScene(this.engine),
+      crucible: new Wall2CrucibleScene(this.engine, juice),
+      pneumatic: new Wall3PneumaticScene(this.engine, juice),
+      breaker: new Wall4BreakerScene(this.engine, juice),
     };
   }
 

@@ -17,6 +17,7 @@ import {
   type AccessibilitySettings,
   type BrassSplint,
   type BunkerPuzzleState,
+  type ColumnGraft,
   type CycleMode,
   type CycleModeConfig,
   type DeadpressEngine,
@@ -35,6 +36,9 @@ import {
   type HandPenalties,
   type HandSide,
   type HandState,
+  type LivingSlugDef,
+  type LivingSlugId,
+  type LivingSlugInstance,
   type PatternDef,
   type PatternId,
   type PressCell,
@@ -584,6 +588,39 @@ function createInitialDies(): DieInstance[] {
     },
   ];
 }
+
+const STUB_LIVING_SLUGS: Readonly<Record<string, LivingSlugDef>> = {
+  slug_proofreader: {
+    id: 'slug_proofreader',
+    glyphId: 'slug_eye',
+    name: 'The Proofreader',
+    temperament: 'Cynical, analytical',
+    effectDescription: '+1 Pressure when stamped in the center row; warns on tight Proof Checks.',
+    angeredEffectDescription: 'Rattles the cylinder rack and demands clean ink before advising.',
+    baseWeight: 5,
+    baseValue: 10,
+  },
+  slug_seditious_amp: {
+    id: 'slug_seditious_amp',
+    glyphId: 'slug_amp',
+    name: 'Seditious Ampersand',
+    temperament: 'Reckless, loud',
+    effectDescription: 'Doubles adjacent Glyph values, adds +2% Redacted weight on score.',
+    angeredEffectDescription: 'Smears extra Redacted Bars across neighboring columns.',
+    baseWeight: 5,
+    baseValue: 8,
+  },
+  slug_blank_lead: {
+    id: 'slug_blank_lead',
+    glyphId: 'slug_dot',
+    name: 'The Blank Lead',
+    temperament: 'Quiet, ominous',
+    effectDescription: 'Copies Slot 1 Die Etching; whispers Wall 4 Breaker Panel clues.',
+    angeredEffectDescription: 'Mocks missing Left-Hand fingers via the ticker-tape.',
+    baseWeight: 4,
+    baseValue: 6,
+  },
+};
 
 function createInitialDumbwaiter(): DumbwaiterOffer[] {
   return [
@@ -1283,6 +1320,17 @@ export function createStubEngineWithControls(initialSeed = 192401): {
           'PROOF CHECK MISSED. SELECT LEFT OR RIGHT HAND FOR THE GUILLOTINE CLAMP.',
           'danger',
         );
+      } else if (
+        state.livingSlugs.some((s) => s.slugId === 'slug_proofreader') &&
+        pullsRemaining <= 2 &&
+        !checkpointPassed
+      ) {
+        pushTicker(
+          'slug_proofreader',
+          'THE PROOFREADER',
+          `MARGIN THIN: ${state.cycle.currentCheckpointTarget - newBanked} IMP SHORT WITH ${pullsRemaining} PULL${pullsRemaining === 1 ? '' : 'S'} LEFT.`,
+          'whisper',
+        );
       }
 
       emitState();
@@ -1392,6 +1440,17 @@ export function createStubEngineWithControls(initialSeed = 192401): {
           : `SEVERED ${hand.toUpperCase()} DIGIT. BLOOD INK ×${bloodInkMult.toFixed(2)}.`,
         'danger',
       );
+      if (!incapacitated && state.livingSlugs.length > 0) {
+        const speaker = state.livingSlugs[0];
+        pushTicker(
+          speaker.slugId,
+          speaker.def.name.toUpperCase(),
+          hand === 'left'
+            ? 'Your workbench hand shrinks. Melt the extra Die before you drop it.'
+            : 'Shorter lever grip, louder ink. The Editor loves the crimson runoff.',
+          'whisper',
+        );
+      }
       for (const listener of listeners) {
         listener.onFingerSevered?.(hand, digit, updatedHands);
         if (incapacitated) listener.onRunEnded?.('game_over', state);
@@ -1466,13 +1525,90 @@ export function createStubEngineWithControls(initialSeed = 192401): {
       emitState();
     },
 
-    graftDieOntoDie: () => {
-      pushTicker('system', 'LEAD CRUCIBLE', 'GRAFTING ENABLED IN SPRINT 2 ENGINE.', 'neutral');
+    graftDieOntoDie: (sourceInstanceId: string, targetInstanceId: string) => {
+      if (state.hands.penalties.crucibleGraftingDisabled) {
+        pushTicker('system', 'LEAD CRUCIBLE', 'GRAFTING LOCKED BY LEFT-HAND INJURY.', 'danger');
+        emitState();
+        return;
+      }
+      if (state.cycle.crucibleUsedThisEdition) {
+        pushTicker('system', 'LEAD CRUCIBLE', 'CRUCIBLE ALREADY SPENT THIS EDITION.', 'warning');
+        emitState();
+        return;
+      }
+      if (sourceInstanceId === targetInstanceId) return;
+      const src = state.equippedDies.find((d) => d.instanceId === sourceInstanceId);
+      const tgt = state.equippedDies.find((d) => d.instanceId === targetInstanceId);
+      if (!src || !tgt || tgt.lockedByHandInjury || tgt.etchings.length >= tgt.maxEtchings) return;
+      const etching = src.etchings[0];
+      if (!etching) return;
+
+      const remaining = state.equippedDies
+        .filter((d) => d.instanceId !== sourceInstanceId)
+        .map((d, idx) =>
+          d.instanceId === targetInstanceId
+            ? {
+                ...d,
+                slotIndex: idx,
+                etchings: [...d.etchings, etching],
+                description: `${d.description} + [${etching.name}] ${etching.description}`,
+              }
+            : { ...d, slotIndex: idx },
+        );
+
+      state = {
+        ...state,
+        equippedDies: remaining,
+        cycle: { ...state.cycle, crucibleUsedThisEdition: true },
+      };
+      pushTicker(
+        'system',
+        'LEAD CRUCIBLE',
+        `MELTED ${src.name.toUpperCase()} → GRAFTED [${etching.name.toUpperCase()}] ONTO ${tgt.name.toUpperCase()}.`,
+        'triumph',
+      );
+      for (const listener of listeners) {
+        listener.onCrucibleGrafted?.(etching, tgt.name);
+      }
       emitState();
     },
 
-    graftDieOntoColumn: () => {
-      pushTicker('system', 'LEAD CRUCIBLE', 'COLUMN GRAFTING ENABLED IN SPRINT 2 ENGINE.', 'neutral');
+    graftDieOntoColumn: (sourceInstanceId: string, col: PressCol) => {
+      if (state.hands.penalties.crucibleGraftingDisabled) {
+        pushTicker('system', 'LEAD CRUCIBLE', 'GRAFTING LOCKED BY LEFT-HAND INJURY.', 'danger');
+        emitState();
+        return;
+      }
+      if (state.cycle.crucibleUsedThisEdition) {
+        pushTicker('system', 'LEAD CRUCIBLE', 'CRUCIBLE ALREADY SPENT THIS EDITION.', 'warning');
+        emitState();
+        return;
+      }
+      const src = state.equippedDies.find((d) => d.instanceId === sourceInstanceId);
+      if (!src) return;
+      const etching = src.etchings[0];
+      if (!etching) return;
+
+      const newGraft: ColumnGraft = { col, etching, sourceDieName: src.name };
+      const remaining = state.equippedDies
+        .filter((d) => d.instanceId !== sourceInstanceId)
+        .map((d, idx) => ({ ...d, slotIndex: idx }));
+
+      state = {
+        ...state,
+        equippedDies: remaining,
+        columnGrafts: [...state.columnGrafts, newGraft],
+        cycle: { ...state.cycle, crucibleUsedThisEdition: true },
+      };
+      pushTicker(
+        'system',
+        'LEAD CRUCIBLE',
+        `POURED ${src.name.toUpperCase()} → COLUMN ${col + 1} GRAFTED (${etching.name.toUpperCase()}).`,
+        'triumph',
+      );
+      for (const listener of listeners) {
+        listener.onCrucibleGrafted?.(etching, `Column ${col + 1}`);
+      }
       emitState();
     },
 
@@ -1554,16 +1690,43 @@ export function createStubEngineWithControls(initialSeed = 192401): {
     selectDispatchNode: (nodeId: string) => {
       const node = state.dispatchBoard.nodes.find((n) => n.id === nodeId);
       if (!node || !node.available) return;
+
+      let nextSlugs: readonly LivingSlugInstance[] = state.livingSlugs;
+      let grantedSlugDef: LivingSlugDef | null = null;
+      if (node.grantsLivingSlugId) {
+        const slugId: LivingSlugId = node.grantsLivingSlugId;
+        const alreadyOwned = state.livingSlugs.some((s) => s.slugId === slugId);
+        const def = STUB_LIVING_SLUGS[slugId];
+        if (!alreadyOwned && def) {
+          grantedSlugDef = def;
+          nextSlugs = [
+            ...state.livingSlugs,
+            {
+              slugId,
+              def,
+              mood: 'uneasy',
+              angered: false,
+              graftedEtchings: [],
+              revealedClueIds: [],
+            },
+          ];
+        }
+      }
+
       state = {
         ...state,
         economy: {
           ...state.economy,
           brassStamps: state.economy.brassStamps + (node.stampBonus ?? 0),
         },
+        livingSlugs: nextSlugs,
         cycle: {
           ...state.cycle,
           redactedBarWeightBonus:
             state.cycle.redactedBarWeightBonus + (node.redactedWeightDelta ?? 0),
+          crucibleUsedThisEdition: node.grantsCrucibleVisit
+            ? false
+            : state.cycle.crucibleUsedThisEdition,
         },
         dispatchBoard: {
           ...state.dispatchBoard,
@@ -1575,6 +1738,16 @@ export function createStubEngineWithControls(initialSeed = 192401): {
         },
       };
       pushTicker('chief_editor', 'DISPATCH BOARD', `ROUTE LOCKED: ${node.title}.`, 'neutral');
+      if (grantedSlugDef) {
+        pushTicker(
+          grantedSlugDef.id,
+          grantedSlugDef.name.toUpperCase(),
+          'You pulled me out of the chute. Keep an eye on the 25% Proof Check.',
+          'whisper',
+        );
+      } else if (node.grantsCrucibleVisit) {
+        pushTicker('system', 'LEAD CRUCIBLE', 'FURNACE RE-STOKED — EXTRA SMELT AVAILABLE.', 'triumph');
+      }
       for (const listener of listeners) {
         listener.onDispatchSelected?.(node);
       }
@@ -1622,7 +1795,14 @@ export function createStubEngineWithControls(initialSeed = 192401): {
       });
       const solved = slots.every((s) => s.powered);
       const drawers = state.bunkerPuzzle.archiveDrawers.map((d) =>
-        d.drawerId === 'drawer_2' && solved ? { ...d, locked: false } : d,
+        d.drawerId === 'drawer_2' && solved
+          ? {
+              ...d,
+              locked: false,
+              contentsSummary:
+                'DOSSIER: MASTER OVERRIDE KEY recovered and fitted to the Override Keyhole.',
+            }
+          : d,
       );
       state = {
         ...state,

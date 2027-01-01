@@ -2,6 +2,7 @@ import type { AudioBus } from '../audio/audioBus';
 import type { BunkerWall, DeadpressEngine, GameState } from '../contracts';
 import { getWallNeighbors } from '../scenes/BunkerStage';
 import { WALL_META } from './palette';
+import { TickerTapeBox } from './TickerTapeBox';
 
 const WALL_ORDER_TABS: readonly BunkerWall[] = [
   'press',
@@ -54,9 +55,7 @@ export class HudOverlay {
   private readonly rightArrowBtn: HTMLButtonElement;
   private readonly rightArrowLabel: HTMLSpanElement;
 
-  private readonly tickerSpeaker: HTMLSpanElement;
-  private readonly tickerText: HTMLSpanElement;
-  private readonly tickerBar: HTMLElement;
+  private readonly tickerBox: TickerTapeBox;
 
   private readonly settingsDrawer: HTMLElement;
   private readonly toggleCrt: HTMLInputElement;
@@ -69,9 +68,6 @@ export class HudOverlay {
 
   private activeWall: BunkerWall = 'press';
   private settingsOpen = false;
-  private reducedFlashing = false;
-  private lastTickerId: string | null = null;
-  private typewriterTimer: number | null = null;
 
   public constructor(
     host: HTMLElement,
@@ -184,21 +180,9 @@ export class HudOverlay {
     });
     this.root.appendChild(this.rightArrowBtn);
 
-    // --- BOTTOM TICKER-TAPE STRIP ---
-    this.tickerBar = document.createElement('footer');
-    this.tickerBar.className = 'dp-ticker-bar';
-    const tickerTag = document.createElement('span');
-    tickerTag.className = 'dp-ticker-tag';
-    tickerTag.textContent = 'TICKER';
-    this.tickerSpeaker = document.createElement('span');
-    this.tickerSpeaker.className = 'dp-ticker-speaker';
-    this.tickerText = document.createElement('span');
-    this.tickerText.className = 'dp-ticker-text';
-    const keyHint = document.createElement('span');
-    keyHint.className = 'dp-key-hint';
-    keyHint.textContent = 'A / D SWIVEL · 1-4 WALL · SPACE PULL';
-    this.tickerBar.append(tickerTag, this.tickerSpeaker, this.tickerText, keyHint);
-    this.root.appendChild(this.tickerBar);
+    // --- BOTTOM TICKER-TAPE PRINTER & EXPANDABLE DIALOGUE LOG ---
+    this.tickerBox = new TickerTapeBox(this.audio);
+    this.root.appendChild(this.tickerBox.root);
 
     // --- SETTINGS DRAWER ---
     this.settingsDrawer = document.createElement('aside');
@@ -316,7 +300,6 @@ export class HudOverlay {
   }
 
   public update(state: GameState): void {
-    this.reducedFlashing = state.settings.reducedFlashing;
     this.statImpressions.textContent = `${state.cycle.bankedImpressions}/${state.quota.finalQuota}`;
     this.statStamps.textContent = String(state.economy.brassStamps);
     this.statMult.textContent = `×${state.economy.editionMult.toFixed(2)}`;
@@ -338,13 +321,7 @@ export class HudOverlay {
       this.penaltyStrip.textContent = '';
     }
 
-    const latest = state.tickerLog[state.tickerLog.length - 1];
-    if (latest && latest.id !== this.lastTickerId) {
-      this.lastTickerId = latest.id;
-      this.tickerSpeaker.textContent = `${latest.speakerLabel}:`;
-      this.tickerBar.dataset.tone = latest.tone;
-      this.playTickerTypewriter(latest.text);
-    }
+    this.tickerBox.update(state);
 
     this.toggleCrt.checked = state.settings.crtHalftoneEnabled;
     this.toggleDither.checked = state.settings.ditherEnabled;
@@ -353,32 +330,6 @@ export class HudOverlay {
     const pct = Math.round(state.settings.masterVolume * 100);
     this.volumeSlider.value = String(pct);
     this.volumeReadout.textContent = `${pct}%`;
-  }
-
-  private playTickerTypewriter(fullText: string): void {
-    if (this.typewriterTimer !== null) {
-      window.clearInterval(this.typewriterTimer);
-      this.typewriterTimer = null;
-    }
-    if (this.reducedFlashing || fullText.length === 0) {
-      this.tickerText.textContent = fullText;
-      return;
-    }
-    let cursor = 0;
-    this.tickerText.textContent = '';
-    let tickCount = 0;
-    this.typewriterTimer = window.setInterval(() => {
-      cursor = Math.min(fullText.length, cursor + 2);
-      this.tickerText.textContent = fullText.slice(0, cursor);
-      tickCount += 1;
-      if (tickCount % 3 === 1) {
-        this.audio.playTickerClick();
-      }
-      if (cursor >= fullText.length && this.typewriterTimer !== null) {
-        window.clearInterval(this.typewriterTimer);
-        this.typewriterTimer = null;
-      }
-    }, 18);
   }
 
   private createStatChip(
@@ -447,6 +398,9 @@ export class HudOverlay {
     } else if (key === '4') {
       this.callbacks.onUserGesture();
       this.callbacks.onSelectWall('breaker');
+    } else if (key === 't') {
+      this.callbacks.onUserGesture();
+      this.tickerBox.toggleLog();
     } else if (event.code === 'Space' && this.activeWall === 'press') {
       event.preventDefault();
       this.callbacks.onUserGesture();
@@ -455,10 +409,7 @@ export class HudOverlay {
   };
 
   public destroy(): void {
-    if (this.typewriterTimer !== null) {
-      window.clearInterval(this.typewriterTimer);
-      this.typewriterTimer = null;
-    }
+    this.tickerBox.destroy();
     window.removeEventListener('keydown', this.handleKeyDown);
     this.root.remove();
   }

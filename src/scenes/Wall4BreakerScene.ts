@@ -8,24 +8,34 @@ import {
   makeBrassButton,
   makeText,
   type BunkerWallScene,
+  type StageJuiceHooks,
 } from './wallUtils';
 
 export class Wall4BreakerScene implements BunkerWallScene {
   public readonly view = new Container();
   private readonly engine: DeadpressEngine;
+  private readonly juice: StageJuiceHooks;
+  private energizedGlow: Graphics | null = null;
+  private pulseClock = 0;
+  private reducedFlashing = false;
 
-  public constructor(engine: DeadpressEngine) {
+  public constructor(engine: DeadpressEngine, juice: StageJuiceHooks) {
     this.engine = engine;
+    this.juice = juice;
   }
 
   public update(state: GameState, width: number, height: number): void {
+    this.reducedFlashing = state.settings.reducedFlashing;
     this.view.removeChildren().forEach((child) => child.destroy({ children: true }));
+    this.energizedGlow = null;
+
+    const solved = state.bunkerPuzzle.breakerSequenceSolved;
     drawBunkerBackdrop(
       this.view,
       width,
       height,
-      state.bunkerPuzzle.breakerSequenceSolved ? HEX.amber : HEX.brassDark,
-      state.settings.reducedFlashing,
+      solved ? HEX.amber : HEX.brassDark,
+      this.reducedFlashing,
     );
     const b = computeWallBounds(width, height);
 
@@ -45,15 +55,33 @@ export class Wall4BreakerScene implements BunkerWallScene {
     );
 
     const topY = b.safeTop + 42;
-    const panelH = Math.min(b.safeHeight - 54, 520);
-    const gap = 24;
+    const panelH = Math.min(b.safeHeight - 54, 592);
+    const gap = 36;
     const leftW = Math.round((b.safeWidth - gap) * 0.5);
     const rightW = b.safeWidth - gap - leftW;
+    const cabX = b.safeLeft + leftW + gap;
 
-    // 1. Iron Breaker Panel (left)
+    // -----------------------------------------------------------------------
+    // Copper Bus Bridge connecting Breaker Panel -> Archive Electric Lock
+    // -----------------------------------------------------------------------
+    const bridge = new Graphics();
+    const busX = b.safeLeft + leftW - 22;
+    const bridgeY = topY + 236;
+    bridge
+      .rect(b.safeLeft + leftW, bridgeY - 8, gap, 16)
+      .fill({ color: HEX.ironDark })
+      .stroke({ color: solved ? HEX.amber : HEX.brassDark, width: 2 });
+    bridge
+      .rect(b.safeLeft + leftW, bridgeY - 3, gap, 6)
+      .fill({ color: solved ? HEX.amber : HEX.brassDark });
+    this.view.addChild(bridge);
+
+    // -----------------------------------------------------------------------
+    // 1. Iron Breaker Panel + Analog Voltmeter Dial (Left)
+    // -----------------------------------------------------------------------
     drawBrassPanel(this.view, b.safeLeft, topY, leftW, panelH, {
       fill: HEX.ironPanel,
-      border: state.bunkerPuzzle.breakerSequenceSolved ? HEX.amber : HEX.brass,
+      border: solved ? HEX.amber : HEX.brass,
       borderWidth: 2.5,
     });
     this.view.addChild(
@@ -61,61 +89,139 @@ export class Wall4BreakerScene implements BunkerWallScene {
         'HIGH-VOLTAGE FUSE CONDUIT',
         { fontSize: 12, fontWeight: 'bold', letterSpacing: 2, fill: HEX.brassLight },
         b.safeLeft + leftW / 2,
-        topY + 26,
+        topY + 24,
       ),
     );
 
-    // Status indicator lamps
-    const solved = state.bunkerPuzzle.breakerSequenceSolved;
+    // Analog Voltmeter Dial
+    const poweredCount = state.bunkerPuzzle.fuseSlots.filter((s) => s.powered).length;
+    const totalSlots = Math.max(1, state.bunkerPuzzle.fuseSlots.length);
+    const voltRatio = poweredCount / totalSlots;
+    const dialCx = b.safeLeft + leftW / 2;
+    const dialCy = topY + 90;
+    const dialR = 40;
+
+    const meter = new Graphics();
+    meter
+      .circle(dialCx, dialCy, dialR)
+      .fill({ color: HEX.ironDark })
+      .stroke({ color: solved ? HEX.amber : HEX.brass, width: 3 });
+    // Arc ticks from -150 deg to -30 deg
+    for (let i = 0; i <= 6; i += 1) {
+      const a = Math.PI + (i / 6) * Math.PI;
+      const x1 = dialCx + Math.cos(a) * (dialR - 12);
+      const y1 = dialCy + Math.sin(a) * (dialR - 12);
+      const x2 = dialCx + Math.cos(a) * (dialR - 5);
+      const y2 = dialCy + Math.sin(a) * (dialR - 5);
+      meter.moveTo(x1, y1).lineTo(x2, y2).stroke({
+        color: i >= 5 ? HEX.censorRed : HEX.newsprint,
+        width: 2,
+      });
+    }
+    // Pivoting needle
+    const needleAngle = Math.PI + voltRatio * Math.PI;
+    meter
+      .moveTo(dialCx, dialCy + 4)
+      .lineTo(
+        dialCx + Math.cos(needleAngle) * (dialR - 14),
+        dialCy + Math.sin(needleAngle) * (dialR - 14),
+      )
+      .stroke({ color: solved ? HEX.amber : HEX.censorRed, width: 2.5 });
+    meter.circle(dialCx, dialCy + 4, 5).fill({ color: HEX.brass });
+    this.view.addChild(meter);
+
     this.view.addChild(
       makeText(
-        solved
-          ? 'STATUS: CIRCUIT ENERGIZED'
-          : 'STATUS: RELAY INCOMPLETE — TOGGLE FUSES',
-        {
-          fontSize: 10.5,
-          fontWeight: 'bold',
-          fill: solved ? HEX.amber : HEX.newsprintDim,
-        },
-        b.safeLeft + leftW / 2,
-        topY + 50,
+        '0V',
+        { fontSize: 8, fill: HEX.newsprintDim },
+        dialCx - 24,
+        dialCy + 14,
+      ),
+    );
+    this.view.addChild(
+      makeText(
+        'MAX',
+        { fontSize: 8, fill: HEX.censorRed },
+        dialCx + 22,
+        dialCy + 14,
+      ),
+    );
+    this.view.addChild(
+      makeText(
+        solved ? 'STATUS: OVERRIDE' : `BUS LOAD: ${Math.round(voltRatio * 100)}%`,
+        { fontSize: 9.5, fontWeight: 'bold', letterSpacing: 1, fill: solved ? HEX.amber : HEX.newsprint },
+        dialCx,
+        dialCy + dialR + 14,
       ),
     );
 
+    // Vertical Collector Bus Wire
+    const collectorTop = topY + 178;
+    const collectorBottom = topY + 412;
+    const glow = new Graphics();
+    glow.rect(busX - 3, collectorTop, 6, collectorBottom - collectorTop).fill({
+      color: solved ? HEX.amber : HEX.brassDark,
+    });
+    this.view.addChild(glow);
+    this.energizedGlow = glow;
+
+    // Fuse Slots with Glass Cartridge + Pivoting Knife-Switch Lever
     state.bunkerPuzzle.fuseSlots.forEach((slot, idx) => {
-      const sy = topY + 78 + idx * 102;
-      const sx = b.safeLeft + 26;
-      const sw = leftW - 52;
-      const sh = 86;
+      const sy = topY + 158 + idx * 98;
+      const sx = b.safeLeft + 24;
+      const sw = leftW - 60;
+      const sh = 84;
 
       const sg = new Graphics();
       sg.roundRect(sx, sy, sw, sh, 4)
         .fill({ color: HEX.ironDark })
         .stroke({ color: slot.powered ? HEX.amber : HEX.brassDark, width: 2 });
 
+      // Horizontal copper branch wire reaching collector bus
+      sg.rect(sx + sw, sy + sh / 2 - 2.5, busX - (sx + sw), 5).fill({
+        color: slot.powered ? HEX.amber : HEX.brassDark,
+      });
+
       // Tungsten indicator bulb
-      sg.circle(sx + 28, sy + sh / 2, 10)
+      sg.circle(sx + 24, sy + sh / 2, 9)
         .fill({ color: slot.powered ? HEX.amber : HEX.charcoal })
         .stroke({ color: HEX.brass, width: 1.5 });
       if (slot.powered) {
-        sg.circle(sx + 28, sy + sh / 2, 18).fill({ color: HEX.amber, alpha: 0.16 });
+        sg.circle(sx + 24, sy + sh / 2, 16).fill({ color: HEX.amber, alpha: 0.16 });
       }
-      // Copper bus bar
-      sg.rect(sx + 54, sy + sh / 2 - 4, 34, 8).fill({
-        color: slot.powered ? HEX.brassLight : HEX.brassDark,
+
+      // Glass cartridge fuse tube
+      sg.roundRect(sx + 48, sy + sh / 2 - 11, 56, 22, 4)
+        .fill({ color: slot.powered ? HEX.amberDim : HEX.charcoal, alpha: 0.85 })
+        .stroke({ color: HEX.newsprintDim, width: 1 });
+      sg.rect(sx + 46, sy + sh / 2 - 11, 10, 22).fill({ color: HEX.brass });
+      sg.rect(sx + 96, sy + sh / 2 - 11, 10, 22).fill({ color: HEX.brass });
+      sg.moveTo(sx + 56, sy + sh / 2)
+        .lineTo(sx + 96, sy + sh / 2)
+        .stroke({ color: slot.powered ? HEX.newsprint : HEX.brassDark, width: 2 });
+
+      // Pivoting Knife-Switch icon (UP when powered, DOWN when open)
+      const kPivotX = sx + 122;
+      const kPivotY = sy + sh / 2;
+      sg.moveTo(kPivotX, kPivotY)
+        .lineTo(kPivotX + 16, slot.powered ? kPivotY - 22 : kPivotY + 22)
+        .stroke({ color: slot.powered ? HEX.amber : HEX.newsprintDim, width: 4 });
+      sg.circle(kPivotX + 16, slot.powered ? kPivotY - 22 : kPivotY + 22, 4).fill({
+        color: slot.powered ? HEX.censorRed : HEX.brassDark,
       });
+
       this.view.addChild(sg);
 
       this.view.addChild(
         makeText(
           slot.label,
           {
-            fontSize: 12,
+            fontSize: 11.5,
             fontWeight: 'bold',
             letterSpacing: 1,
             fill: slot.powered ? HEX.amber : HEX.newsprint,
           },
-          sx + 104,
+          sx + 154,
           sy + 28,
           0,
           0.5,
@@ -123,10 +229,10 @@ export class Wall4BreakerScene implements BunkerWallScene {
       );
       this.view.addChild(
         makeText(
-          slot.powered ? 'ENERGIZED' : 'OPEN CIRCUIT',
-          { fontSize: 10, fill: slot.powered ? HEX.newsprint : HEX.newsprintDim },
-          sx + 104,
-          sy + 54,
+          slot.powered ? 'ENERGIZED · BUS LIVE' : 'OPEN CIRCUIT',
+          { fontSize: 9.5, fill: slot.powered ? HEX.newsprint : HEX.newsprintDim },
+          sx + 154,
+          sy + 52,
           0,
           0.5,
         ),
@@ -134,31 +240,62 @@ export class Wall4BreakerScene implements BunkerWallScene {
       this.view.addChild(
         makeBrassButton(
           slot.powered ? 'CUT POWER' : 'THROW FUSE',
-          sx + sw - 134,
-          sy + 26,
-          116,
+          sx + sw - 124,
+          sy + 25,
+          108,
           34,
           {
             active: slot.powered,
-            fontSize: 10,
-            onClick: () => this.engine.toggleBreakerFuse(slot.slotIndex),
+            fontSize: 9.5,
+            onClick: () => {
+              this.juice.triggerCameraJolt(2.2);
+              this.engine.toggleBreakerFuse(slot.slotIndex);
+            },
           },
         ),
       );
     });
 
-    // Owned fuses footer
+    // Pinned Cipher Scrap Note from Wall 2 Loose Brass Plate
+    const noteY = topY + panelH - 124;
+    const noteX = b.safeLeft + 24;
+    const noteW = leftW - 48;
+    const hasClue = Boolean(state.bunkerPuzzle.cipherClueText);
+    drawBrassPanel(this.view, noteX, noteY, noteW, 100, {
+      fill: hasClue ? HEX.ironMid : HEX.ironDark,
+      border: hasClue ? HEX.amber : HEX.brassDark,
+      rivets: false,
+    });
     this.view.addChild(
       makeText(
-        `OWNED FUSES: ${state.bunkerPuzzle.ownedFuseIds.length}`,
-        { fontSize: 10, fill: HEX.brassLight },
-        b.safeLeft + leftW / 2,
-        topY + panelH - 30,
+        hasClue ? 'PINNED CIPHER SCRAP (WALL 2 PLATE)' : 'CIPHER SCRAP — EMPTY',
+        { fontSize: 9.5, fontWeight: 'bold', letterSpacing: 1.2, fill: hasClue ? HEX.amber : HEX.brassLight },
+        noteX + 16,
+        noteY + 24,
+        0,
+        0.5,
+      ),
+    );
+    this.view.addChild(
+      makeText(
+        state.bunkerPuzzle.cipherClueText ??
+          'Inspect loose brass plates or Living Slug whispers for relay notes.',
+        {
+          fontSize: 10,
+          fill: hasClue ? HEX.newsprint : HEX.newsprintDim,
+          wordWrap: true,
+          wordWrapWidth: noteW - 32,
+        },
+        noteX + 16,
+        noteY + 58,
+        0,
+        0.5,
       ),
     );
 
-    // 2. Archive Cabinet & Master Override Keyhole (right)
-    const cabX = b.safeLeft + leftW + gap;
+    // -----------------------------------------------------------------------
+    // 2. Steel Archive Cabinet & Master Override Keyhole (Right)
+    // -----------------------------------------------------------------------
     drawBrassPanel(this.view, cabX, topY, rightW, panelH, {
       fill: HEX.ironPanel,
       border: HEX.brass,
@@ -169,15 +306,15 @@ export class Wall4BreakerScene implements BunkerWallScene {
         'STEEL ARCHIVE CABINET',
         { fontSize: 12, fontWeight: 'bold', letterSpacing: 2, fill: HEX.brassLight },
         cabX + rightW / 2,
-        topY + 26,
+        topY + 24,
       ),
     );
 
     state.bunkerPuzzle.archiveDrawers.forEach((drawer, idx) => {
-      const dy = topY + 66 + idx * 134;
+      const dy = topY + 62 + idx * 168;
       const dx = cabX + 26;
       const dw = rightW - 52;
-      const dh = 114;
+      const dh = 148;
 
       const dg = new Graphics();
       dg.roundRect(dx, dy, dw, dh, 4)
@@ -207,59 +344,110 @@ export class Wall4BreakerScene implements BunkerWallScene {
           0.5,
         ),
       );
-      this.view.addChild(
-        makeText(
-          drawer.opened
-            ? (drawer.contentsSummary ?? 'EMPTY DRAWER')
-            : drawer.locked
-              ? 'LOCKED — ENERGIZE BREAKER CONDUIT'
-              : 'UNLOCKED — CLICK TO INSPECT',
-          {
-            fontSize: 10,
-            fill: drawer.opened ? HEX.newsprint : HEX.newsprintDim,
-            wordWrap: true,
-            wordWrapWidth: dw - 156,
-          },
-          dx + 16,
-          dy + 60,
-          0,
-          0.5,
-        ),
-      );
+
+      if (drawer.opened) {
+        // Aged newsprint dossier card inside opened drawer
+        const dos = new Graphics();
+        dos
+          .roundRect(dx + 16, dy + 48, dw - 160, 68, 2)
+          .fill({ color: HEX.newsprint, alpha: 0.14 })
+          .stroke({ color: HEX.brass, width: 1 });
+        this.view.addChild(dos);
+        this.view.addChild(
+          makeText(
+            drawer.contentsSummary ?? 'EMPTY DRAWER',
+            {
+              fontSize: 10,
+              fill: HEX.newsprint,
+              wordWrap: true,
+              wordWrapWidth: dw - 180,
+            },
+            dx + 28,
+            dy + 82,
+            0,
+            0.5,
+          ),
+        );
+      } else {
+        this.view.addChild(
+          makeText(
+            drawer.locked
+              ? 'LOCKED — ENERGIZE BREAKER CONDUIT TO RELEASE TUMBLER'
+              : 'UNLOCKED — CLICK TO INSPECT DOSSIER',
+            {
+              fontSize: 10,
+              fill: drawer.locked ? HEX.censorRed : HEX.newsprintDim,
+              wordWrap: true,
+              wordWrapWidth: dw - 160,
+            },
+            dx + 16,
+            dy + 78,
+            0,
+            0.5,
+          ),
+        );
+      }
+
       this.view.addChild(
         makeBrassButton(
           drawer.locked ? 'LOCKED' : drawer.opened ? 'CLOSE' : 'OPEN',
           dx + dw - 122,
-          dy + 34,
+          dy + 54,
           104,
           34,
           {
             disabled: drawer.locked,
             active: drawer.opened,
             fontSize: 10,
-            onClick: () => this.engine.openArchiveDrawer(drawer.drawerId),
+            onClick: () => {
+              this.juice.triggerCameraJolt(2.5);
+              this.engine.openArchiveDrawer(drawer.drawerId);
+            },
           },
         ),
       );
     });
 
-    // Master Override Keyhole housing
-    const keyY = topY + panelH - 134;
+    // Master Override Keyhole housing with cylinder & key graphic
+    const keyY = topY + panelH - 156;
     const keyX = cabX + 26;
     const keyW = rightW - 52;
     const hasKey = state.bunkerPuzzle.hasMasterOverrideKey;
     const armed = state.bunkerPuzzle.finalOverrideArmed;
-    drawBrassPanel(this.view, keyX, keyY, keyW, 108, {
+    drawBrassPanel(this.view, keyX, keyY, keyW, 130, {
       fill: HEX.ironDark,
       border: armed || hasKey ? HEX.amber : HEX.censorRedDark,
+      borderWidth: 2,
       rivets: false,
     });
+
+    const lockCx = keyX + 46;
+    const lockCy = keyY + 66;
+    const lockG = new Graphics();
+    lockG
+      .circle(lockCx, lockCy, 26)
+      .fill({ color: HEX.ironPlate })
+      .stroke({ color: hasKey || armed ? HEX.amber : HEX.brassDark, width: 3 });
+    if (hasKey || armed) {
+      // Inserted ornate brass override key
+      lockG
+        .roundRect(lockCx - 16, lockCy - 5, 32, 10, 3)
+        .fill({ color: HEX.amber })
+        .stroke({ color: HEX.ironDark, width: 1.5 });
+      lockG.circle(lockCx, lockCy, 4).fill({ color: HEX.ironDark });
+    } else {
+      // Dark keyhole slot
+      lockG.circle(lockCx, lockCy - 5, 5).fill({ color: HEX.ironDark });
+      lockG.poly([lockCx - 3, lockCy - 2, lockCx + 3, lockCy - 2, lockCx + 6, lockCy + 14, lockCx - 6, lockCy + 14]).fill({ color: HEX.ironDark });
+    }
+    this.view.addChild(lockG);
+
     this.view.addChild(
       makeText(
         'MASTER OVERRIDE KEYHOLE',
         { fontSize: 11.5, fontWeight: 'bold', letterSpacing: 1.5, fill: HEX.brassLight },
-        keyX + 20,
-        keyY + 28,
+        keyX + 90,
+        keyY + 34,
         0,
         0.5,
       ),
@@ -269,16 +457,16 @@ export class Wall4BreakerScene implements BunkerWallScene {
         armed
           ? 'FINAL EDITION ARMED — CHIEF EDITOR DISCONNECTED.'
           : hasKey
-            ? 'OVERRIDE KEY FOUND — READY TO ARM.'
-            : 'Key missing. Solve Breaker Conduit & search Archive.',
+            ? 'OVERRIDE KEY INSERTED — READY TO PRINT FINAL EDITION.'
+            : 'Key missing. Solve Breaker Conduit & inspect Archive Drawer 2.',
         {
           fontSize: 10,
-          fill: armed ? HEX.amber : HEX.newsprintDim,
+          fill: armed ? HEX.amber : hasKey ? HEX.newsprint : HEX.newsprintDim,
           wordWrap: true,
-          wordWrapWidth: keyW - 180,
+          wordWrapWidth: keyW - 248,
         },
-        keyX + 20,
-        keyY + 64,
+        keyX + 90,
+        keyY + 74,
         0,
         0.5,
       ),
@@ -286,22 +474,86 @@ export class Wall4BreakerScene implements BunkerWallScene {
     this.view.addChild(
       makeBrassButton(
         armed ? 'ARMED' : 'TURN KEY',
-        keyX + keyW - 140,
-        keyY + 36,
+        keyX + keyW - 138,
+        keyY + 46,
         120,
         36,
         {
           disabled: !hasKey || armed,
           active: hasKey && !armed,
           fontSize: 10.5,
-          onClick: () => this.engine.armFinalOverride(),
+          onClick: () => {
+            this.juice.triggerCameraJolt(10);
+            this.juice.audio.playInkStampHit();
+            this.engine.armFinalOverride();
+          },
         },
       ),
     );
+
+    // -----------------------------------------------------------------------
+    // 3. True Ending 1920s Front-Page Masthead Overlay
+    // -----------------------------------------------------------------------
+    if (state.phase === 'true_ending' || armed) {
+      const dim = new Graphics();
+      dim.rect(0, 0, width, height).fill({ color: HEX.ironDark, alpha: 0.72 });
+      this.view.addChild(dim);
+
+      const mw = Math.min(680, b.safeWidth - 80);
+      const mh = 236;
+      const mx = b.centerX - mw / 2;
+      const my = b.centerY - mh / 2;
+      drawBrassPanel(this.view, mx, my, mw, mh, {
+        fill: HEX.charcoal,
+        border: HEX.amber,
+        borderWidth: 4,
+      });
+      this.view.addChild(
+        makeText(
+          'EXTRA! EXTRA! — FINAL EDITION PRINTED',
+          {
+            fontFamily: FONT_STACK.serif,
+            fontSize: 24,
+            fontWeight: 'bold',
+            letterSpacing: 2,
+            fill: HEX.amber,
+          },
+          mx + mw / 2,
+          my + 52,
+        ),
+      );
+      this.view.addChild(
+        makeText(
+          'CHIEF EDITOR DISCONNECTED · MASTER OVERRIDE COMPLETE',
+          { fontSize: 12, fontWeight: 'bold', letterSpacing: 1.4, fill: HEX.newsprint },
+          mx + mw / 2,
+          my + 96,
+        ),
+      );
+      this.view.addChild(
+        makeText(
+          `DIGITS LOST: ${state.hands.totalFingersLost}/10  ·  FINAL IMPRESSIONS: ${state.cycle.bankedImpressions}  ·  STAMPS: ${state.economy.brassStamps}`,
+          { fontSize: 11, fill: HEX.brassLight },
+          mx + mw / 2,
+          my + 132,
+        ),
+      );
+      this.view.addChild(
+        makeBrassButton('BEGIN NEW SHIFT', mx + mw / 2 - 110, my + 166, 220, 40, {
+          active: true,
+          fontSize: 12,
+          onClick: () => this.engine.resetRun(),
+        }),
+      );
+    }
   }
 
-  public tick(_deltaSec: number): void {
-    /* Static wall in Sprint 1 shell */
+  public tick(deltaSec: number): void {
+    this.pulseClock += deltaSec;
+    if (!this.energizedGlow) return;
+    this.energizedGlow.alpha = this.reducedFlashing
+      ? 1
+      : 0.78 + Math.sin(this.pulseClock * 5) * 0.22;
   }
 
   public destroy(): void {

@@ -224,20 +224,21 @@ export class Wall1PressScene implements BunkerWallScene {
     for (let col = 0; col < PRESS_COLS; col += 1) {
       const cx = matrixX + col * (colW + colGap);
       const isHeld = state.cycle.heldColumns[col];
+      const hasGraft = state.columnGrafts.some((g) => g.col === col);
       const plate = new Graphics();
       plate
         .roundRect(cx, matrixTop, colW, headerH - 3, 2)
-        .fill({ color: isHeld ? HEX.amberDim : HEX.ironDark })
-        .stroke({ color: isHeld ? HEX.amber : HEX.brassDark, width: 1 });
+        .fill({ color: isHeld || hasGraft ? HEX.amberDim : HEX.ironDark })
+        .stroke({ color: isHeld || hasGraft ? HEX.amber : HEX.brassDark, width: 1 });
       this.staticLayer.addChild(plate);
       this.staticLayer.addChild(
         makeText(
-          `COL ${ROMAN_COLS[col]}`,
+          hasGraft ? `COL ${ROMAN_COLS[col]} · GRAFT` : `COL ${ROMAN_COLS[col]}`,
           {
             fontSize: 10,
             fontWeight: 'bold',
             letterSpacing: 1,
-            fill: isHeld ? HEX.newsprint : HEX.brassLight,
+            fill: isHeld || hasGraft ? HEX.newsprint : HEX.brassLight,
           },
           cx + colW / 2,
           matrixTop + (headerH - 3) / 2,
@@ -341,6 +342,37 @@ export class Wall1PressScene implements BunkerWallScene {
     // 7. Guillotine Clamp Choice overlay when Proof Check is missed
     if (showGuillotineChoice) {
       this.drawGuillotineChoiceModal(state, cabinetX, bodyY, cabinetW, bodyH);
+    } else if (state.phase === 'true_ending') {
+      const ow = Math.min(580, cabinetW - 40);
+      const oh = 122;
+      const ox = cabinetX + (cabinetW - ow) / 2;
+      const oy = bodyY + (bodyH - oh) / 2;
+      drawBrassPanel(this.modalLayer, ox, oy, ow, oh, {
+        fill: HEX.ironDark,
+        border: HEX.amber,
+        borderWidth: 3,
+      });
+      this.modalLayer.addChild(
+        makeText(
+          'FINAL EDITION PRINTED — OVERRIDE COMPLETE',
+          {
+            fontFamily: FONT_STACK.serif,
+            fontSize: 16,
+            fontWeight: 'bold',
+            fill: HEX.amber,
+            letterSpacing: 1.5,
+          },
+          ox + ow / 2,
+          oy + 40,
+        ),
+      );
+      this.modalLayer.addChild(
+        makeBrassButton('BEGIN NEW SHIFT', ox + ow / 2 - 96, oy + 70, 192, 34, {
+          active: true,
+          fontSize: 11,
+          onClick: () => this.engine.resetRun(),
+        }),
+      );
     } else if (state.phase === 'game_over') {
       const ow = Math.min(540, cabinetW - 40);
       const oh = 108;

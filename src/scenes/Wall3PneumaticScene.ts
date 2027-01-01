@@ -1,5 +1,5 @@
 import { Container, Graphics } from 'pixi.js';
-import type { DeadpressEngine, GameState } from '../contracts';
+import type { DeadpressEngine, DispatchNodeType, GameState } from '../contracts';
 import { FONT_STACK, HEX } from '../ui/palette';
 import {
   computeWallBounds,
@@ -8,19 +8,40 @@ import {
   makeBrassButton,
   makeText,
   type BunkerWallScene,
+  type StageJuiceHooks,
 } from './wallUtils';
+
+const NODE_TYPE_TAG: Readonly<Record<DispatchNodeType, string>> = {
+  standard_press: 'FOUNDRY',
+  smelter_crucible: 'SMELTER',
+  shady_slug: 'SLUG LEAD',
+  editor_directive: 'DIRECTIVE',
+  supply_cache: 'CACHE',
+  overtime_gauntlet: 'OVERTIME',
+  final_override: 'OVERRIDE',
+};
 
 export class Wall3PneumaticScene implements BunkerWallScene {
   public readonly view = new Container();
   private readonly engine: DeadpressEngine;
+  private readonly juice: StageJuiceHooks;
+  private capsuleMarker: Graphics | null = null;
+  private capsulePath = { x: 0, topY: 0, bottomY: 0, active: false };
+  private pulseClock = 0;
+  private reducedFlashing = false;
 
-  public constructor(engine: DeadpressEngine) {
+  public constructor(engine: DeadpressEngine, juice: StageJuiceHooks) {
     this.engine = engine;
+    this.juice = juice;
   }
 
   public update(state: GameState, width: number, height: number): void {
+    this.reducedFlashing = state.settings.reducedFlashing;
     this.view.removeChildren().forEach((child) => child.destroy({ children: true }));
-    drawBunkerBackdrop(this.view, width, height, HEX.brass, state.settings.reducedFlashing);
+    this.capsuleMarker = null;
+    this.capsulePath = { x: 0, topY: 0, bottomY: 0, active: false };
+
+    drawBunkerBackdrop(this.view, width, height, HEX.brass, this.reducedFlashing);
     const b = computeWallBounds(width, height);
 
     this.view.addChild(
@@ -39,12 +60,12 @@ export class Wall3PneumaticScene implements BunkerWallScene {
     );
 
     const topY = b.safeTop + 42;
-    const panelH = Math.min(b.safeHeight - 54, 520);
+    const panelH = Math.min(b.safeHeight - 54, 592);
     const gap = 24;
-    const leftW = Math.round((b.safeWidth - gap) * 0.48);
+    const leftW = Math.round((b.safeWidth - gap) * 0.45);
     const rightW = b.safeWidth - gap - leftW;
 
-    // Background vertical brass pneumatic tubes running wall height
+    // Wall-height background pneumatic brass tubes
     const pipes = new Graphics();
     const pipeXs = [
       b.safeLeft + leftW * 0.25,
@@ -54,13 +75,15 @@ export class Wall3PneumaticScene implements BunkerWallScene {
       b.safeLeft + leftW + gap + rightW * 0.8,
     ];
     for (const px of pipeXs) {
-      pipes.rect(px - 10, 62, 20, height - 118).fill({ color: HEX.brassDark, alpha: 0.45 });
-      pipes.rect(px - 4, 62, 5, height - 118).fill({ color: HEX.brassLight, alpha: 0.16 });
+      pipes.rect(px - 10, 62, 20, height - 118).fill({ color: HEX.brassDark, alpha: 0.42 });
+      pipes.rect(px - 4, 62, 5, height - 118).fill({ color: HEX.brassLight, alpha: 0.14 });
     }
     this.view.addChild(pipes);
 
-    // 1. Left column: Edition Quota Chute + Dumbwaiter Shop
-    const chuteH = 128;
+    // -----------------------------------------------------------------------
+    // 1. Edition Quota Pneumatic Capsule Chute (Left Upper)
+    // -----------------------------------------------------------------------
+    const chuteH = 158;
     drawBrassPanel(this.view, b.safeLeft, topY, leftW, chuteH, {
       fill: HEX.ironDark,
       border: HEX.brass,
@@ -69,9 +92,9 @@ export class Wall3PneumaticScene implements BunkerWallScene {
     this.view.addChild(
       makeText(
         state.quota.editionTitle,
-        { fontSize: 13, fontWeight: 'bold', letterSpacing: 1.5, fill: HEX.amber },
+        { fontSize: 12.5, fontWeight: 'bold', letterSpacing: 1.5, fill: HEX.amber },
         b.safeLeft + leftW / 2,
-        topY + 28,
+        topY + 26,
       ),
     );
     this.view.addChild(
@@ -79,36 +102,76 @@ export class Wall3PneumaticScene implements BunkerWallScene {
         `FINAL QUOTA: ${state.quota.finalQuota} IMPRESSIONS`,
         { fontSize: 12, fontWeight: 'bold', fill: HEX.newsprint },
         b.safeLeft + leftW / 2,
-        topY + 58,
-      ),
-    );
-    this.view.addChild(
-      makeText(
-        `PROOF CHECKS: C1 ${Math.round(state.quota.proofCheckCycle1Ratio * 100)}% (${state.quota.proofCheckCycle1Target})  ·  C2 ${Math.round(state.quota.proofCheckCycle2Ratio * 100)}% (${state.quota.proofCheckCycle2Target})`,
-        { fontSize: 10.5, fill: HEX.brassLight },
-        b.safeLeft + leftW / 2,
-        topY + 86,
-      ),
-    );
-    this.view.addChild(
-      makeText(
-        `CYCLE 3 MISS PENALTY: ${state.quota.cycle3MissPenaltyFingers} FINGERS`,
-        { fontSize: 10, fill: HEX.censorRed },
-        b.safeLeft + leftW / 2,
-        topY + 108,
+        topY + 52,
       ),
     );
 
-    const shopY = topY + chuteH + 18;
-    const shopH = panelH - chuteH - 18;
+    // Per-cycle Proof Check status stamps driven strictly by `state.quota.proofChecks`
+    const checkCount = state.quota.proofChecks.length;
+    const ckGap = 10;
+    const ckW = (leftW - 40 - ckGap * Math.max(0, checkCount - 1)) / Math.max(1, checkCount);
+    state.quota.proofChecks.forEach((pc, idx) => {
+      const cx = b.safeLeft + 20 + idx * (ckW + ckGap);
+      const cy = topY + 72;
+      const ch = 66;
+      const statusText = pc.passed ? 'PASSED' : pc.failed ? 'MISSED' : 'PENDING';
+      const border = pc.passed ? HEX.amber : pc.failed ? HEX.censorRed : HEX.brassDark;
+
+      const cg = new Graphics();
+      cg.roundRect(cx, cy, ckW, ch, 3)
+        .fill({ color: pc.failed ? HEX.censorRedDark : HEX.ironMid })
+        .stroke({ color: border, width: 1.5 });
+      this.view.addChild(cg);
+
+      this.view.addChild(
+        makeText(
+          `CYCLE ${pc.cycleNumber} · ${Math.round(pc.ratio * 100)}%`,
+          { fontSize: 9.5, fontWeight: 'bold', fill: HEX.brassLight },
+          cx + ckW / 2,
+          cy + 16,
+        ),
+      );
+      this.view.addChild(
+        makeText(
+          `${pc.targetImpressions} IMP`,
+          { fontSize: 10.5, fontWeight: 'bold', fill: HEX.newsprint },
+          cx + ckW / 2,
+          cy + 34,
+        ),
+      );
+      this.view.addChild(
+        makeText(
+          statusText,
+          {
+            fontSize: 9,
+            fontWeight: 'bold',
+            fill: pc.passed ? HEX.amber : pc.failed ? HEX.censorRed : HEX.newsprintDim,
+          },
+          cx + ckW / 2,
+          cy + 52,
+        ),
+      );
+    });
+
+    // -----------------------------------------------------------------------
+    // 2. Pneumatic Dumbwaiter Service Shaft (Left Lower)
+    // -----------------------------------------------------------------------
+    const shopY = topY + chuteH + 16;
+    const shopH = panelH - chuteH - 16;
     drawBrassPanel(this.view, b.safeLeft, shopY, leftW, shopH, {
       fill: HEX.ironPanel,
-      border: HEX.brass,
+      border: state.hands.penalties.dumbwaiterPurchaseDisabled ? HEX.censorRedDark : HEX.brass,
       borderWidth: 2,
     });
+    // Vertical counterweight shaft rails
+    const rails = new Graphics();
+    rails.rect(b.safeLeft + 10, shopY + 46, 4, shopH - 64).fill({ color: HEX.brassDark });
+    rails.rect(b.safeLeft + leftW - 14, shopY + 46, 4, shopH - 64).fill({ color: HEX.brassDark });
+    this.view.addChild(rails);
+
     this.view.addChild(
       makeText(
-        'PNEUMATIC DUMBWAITER SHOP',
+        'DUMBWAITER SHAFT',
         { fontSize: 12, fontWeight: 'bold', letterSpacing: 2, fill: HEX.brassLight },
         b.safeLeft + 24,
         shopY + 26,
@@ -116,27 +179,29 @@ export class Wall3PneumaticScene implements BunkerWallScene {
         0.5,
       ),
     );
+    const fumble = state.hands.penalties.restockStampFumble;
+    const restockLabel =
+      fumble > 0
+        ? `RESTOCK (${state.dumbwaiter.restockInkCost} INK · -${fumble}★)`
+        : `RESTOCK (${state.dumbwaiter.restockInkCost} INK)`;
     this.view.addChild(
-      makeBrassButton(
-        `RESTOCK (${state.dumbwaiter.restockInkCost} INK)`,
-        b.safeLeft + leftW - 158,
-        shopY + 12,
-        136,
-        28,
-        {
-          disabled: state.hands.penalties.dumbwaiterPurchaseDisabled,
-          fontSize: 9.5,
-          onClick: () => this.engine.restockDumbwaiter(),
+      makeBrassButton(restockLabel, b.safeLeft + leftW - 196, shopY + 12, 174, 28, {
+        disabled: state.hands.penalties.dumbwaiterPurchaseDisabled,
+        danger: fumble > 0,
+        fontSize: 9,
+        onClick: () => {
+          this.juice.triggerCameraJolt(2.5);
+          this.engine.restockDumbwaiter();
         },
-      ),
+      }),
     );
 
     state.dumbwaiter.offers.forEach((offer, idx) => {
-      const oy = shopY + 52 + idx * 92;
+      const oy = shopY + 52 + idx * 106;
       const ow = leftW - 44;
       const ox = b.safeLeft + 22;
       const og = new Graphics();
-      og.roundRect(ox, oy, ow, 78, 3)
+      og.roundRect(ox, oy, ow, 90, 3)
         .fill({ color: offer.sold ? HEX.ironDark : HEX.ironMid })
         .stroke({ color: offer.sold ? HEX.brassDark : HEX.brass, width: 1.5 });
       this.view.addChild(og);
@@ -150,7 +215,7 @@ export class Wall3PneumaticScene implements BunkerWallScene {
             fill: offer.sold ? HEX.newsprintDim : HEX.amber,
           },
           ox + 14,
-          oy + 22,
+          oy + 24,
           0,
           0.5,
         ),
@@ -165,7 +230,7 @@ export class Wall3PneumaticScene implements BunkerWallScene {
             wordWrapWidth: ow - 148,
           },
           ox + 14,
-          oy + 50,
+          oy + 56,
           0,
           0.5,
         ),
@@ -174,122 +239,284 @@ export class Wall3PneumaticScene implements BunkerWallScene {
         ? 'CLAIMED'
         : `${offer.cost} ${offer.currency === 'stamps' ? '★ STAMPS' : 'INK'}`;
       this.view.addChild(
-        makeBrassButton(priceLabel, ox + ow - 122, oy + 22, 108, 34, {
+        makeBrassButton(priceLabel, ox + ow - 122, oy + 28, 108, 34, {
           disabled: offer.sold || state.hands.penalties.dumbwaiterPurchaseDisabled,
           active: !offer.sold,
           fontSize: 9.5,
-          onClick: () => this.engine.purchaseDumbwaiterOffer(offer.offerId),
+          onClick: () => {
+            this.juice.triggerCameraJolt(3);
+            this.engine.purchaseDumbwaiterOffer(offer.offerId);
+          },
         }),
       );
     });
 
-    // 2. Right column: Branching Pneumatic Dispatch Board (3 tube lanes)
+    if (state.hands.penalties.dumbwaiterPurchaseDisabled) {
+      const lock = new Graphics();
+      lock
+        .roundRect(b.safeLeft + 24, shopY + shopH - 44, leftW - 48, 30, 3)
+        .fill({ color: HEX.censorRedDark, alpha: 0.94 })
+        .stroke({ color: HEX.censorRed, width: 2 });
+      this.view.addChild(lock);
+      this.view.addChild(
+        makeText(
+          'SHOP LOCKED — LEFT HAND CANNOT OPERATE CRANK',
+          { fontSize: 10, fontWeight: 'bold', fill: HEX.newsprint },
+          b.safeLeft + leftW / 2,
+          shopY + shopH - 29,
+        ),
+      );
+    }
+
+    // -----------------------------------------------------------------------
+    // 3. Branching 3-Lane Brass Pneumatic Tube Route Graph (Right Panel)
+    // -----------------------------------------------------------------------
     const boardX = b.safeLeft + leftW + gap;
     drawBrassPanel(this.view, boardX, topY, rightW, panelH, {
       fill: HEX.ironPanel,
       border: HEX.brass,
-      borderWidth: 2,
+      borderWidth: 2.5,
     });
     this.view.addChild(
       makeText(
-        'DISPATCH BOARD · 3 TUBE ROUTES',
+        'PNEUMATIC DISPATCH BOARD · 3-LANE ROUTE GRAPH',
         { fontSize: 12, fontWeight: 'bold', letterSpacing: 2, fill: HEX.brassLight },
         boardX + rightW / 2,
-        topY + 26,
+        topY + 24,
       ),
     );
     this.view.addChild(
       makeText(
-        'Choose the next Edition tube route between cycles',
-        { fontSize: 10, fill: HEX.newsprintDim },
+        'Select next Edition tube conduit · Branching paths route from Chief Editor intake',
+        { fontSize: 9.5, fill: HEX.newsprintDim },
         boardX + rightW / 2,
-        topY + 48,
+        topY + 44,
       ),
     );
 
+    // Top intake manifold & bottom Edition collector manifold
+    const graphTop = topY + 74;
+    const graphBottom = topY + panelH - 36;
     const nodes = state.dispatchBoard.nodes;
-    const nodeStartY = topY + 76;
-    const nodeGap = 18;
-    const nodeH = Math.min(126, (panelH - 104 - nodeGap * Math.max(0, nodes.length - 1)) / Math.max(1, nodes.length));
+    const laneCount = 3;
+    const laneW = (rightW - 60) / laneCount;
+    const laneCenters = [0, 1, 2].map((l) => boardX + 30 + l * laneW + laneW / 2);
 
-    nodes.forEach((node, idx) => {
-      const ny = nodeStartY + idx * (nodeH + nodeGap);
-      const nx = boardX + 26;
-      const nw = rightW - 52;
+    const manifold = new Graphics();
+    // Intake bar
+    manifold
+      .roundRect(boardX + 36, graphTop - 12, rightW - 72, 16, 4)
+      .fill({ color: HEX.ironDark })
+      .stroke({ color: HEX.brass, width: 2 });
+    // Collector bar
+    manifold
+      .roundRect(boardX + 36, graphBottom - 4, rightW - 72, 16, 4)
+      .fill({ color: HEX.ironDark })
+      .stroke({ color: HEX.brass, width: 2 });
+
+    // Branching vertical tubes + curved junction tees
+    laneCenters.forEach((lx, laneIdx) => {
+      const nodeForLane = nodes.find((n) => n.lane === laneIdx);
+      const isSelected = Boolean(
+        nodeForLane && state.dispatchBoard.selectedNodeId === nodeForLane.id,
+      );
+      manifold
+        .rect(lx - 8, graphTop + 4, 16, graphBottom - graphTop - 8)
+        .fill({ color: isSelected ? HEX.amberDim : HEX.ironDark })
+        .stroke({ color: isSelected ? HEX.amber : HEX.brassDark, width: isSelected ? 2 : 1.5 });
+      if (isSelected) {
+        this.capsulePath = {
+          x: lx,
+          topY: graphTop + 14,
+          bottomY: graphBottom - 14,
+          active: true,
+        };
+      }
+      // Subtle crossover pipe links between neighboring lanes
+      if (laneIdx < 2) {
+        const nextLx = laneCenters[laneIdx + 1];
+        const midY = graphTop + 48;
+        manifold
+          .moveTo(lx + 8, midY)
+          .lineTo(nextLx - 8, midY)
+          .stroke({ color: HEX.brassDark, width: 4 });
+        const lowY = graphBottom - 44;
+        manifold
+          .moveTo(lx + 8, lowY)
+          .lineTo(nextLx - 8, lowY)
+          .stroke({ color: HEX.brassDark, width: 4 });
+      }
+    });
+    this.view.addChild(manifold);
+
+    this.view.addChild(
+      makeText(
+        'CHIEF EDITOR INTAKE',
+        { fontSize: 8.5, fontWeight: 'bold', letterSpacing: 1.5, fill: HEX.amber },
+        boardX + rightW / 2,
+        graphTop - 4,
+      ),
+    );
+    this.view.addChild(
+      makeText(
+        `EDITION ${state.editionNumber + 1} COLLECTOR`,
+        { fontSize: 8.5, fontWeight: 'bold', letterSpacing: 1.5, fill: HEX.brassLight },
+        boardX + rightW / 2,
+        graphBottom + 4,
+      ),
+    );
+
+    // Animated pneumatic brass capsule traveling down selected lane
+    const capsule = new Graphics();
+    capsule
+      .roundRect(-10, -16, 20, 32, 8)
+      .fill({ color: HEX.amber })
+      .stroke({ color: HEX.newsprint, width: 1.5 });
+    capsule.visible = this.capsulePath.active;
+    if (this.capsulePath.active) {
+      capsule.position.set(
+        this.capsulePath.x,
+        (this.capsulePath.topY + this.capsulePath.bottomY) * 0.5,
+      );
+    }
+    this.capsuleMarker = capsule;
+    this.view.addChild(capsule);
+
+    // Render each DispatchNode card anchored cleanly over its brass tube lane
+    const cardH = 340;
+    const cardY = Math.round((graphTop + graphBottom - cardH) / 2);
+    nodes.forEach((node) => {
+      const lx = laneCenters[node.lane] ?? laneCenters[0];
+      const cw = laneW - 18;
+      const cx = lx - cw / 2;
       const selected = state.dispatchBoard.selectedNodeId === node.id;
 
       const card = new Graphics();
       card
-        .roundRect(nx, ny, nw, nodeH, 4)
-        .fill({ color: selected ? HEX.amberDim : HEX.ironDark })
+        .roundRect(cx, cardY, cw, cardH, 4)
+        .fill({ color: selected ? HEX.ironMid : HEX.ironDark, alpha: 0.96 })
         .stroke({ color: selected ? HEX.amber : HEX.brass, width: selected ? 2.5 : 1.5 });
+      // Brass flange collars top & bottom
+      card.roundRect(cx + cw / 2 - 22, cardY - 6, 44, 10, 2).fill({
+        color: selected ? HEX.amber : HEX.brassDark,
+      });
+      card.roundRect(cx + cw / 2 - 22, cardY + cardH - 4, 44, 10, 2).fill({
+        color: selected ? HEX.amber : HEX.brassDark,
+      });
       this.view.addChild(card);
+
+      // Node-type emblem tag
+      const tagBg = new Graphics();
+      tagBg
+        .roundRect(cx + 14, cardY + 18, cw - 28, 22, 2)
+        .fill({ color: node.type === 'shady_slug' ? HEX.censorRedDark : HEX.brassDark });
+      this.view.addChild(tagBg);
+      this.view.addChild(
+        makeText(
+          `LANE ${node.lane + 1} · ${NODE_TYPE_TAG[node.type]}`,
+          { fontSize: 9, fontWeight: 'bold', letterSpacing: 1, fill: HEX.newsprint },
+          cx + cw / 2,
+          cardY + 29,
+        ),
+      );
 
       this.view.addChild(
         makeText(
-          `LANE ${node.lane + 1} · ${node.title}`,
+          node.title,
           {
-            fontSize: 12,
+            fontFamily: FONT_STACK.serif,
+            fontSize: 13.5,
             fontWeight: 'bold',
-            letterSpacing: 1.5,
-            fill: selected ? HEX.newsprint : HEX.amber,
+            fill: selected ? HEX.amber : HEX.newsprint,
+            wordWrap: true,
+            wordWrapWidth: cw - 20,
+            align: 'center',
           },
-          nx + 16,
-          ny + 24,
-          0,
-          0.5,
+          cx + cw / 2,
+          cardY + 76,
         ),
       );
+
       this.view.addChild(
         makeText(
           node.description,
           {
-            fontSize: 10,
-            fill: HEX.newsprint,
-            wordWrap: true,
-            wordWrapWidth: nw - 150,
-          },
-          nx + 16,
-          ny + 56,
-          0,
-          0.5,
-        ),
-      );
-      this.view.addChild(
-        makeText(
-          `REWARD: ${node.rewardSummary}${node.riskSummary ? `  ·  RISK: ${node.riskSummary}` : ''}`,
-          {
             fontSize: 9.5,
-            fontWeight: 'bold',
-            fill: node.riskSummary ? HEX.censorRed : HEX.brassLight,
+            fill: HEX.newsprintDim,
+            wordWrap: true,
+            wordWrapWidth: cw - 24,
+            align: 'center',
           },
-          nx + 16,
-          ny + nodeH - 20,
-          0,
-          0.5,
+          cx + cw / 2,
+          cardY + 146,
         ),
       );
 
+      // Reward & Risk summary badges
+      this.view.addChild(
+        makeText(
+          `REWARD\n${node.rewardSummary}`,
+          {
+            fontSize: 9.5,
+            fontWeight: 'bold',
+            fill: HEX.amber,
+            align: 'center',
+            wordWrap: true,
+            wordWrapWidth: cw - 20,
+          },
+          cx + cw / 2,
+          cardY + 220,
+        ),
+      );
+      if (node.riskSummary) {
+        this.view.addChild(
+          makeText(
+            `RISK\n${node.riskSummary}`,
+            {
+              fontSize: 9,
+              fontWeight: 'bold',
+              fill: HEX.censorRed,
+              align: 'center',
+              wordWrap: true,
+              wordWrapWidth: cw - 20,
+            },
+            cx + cw / 2,
+            cardY + 264,
+          ),
+        );
+      }
+
       this.view.addChild(
         makeBrassButton(
-          selected ? 'LOCKED' : 'SELECT',
-          nx + nw - 118,
-          ny + nodeH / 2 - 18,
-          100,
-          36,
+          selected ? 'ROUTE LOCKED' : 'SELECT ROUTE',
+          cx + 14,
+          cardY + cardH - 48,
+          cw - 28,
+          34,
           {
             active: selected,
             disabled: !node.available,
-            fontSize: 10,
-            onClick: () => this.engine.selectDispatchNode(node.id),
+            fontSize: 9.5,
+            onClick: () => {
+              this.juice.triggerCameraJolt(3.5);
+              this.engine.selectDispatchNode(node.id);
+            },
           },
         ),
       );
     });
   }
 
-  public tick(_deltaSec: number): void {
-    /* Static wall in Sprint 1 shell */
+  public tick(deltaSec: number): void {
+    this.pulseClock += deltaSec;
+    if (!this.capsuleMarker || !this.capsulePath.active) return;
+    if (this.reducedFlashing) {
+      this.capsuleMarker.y = this.capsulePath.topY + 20;
+      return;
+    }
+    const t = (this.pulseClock * 0.42) % 1;
+    this.capsuleMarker.y =
+      this.capsulePath.topY + t * (this.capsulePath.bottomY - this.capsulePath.topY);
   }
 
   public destroy(): void {

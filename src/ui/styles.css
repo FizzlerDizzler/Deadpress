@@ -447,3 +447,181 @@ body,
 .dp-qa-btn.is-danger:hover {
   background: var(--dp-censor-red);
 }
+
+/* --- Expandable Paper-Tape Dialogue Box & Living Slugs Roster --- */
+.dp-tape-log-btn {
+  appearance: none;
+  border: 1px solid var(--dp-brass);
+  background: var(--dp-iron-panel);
+  color: var(--dp-amber);
+  font-family: inherit;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  padding: 4px 9px;
+  border-radius: 2px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.dp-tape-log-btn:hover,
+.dp-tape-log-btn.is-active {
+  background: var(--dp-amber);
+  color: var(--dp-iron-dark);
+}
+
+.dp-tape-drawer {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 50px;
+  max-height: 290px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  background: rgba(22, 22, 24, 0.97);
+  border: 2px solid var(--dp-brass);
+  border-radius: 4px 4px 0 0;
+  box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.78);
+  z-index: 6;
+}
+
+.dp-tape-drawer[hidden] {
+  display: none;
+}
+
+.dp-tape-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--dp-brass-dark);
+  padding-bottom: 6px;
+}
+
+.dp-tape-title {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: var(--dp-amber);
+}
+
+.dp-tape-close {
+  appearance: none;
+  border: 1px solid var(--dp-brass-dark);
+  background: transparent;
+  color: var(--dp-newsprint);
+  font-family: inherit;
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 2px;
+  cursor: pointer;
+}
+
+.dp-tape-close:hover {
+  border-color: var(--dp-amber);
+  color: var(--dp-amber);
+}
+
+.dp-slugs-roster {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.dp-slug-empty {
+  font-size: 10px;
+  color: var(--dp-brass);
+  font-style: italic;
+}
+
+.dp-slug-card {
+  flex: 1 1 220px;
+  max-width: 360px;
+  padding: 6px 10px;
+  background: var(--dp-iron-dark);
+  border: 1px solid var(--dp-amber);
+  border-radius: 3px;
+}
+
+.dp-slug-card.is-angered {
+  border-color: var(--dp-censor-red);
+}
+
+.dp-slug-name-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 2px;
+}
+
+.dp-slug-name {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--dp-amber);
+  letter-spacing: 0.08em;
+}
+
+.dp-slug-mood {
+  font-size: 9px;
+  font-weight: 700;
+  color: var(--dp-newsprint);
+  padding: 1px 5px;
+  background: var(--dp-brass-dark);
+  border-radius: 2px;
+}
+
+.dp-slug-card.is-angered .dp-slug-mood {
+  background: var(--dp-censor-red);
+}
+
+.dp-slug-desc {
+  font-size: 9.5px;
+  color: var(--dp-newsprint);
+}
+
+.dp-tape-messages {
+  overflow-y: auto;
+  max-height: 150px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  background: rgba(232, 222, 200, 0.06);
+  border: 1px dashed var(--dp-brass-dark);
+  border-radius: 2px;
+}
+
+.dp-tape-line {
+  display: flex;
+  gap: 10px;
+  font-size: 10.5px;
+  line-height: 1.35;
+}
+
+.dp-tape-line-speaker {
+  color: var(--dp-amber);
+  font-weight: 700;
+  min-width: 138px;
+  flex-shrink: 0;
+}
+
+.dp-tape-line-text {
+  color: var(--dp-newsprint);
+}
+
+.dp-tape-line[data-tone='danger'] .dp-tape-line-text {
+  color: var(--dp-censor-red);
+}
+
+.dp-tape-line[data-tone='warning'] .dp-tape-line-text,
+.dp-tape-line[data-tone='triumph'] .dp-tape-line-text {
+  color: var(--dp-amber);
+}
+
+.dp-tape-line[data-tone='whisper'] .dp-tape-line-text {
+  color: var(--dp-brass);
+  font-style: italic;
+}
