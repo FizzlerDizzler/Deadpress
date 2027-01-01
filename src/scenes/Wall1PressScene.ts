@@ -77,13 +77,25 @@ export class Wall1PressScene implements BunkerWallScene {
       return;
     }
     const state = this.engine.getState();
-    if (state.phase === 'guillotine_choice' || state.phase === 'game_over') return;
-    this.baseBankedBeforePull = state.cycle.bankedImpressions;
+    if (
+      state.phase === 'guillotine_choice' ||
+      state.phase === 'game_over' ||
+      state.phase === 'cycle_select' ||
+      state.phase === 'between_cycles' ||
+      state.phase === 'true_ending'
+    ) {
+      return;
+    }
+    this.baseBankedBeforePull =
+      state.cycle.bankedImpressions + state.cycle.unbankedImpressions;
     this.engine.pullLever();
   }
 
   public update(state: GameState, width: number, height: number): void {
-    if (!state.lastPull && this.pressAnimator.getLastPullIndex() > 0) {
+    if (
+      (!state.lastPull || state.pullHistoryCount === 0) &&
+      this.pressAnimator.getLastPullIndex() > 0
+    ) {
       this.pressAnimator.reset();
     }
     const prevPullIndex = this.pressAnimator.getLastPullIndex();
@@ -177,13 +189,21 @@ export class Wall1PressScene implements BunkerWallScene {
       rivets: false,
     });
     const latestMsg = state.tickerLog[state.tickerLog.length - 1];
-    const tickerColor =
-      latestMsg?.tone === 'danger'
+    const fallbackLine = this.buildFallbackTelemetry(state);
+    const tickerColor = latestMsg
+      ? latestMsg.tone === 'danger'
         ? HEX.censorRed
-        : latestMsg?.tone === 'warning' || latestMsg?.tone === 'triumph'
+        : latestMsg.tone === 'warning' || latestMsg.tone === 'triumph'
+          ? HEX.amber
+          : HEX.newsprint
+      : state.phase === 'guillotine_choice' || state.lastPull?.triggeredBlackout
+        ? HEX.censorRed
+        : state.phase === 'between_cycles' || (state.lastPull?.totalImpressions ?? 0) > 0
           ? HEX.amber
           : HEX.newsprint;
-    const rawTicker = latestMsg ? `${latestMsg.speakerLabel}: ${latestMsg.text}` : '';
+    const rawTicker = latestMsg
+      ? `${latestMsg.speakerLabel}: ${latestMsg.text}`
+      : fallbackLine;
     const clippedTicker =
       rawTicker.length > 98 ? `${rawTicker.slice(0, 95)}…` : rawTicker;
     this.staticLayer.addChild(
@@ -344,9 +364,16 @@ export class Wall1PressScene implements BunkerWallScene {
       state.settings.reducedFlashing,
     );
 
-    // 7. Guillotine Clamp Choice overlay when Proof Check is missed
+    const needsCycleCommit =
+      (state.phase === 'cycle_select' || state.phase === 'between_cycles') &&
+      !this.pressAnimator.isBusy() &&
+      !this.hands.isChopping();
+
+    // 7. Cycle Commit / Guillotine Choice / Ending overlays
     if (showGuillotineChoice) {
       this.drawGuillotineChoiceModal(state, cabinetX, bodyY, cabinetW, bodyH);
+    } else if (needsCycleCommit) {
+      this.drawCycleCommitModal(state, cabinetX, bodyY, cabinetW, bodyH);
     } else if (state.phase === 'true_ending') {
       const ow = Math.min(580, cabinetW - 40);
       const oh = 122;
@@ -446,19 +473,19 @@ export class Wall1PressScene implements BunkerWallScene {
 
     const badgeLeft = new Graphics();
     badgeLeft
-      .roundRect(x + 6, y + 6, 206, h - 12, 2)
-      .fill({ color: HEX.ironDark, alpha: 0.78 });
+      .roundRect(x + 6, y + 6, 268, h - 12, 2)
+      .fill({ color: HEX.ironDark, alpha: 0.82 });
     this.staticLayer.addChild(badgeLeft);
 
     const badgeRight = new Graphics();
     badgeRight
       .roundRect(x + w - 256, y + 6, 250, h - 12, 2)
-      .fill({ color: HEX.ironDark, alpha: 0.78 });
+      .fill({ color: HEX.ironDark, alpha: 0.82 });
     this.staticLayer.addChild(badgeRight);
 
     this.gaugeText = makeText(
       '',
-      { fontSize: 10.5, fontWeight: 'bold', fill: HEX.newsprint, letterSpacing: 0.8 },
+      { fontSize: 10, fontWeight: 'bold', fill: HEX.newsprint, letterSpacing: 0.7 },
       x + 12,
       y + h / 2,
       0,
@@ -484,21 +511,36 @@ export class Wall1PressScene implements BunkerWallScene {
     if (!state || !this.gaugeFill || !this.gaugeText) return;
     const { x, y, w, h } = this.gaugeRect;
     const q = state.quota;
-    const displayBanked = this.pressAnimator.isBusy() && this.rollingBonusImpressions > 0
-      ? Math.min(state.cycle.bankedImpressions, this.baseBankedBeforePull + this.rollingBonusImpressions)
-      : state.cycle.bankedImpressions;
-    const ratio = q.finalQuota > 0 ? Math.min(1, displayBanked / q.finalQuota) : 0;
+    const safeBanked = state.cycle.bankedImpressions;
+    const liveTotal =
+      this.pressAnimator.isBusy() && this.rollingBonusImpressions > 0
+        ? Math.min(
+            safeBanked + state.cycle.unbankedImpressions,
+            this.baseBankedBeforePull + this.rollingBonusImpressions,
+          )
+        : safeBanked + state.cycle.unbankedImpressions;
+    const unbankedVisible = Math.max(0, liveTotal - safeBanked);
+    const bankedRatio = q.finalQuota > 0 ? Math.min(1, safeBanked / q.finalQuota) : 0;
+    const totalRatio = q.finalQuota > 0 ? Math.min(1, liveTotal / q.finalQuota) : 0;
 
     this.gaugeFill.clear();
-    if (ratio > 0) {
+    if (totalRatio > 0) {
+      // Tarnished brass shows unbanked Impressions currently at risk of Blackout
       this.gaugeFill
-        .roundRect(x + 2, y + 2, Math.max(4, (w - 4) * ratio), h - 4, 2)
-        .fill({
-          color: displayBanked >= state.cycle.currentCheckpointTarget ? HEX.amber : HEX.brass,
-        });
+        .roundRect(x + 2, y + 2, Math.max(4, (w - 4) * totalRatio), h - 4, 2)
+        .fill({ color: unbankedVisible > 0 ? HEX.brass : HEX.amber });
+    }
+    if (bankedRatio > 0) {
+      // Solid tungsten amber shows safely banked Impressions
+      this.gaugeFill
+        .roundRect(x + 2, y + 2, Math.max(4, (w - 4) * bankedRatio), h - 4, 2)
+        .fill({ color: HEX.amber });
     }
 
-    this.gaugeText.text = `ED.${q.editionNumber} · C${state.cycle.cycleNumber} · ${displayBanked}/${q.finalQuota} IMP`;
+    const cycleTag = state.cycle.isOvertime ? 'OVERTIME' : `C${state.cycle.cycleNumber}`;
+    const riskSuffix = unbankedVisible > 0 ? ` (+${unbankedVisible})` : '';
+    this.gaugeText.text = `ED.${q.editionNumber} · ${cycleTag} · ${liveTotal}/${q.finalQuota} IMP${riskSuffix}`;
+    this.gaugeText.style.fill = state.cycle.isOvertime ? HEX.censorRed : HEX.newsprint;
   }
 
   private drawImpressionLever(
@@ -543,11 +585,21 @@ export class Wall1PressScene implements BunkerWallScene {
     this.staticLayer.addChild(pivot);
     this.leverArmPivot = pivot;
 
+    const cycleLocked =
+      state.phase === 'cycle_select' || state.phase === 'between_cycles';
     const disabled =
-      state.phase === 'guillotine_choice' || state.phase === 'game_over';
+      state.phase === 'guillotine_choice' ||
+      state.phase === 'game_over' ||
+      state.phase === 'true_ending' ||
+      cycleLocked;
+    const btnLabel = cycleLocked
+      ? 'PICK CYCLE'
+      : state.hands.penalties.rightHandUnusable
+        ? 'LEFT PULL'
+        : 'PULL [SPC]';
     this.staticLayer.addChild(
       makeBrassButton(
-        state.hands.penalties.rightHandUnusable ? 'LEFT PULL' : 'PULL [SPC]',
+        btnLabel,
         x + 8,
         y + h - 46,
         w - 16,
@@ -605,6 +657,141 @@ export class Wall1PressScene implements BunkerWallScene {
       });
       this.staticLayer.addChild(sg);
     }
+  }
+
+  private buildFallbackTelemetry(state: GameState): string {
+    if (state.phase === 'cycle_select') {
+      return `CHIEF EDITOR: ${state.quota.editionTitle} — COMMIT CYCLE ${state.cycle.cycleNumber} TO UNLOCK LEVER.`;
+    }
+    if (state.phase === 'between_cycles') {
+      return `LINOTYPE: PROOF CHECK PASSED. SWIVEL OPEN FOR CRUCIBLE / DUMBWAITER OR COMMIT CYCLE ${state.cycle.cycleNumber}.`;
+    }
+    if (state.phase === 'guillotine_choice') {
+      return 'GUILLOTINE CLAMP: PROOF CHECK MISSED. SELECT LEFT OR RIGHT HAND.';
+    }
+    if (state.phase === 'true_ending') {
+      return 'MASTER OVERRIDE: FORBIDDEN FINAL EDITION PRINTED.';
+    }
+    if (state.phase === 'game_over') {
+      return 'CHIEF EDITOR: OPERATOR UNFIT — DISPATCHING REPLACEMENT.';
+    }
+    const pull = state.lastPull;
+    if (!pull) {
+      return `LINOTYPE: ${state.quota.editionTitle} — PULL LEVER [SPACE].`;
+    }
+    if (pull.leverJammed) return 'IMPRESSION LEVER: JAMMED — PULL AGAIN.';
+    if (pull.triggeredBlackout) {
+      return pull.blackoutBypassedByDieId
+        ? 'BYPASS FUSE: CENSOR BLACKOUT ABSORBED.'
+        : `CENSOR BLACKOUT: ${pull.impressionsBurned} UNBANKED IMPRESSIONS BURNED.`;
+    }
+    if (pull.patternHits.length > 0) {
+      return `PROOF SHEET: +${pull.totalImpressions} IMPRESSIONS ACROSS ${pull.patternHits.length} PATTERN${pull.patternHits.length > 1 ? 'S' : ''}.`;
+    }
+    return pull.pityValveBonus > 0
+      ? `LINOTYPE: DEAD PULL. STEAM RELIEF +${pull.pityValveBonus} PRESSURE.`
+      : 'LINOTYPE: DEAD PULL — NO PATTERNS.';
+  }
+
+  private drawCycleCommitModal(
+    state: GameState,
+    cabinetX: number,
+    bodyY: number,
+    cabinetW: number,
+    bodyH: number,
+  ): void {
+    const dim = new Graphics();
+    dim.rect(cabinetX, bodyY, cabinetW, bodyH).fill({ color: HEX.ironDark, alpha: 0.72 });
+    this.modalLayer.addChild(dim);
+
+    const mw = Math.min(620, cabinetW - 56);
+    const mh = 216;
+    const mx = cabinetX + (cabinetW - mw) / 2;
+    const my = bodyY + (bodyH - mh) / 2;
+    drawBrassPanel(this.modalLayer, mx, my, mw, mh, {
+      fill: HEX.charcoal,
+      border: HEX.amber,
+      borderWidth: 3,
+    });
+
+    const isBetween = state.phase === 'between_cycles';
+    this.modalLayer.addChild(
+      makeText(
+        isBetween
+          ? `PROOF CHECK PASSED — COMMIT CYCLE ${state.cycle.cycleNumber}`
+          : `${state.quota.editionTitle} — COMMIT CYCLE ${state.cycle.cycleNumber}`,
+        {
+          fontFamily: FONT_STACK.serif,
+          fontSize: 15.5,
+          fontWeight: 'bold',
+          letterSpacing: 1.5,
+          fill: HEX.amber,
+        },
+        mx + mw / 2,
+        my + 32,
+      ),
+    );
+    this.modalLayer.addChild(
+      makeText(
+        isBetween
+          ? `CHECKPOINT TARGET: ${state.cycle.currentCheckpointTarget} IMP  ·  SWIVEL OPEN FOR CRUCIBLE & SHOP`
+          : `CHECKPOINT TARGET: ${state.cycle.currentCheckpointTarget} IMP  ·  SELECT RUN SIZE TO UNLOCK LEVER`,
+        { fontSize: 10, fontWeight: 'bold', fill: HEX.newsprint, letterSpacing: 0.8 },
+        mx + mw / 2,
+        my + 58,
+      ),
+    );
+
+    const modes = state.cycle.availableModes;
+    const gap = 18;
+    const cardW = (mw - 48 - gap * Math.max(0, modes.length - 1)) / Math.max(1, modes.length);
+    const cardY = my + 82;
+    const cardH = 112;
+
+    modes.forEach((cfg, idx) => {
+      const cx = mx + 24 + idx * (cardW + gap);
+      const extraInk =
+        cfg.mode === 'short_edition' ? state.hands.penalties.shortEditionExtraInkPerPull : 0;
+      const cap = state.hands.penalties.maxPullsPerCycleCap;
+      const pulls = cap !== null ? Math.min(cfg.pulls, cap) : cfg.pulls;
+
+      const cg = new Graphics();
+      cg.roundRect(cx, cardY, cardW, cardH, 3)
+        .fill({ color: HEX.ironDark })
+        .stroke({ color: cfg.mode === 'short_edition' ? HEX.censorRedDark : HEX.brass, width: 1.8 });
+      this.modalLayer.addChild(cg);
+
+      this.modalLayer.addChild(
+        makeText(
+          `${pulls} PULLS  ·  +${cfg.stampReward} ★ STAMP${cfg.stampReward > 1 ? 'S' : ''}`,
+          { fontSize: 11, fontWeight: 'bold', fill: HEX.amber },
+          cx + cardW / 2,
+          cardY + 24,
+        ),
+      );
+      this.modalLayer.addChild(
+        makeText(
+          extraInk > 0 ? `${cfg.riskNote} (+${extraInk} Ink/pull)` : cfg.riskNote,
+          {
+            fontSize: 9.2,
+            fill: extraInk > 0 ? HEX.censorRed : HEX.newsprintDim,
+            wordWrap: true,
+            wordWrapWidth: cardW - 22,
+            align: 'center',
+          },
+          cx + cardW / 2,
+          cardY + 46,
+        ),
+      );
+      this.modalLayer.addChild(
+        makeBrassButton(cfg.label, cx + 18, cardY + 66, cardW - 36, 34, {
+          active: true,
+          danger: cfg.mode === 'short_edition',
+          fontSize: 11,
+          onClick: () => this.engine.selectCycleMode(cfg.mode),
+        }),
+      );
+    });
   }
 
   private drawGuillotineChoiceModal(

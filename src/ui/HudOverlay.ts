@@ -305,7 +305,11 @@ export class HudOverlay {
   }
 
   public update(state: GameState): void {
-    this.statImpressions.textContent = `${state.cycle.bankedImpressions}/${state.quota.finalQuota}`;
+    const totalImp = state.cycle.bankedImpressions + state.cycle.unbankedImpressions;
+    this.statImpressions.textContent =
+      state.cycle.unbankedImpressions > 0
+        ? `${totalImp}/${state.quota.finalQuota} (+${state.cycle.unbankedImpressions})`
+        : `${totalImp}/${state.quota.finalQuota}`;
     this.statStamps.textContent = String(state.economy.brassStamps);
     this.statMult.textContent = `×${state.economy.editionMult.toFixed(2)}`;
     const pressureTotal = state.cycle.pressure + state.cycle.pityValvePressure;
@@ -317,10 +321,16 @@ export class HudOverlay {
       this.stubSection.style.display = state.isStubMode ? 'flex' : 'none';
     }
 
-    const activePenalties = state.hands.penalties.activePenalties;
-    if (activePenalties.length > 0) {
+    const alerts: string[] = [];
+    if (state.cycle.isOvertime) {
+      alerts.push('OVERTIME CYCLE');
+    }
+    for (const p of state.hands.penalties.activePenalties) {
+      alerts.push(p.label.toUpperCase());
+    }
+    if (alerts.length > 0) {
       this.penaltyStrip.hidden = false;
-      this.penaltyStrip.textContent = `HAND PENALTY: ${activePenalties.map((p) => p.label.toUpperCase()).join('  ·  ')}`;
+      this.penaltyStrip.textContent = `${state.cycle.isOvertime && state.hands.penalties.activePenalties.length === 0 ? 'STATUS' : 'HAND PENALTY'}: ${alerts.join('  ·  ')}`;
     } else {
       this.penaltyStrip.hidden = true;
       this.penaltyStrip.textContent = '';

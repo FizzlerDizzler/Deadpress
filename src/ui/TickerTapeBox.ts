@@ -116,9 +116,18 @@ export class TickerTapeBox {
       this.speakerEl.textContent = `${latest.speakerLabel}:`;
       this.root.dataset.tone = latest.tone;
       this.playTypewriter(latest.text);
+    } else if (!latest) {
+      const fb = this.deriveFallback(state);
+      const fbKey = `fb:${fb.speaker}:${fb.text}`;
+      if (fbKey !== this.lastTickerId) {
+        this.lastTickerId = fbKey;
+        this.speakerEl.textContent = `${fb.speaker}:`;
+        this.root.dataset.tone = fb.tone;
+        this.playTypewriter(fb.text);
+      }
     }
 
-    const sig = `${state.tickerLog.length}:${latest?.id ?? ''}:${state.livingSlugs
+    const sig = `${state.tickerLog.length}:${latest?.id ?? this.lastTickerId ?? ''}:${state.livingSlugs
       .map((s) => `${s.slugId}-${s.mood}-${s.angered}`)
       .join(',')}`;
     if (sig !== this.lastLogSignature) {
@@ -126,6 +135,83 @@ export class TickerTapeBox {
       this.renderSlugsRoster(state);
       this.renderTapeMessages(state.tickerLog);
     }
+  }
+
+  private deriveFallback(state: GameState): {
+    speaker: string;
+    text: string;
+    tone: TickerMessage['tone'];
+  } {
+    if (state.phase === 'cycle_select') {
+      return {
+        speaker: 'CHIEF EDITOR',
+        text: `${state.quota.editionTitle} — COMMIT CYCLE ${state.cycle.cycleNumber} (${state.cycle.currentCheckpointTarget} IMP CHECK).`,
+        tone: 'neutral',
+      };
+    }
+    if (state.phase === 'between_cycles') {
+      return {
+        speaker: 'LINOTYPE',
+        text: `PROOF CHECK PASSED. SWIVEL OPEN OR COMMIT CYCLE ${state.cycle.cycleNumber}.`,
+        tone: 'triumph',
+      };
+    }
+    if (state.phase === 'guillotine_choice') {
+      return {
+        speaker: 'GUILLOTINE CLAMP',
+        text: 'PROOF CHECK MISSED. SELECT LEFT OR RIGHT HAND.',
+        tone: 'danger',
+      };
+    }
+    if (state.phase === 'game_over') {
+      return {
+        speaker: 'CHIEF EDITOR',
+        text: 'OPERATOR UNFIT — DISPATCHING REPLACEMENT.',
+        tone: 'danger',
+      };
+    }
+    if (state.phase === 'true_ending') {
+      return {
+        speaker: 'MASTER OVERRIDE',
+        text: 'FINAL EDITION PRINTED — CHIEF EDITOR DISCONNECTED.',
+        tone: 'triumph',
+      };
+    }
+    const pull = state.lastPull;
+    if (!pull) {
+      return {
+        speaker: 'LINOTYPE',
+        text: `CYCLE ${state.cycle.cycleNumber} READY — ${state.cycle.pullsRemaining} PULLS REMAINING.`,
+        tone: 'neutral',
+      };
+    }
+    if (pull.leverJammed) {
+      return { speaker: 'IMPRESSION LEVER', text: 'LEVER JAMMED — PULL AGAIN.', tone: 'warning' };
+    }
+    if (pull.triggeredBlackout) {
+      return {
+        speaker: pull.blackoutBypassedByDieId ? 'BYPASS FUSE' : 'CENSOR BLACKOUT',
+        text: pull.blackoutBypassedByDieId
+          ? 'BLACKOUT ABSORBED — BONUS PULLS GRANTED.'
+          : `${pull.impressionsBurned} UNBANKED IMPRESSIONS BURNED.`,
+        tone: pull.blackoutBypassedByDieId ? 'warning' : 'danger',
+      };
+    }
+    if (pull.patternHits.length > 0) {
+      return {
+        speaker: 'PROOF SHEET',
+        text: `+${pull.totalImpressions} IMP ACROSS ${pull.patternHits.length} PATTERN${pull.patternHits.length > 1 ? 'S' : ''}.`,
+        tone: 'triumph',
+      };
+    }
+    return {
+      speaker: 'LINOTYPE',
+      text:
+        pull.pityValveBonus > 0
+          ? `DEAD PULL. STEAM RELIEF +${pull.pityValveBonus} PRESSURE.`
+          : 'DEAD PULL — NO PATTERNS.',
+      tone: 'neutral',
+    };
   }
 
   private renderSlugsRoster(state: GameState): void {

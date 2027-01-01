@@ -70,6 +70,7 @@ export class PressAnimator {
   private reels: ReelColumnVisual[] = [];
   private highlightLayer = new Graphics();
   private bannerGroup = new Container();
+  private effectsGroup = new Container();
   private blackoutLayer = new Container();
   private slowRollTag: Container | null = null;
 
@@ -142,6 +143,7 @@ export class PressAnimator {
     this.reels = [];
     this.highlightLayer = new Graphics();
     this.bannerGroup = new Container();
+    this.effectsGroup = new Container();
     this.blackoutLayer = new Container();
     this.slowRollTag = null;
 
@@ -240,6 +242,7 @@ export class PressAnimator {
 
     this.view.addChild(this.highlightLayer);
     this.view.addChild(this.blackoutLayer);
+    this.view.addChild(this.effectsGroup);
     this.view.addChild(this.bannerGroup);
   }
 
@@ -395,8 +398,38 @@ export class PressAnimator {
   private clearOverlays(): void {
     this.highlightLayer.clear();
     this.bannerGroup.removeChildren().forEach((c) => c.destroy({ children: true }));
+    this.effectsGroup.removeChildren().forEach((c) => c.destroy({ children: true }));
     this.blackoutLayer.removeChildren().forEach((c) => c.destroy({ children: true }));
     if (this.slowRollTag) this.slowRollTag.visible = false;
+  }
+
+  private showEffectsBanner(pull: PullResult): void {
+    this.effectsGroup.removeChildren().forEach((c) => c.destroy({ children: true }));
+    if (!this.geom || pull.triggeredEffects.length === 0) return;
+    const summary = pull.triggeredEffects
+      .map((e) => `${e.label}: ${e.deltaDescription}`)
+      .join('  ·  ');
+    const clipped = summary.length > 78 ? `${summary.slice(0, 75)}…` : summary;
+    const totalW =
+      PRESS_COLS * this.geom.colW + (PRESS_COLS - 1) * this.geom.colGap;
+    const bx = this.geom.x + totalW / 2;
+    const by = this.geom.cellAreaY + this.geom.cellAreaH - 54;
+    const bw = Math.min(totalW - 24, Math.max(220, clipped.length * 6.8 + 30));
+    const bh = 22;
+
+    const g = new Graphics();
+    g.roundRect(bx - bw / 2, by - bh / 2, bw, bh, 3)
+      .fill({ color: HEX.ironDark, alpha: 0.94 })
+      .stroke({ color: HEX.brass, width: 1.2 });
+    this.effectsGroup.addChild(g);
+    this.effectsGroup.addChild(
+      makeText(
+        clipped,
+        { fontSize: 9.5, fontWeight: 'bold', letterSpacing: 0.5, fill: HEX.amber },
+        bx,
+        by,
+      ),
+    );
   }
 
   private showCenterBanner(text: string, borderHex: number, bgHex: number): void {
@@ -571,6 +604,7 @@ export class PressAnimator {
     this.juice.audio.playScoreChime(idx, isFinal);
     if (isFinal) {
       this.juice.triggerCameraJolt(7);
+      this.showEffectsBanner(pull);
       this.showCenterBanner(
         `STAMPED +${pull.totalImpressions} IMP · ${pull.patternHits.length} PATTERN${pull.patternHits.length > 1 ? 'S' : ''}`,
         HEX.amber,
