@@ -625,3 +625,45 @@ body,
   color: var(--dp-brass);
   font-style: italic;
 }
+
+/* --- Keyboard Accessibility Focus Rings --- */
+button:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--dp-amber);
+  outline-offset: 2px;
+}
+
+/* --- Responsive Polish (1280×720 Compact Desktop) --- */
+@media (max-width: 1320px), (max-height: 760px) {
+  .dp-topbar {
+    height: 46px;
+    padding: 0 10px;
+    gap: 8px;
+  }
+
+  .dp-brand {
+    font-size: 15px;
+    letter-spacing: 0.14em;
+  }
+
+  .dp-wall-tab {
+    font-size: 10px;
+    padding: 5px 8px;
+  }
+
+  .dp-stat-chip {
+    font-size: 10px;
+    padding: 3px 6px;
+  }
+
+  .dp-edge-arrow {
+    width: 58px;
+    min-height: 96px;
+  }
+
+  .dp-ticker-bar {
+    height: 38px;
+    font-size: 10.5px;
+    padding: 0 12px;
+  }
+}

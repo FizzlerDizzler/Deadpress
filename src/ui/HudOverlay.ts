@@ -57,6 +57,7 @@ export class HudOverlay {
 
   private readonly tickerBox: TickerTapeBox;
 
+  private readonly settingsBtn: HTMLButtonElement;
   private readonly settingsDrawer: HTMLElement;
   private readonly toggleCrt: HTMLInputElement;
   private readonly toggleDither: HTMLInputElement;
@@ -127,16 +128,18 @@ export class HudOverlay {
     this.stubBadge.title = 'Temporary Stub Engine Adapter';
     stats.appendChild(this.stubBadge);
 
-    const settingsBtn = document.createElement('button');
-    settingsBtn.type = 'button';
-    settingsBtn.className = 'dp-icon-btn';
-    settingsBtn.textContent = 'SETTINGS';
-    settingsBtn.addEventListener('click', () => {
+    this.settingsBtn = document.createElement('button');
+    this.settingsBtn.type = 'button';
+    this.settingsBtn.className = 'dp-icon-btn';
+    this.settingsBtn.textContent = 'SETTINGS';
+    this.settingsBtn.setAttribute('aria-expanded', 'false');
+    this.settingsBtn.addEventListener('click', () => {
       this.callbacks.onUserGesture();
       this.settingsOpen = !this.settingsOpen;
       this.settingsDrawer.hidden = !this.settingsOpen;
+      this.settingsBtn.setAttribute('aria-expanded', String(this.settingsOpen));
     });
-    stats.appendChild(settingsBtn);
+    stats.appendChild(this.settingsBtn);
 
     topBar.appendChild(stats);
     this.root.appendChild(topBar);
@@ -144,6 +147,8 @@ export class HudOverlay {
     // --- ACTIVE HAND PENALTY STRIP ---
     this.penaltyStrip = document.createElement('div');
     this.penaltyStrip.className = 'dp-penalty-strip';
+    this.penaltyStrip.setAttribute('role', 'status');
+    this.penaltyStrip.setAttribute('aria-live', 'polite');
     this.penaltyStrip.hidden = true;
     this.root.appendChild(this.penaltyStrip);
 
@@ -398,6 +403,15 @@ export class HudOverlay {
     } else if (key === '4') {
       this.callbacks.onUserGesture();
       this.callbacks.onSelectWall('breaker');
+    } else if (event.key === 'Escape') {
+      if (this.settingsOpen) {
+        this.settingsOpen = false;
+        this.settingsDrawer.hidden = true;
+        this.settingsBtn.setAttribute('aria-expanded', 'false');
+      }
+      if (this.tickerBox.isLogOpen()) {
+        this.tickerBox.closeLog();
+      }
     } else if (key === 't') {
       this.callbacks.onUserGesture();
       this.tickerBox.toggleLog();

@@ -54,8 +54,8 @@ export class Wall4BreakerScene implements BunkerWallScene {
       ),
     );
 
-    const topY = b.safeTop + 42;
-    const panelH = Math.min(b.safeHeight - 54, 592);
+    const topY = b.safeTop + 38;
+    const panelH = Math.min(Math.max(460, b.safeHeight - 44), 600);
     const gap = 36;
     const leftW = Math.round((b.safeWidth - gap) * 0.5);
     const rightW = b.safeWidth - gap - leftW;
@@ -98,8 +98,8 @@ export class Wall4BreakerScene implements BunkerWallScene {
     const totalSlots = Math.max(1, state.bunkerPuzzle.fuseSlots.length);
     const voltRatio = poweredCount / totalSlots;
     const dialCx = b.safeLeft + leftW / 2;
-    const dialCy = topY + 90;
-    const dialR = 40;
+    const dialR = Math.min(40, Math.max(30, Math.round(panelH * 0.068)));
+    const dialCy = topY + 38 + dialR;
 
     const meter = new Graphics();
     meter
@@ -155,11 +155,19 @@ export class Wall4BreakerScene implements BunkerWallScene {
       ),
     );
 
-    // Vertical Collector Bus Wire
-    const collectorTop = topY + 178;
-    const collectorBottom = topY + 412;
+    // Vertical Collector Bus Wire & proportional Fuse Slot sizing
+    const fuseStartY = dialCy + dialR + 28;
+    const noteH = Math.min(100, Math.max(76, Math.round(panelH * 0.165)));
+    const noteY = topY + panelH - noteH - 16;
+    const fuseAreaH = Math.max(198, noteY - fuseStartY - 12);
+    const slotCount = Math.max(1, state.bunkerPuzzle.fuseSlots.length);
+    const slotGap = 10;
+    const slotH = Math.floor((fuseAreaH - slotGap * (slotCount - 1)) / slotCount);
+
+    const collectorTop = fuseStartY + Math.round(slotH * 0.5);
+    const collectorBottom = fuseStartY + (slotCount - 1) * (slotH + slotGap) + Math.round(slotH * 0.5);
     const glow = new Graphics();
-    glow.rect(busX - 3, collectorTop, 6, collectorBottom - collectorTop).fill({
+    glow.rect(busX - 3, collectorTop, 6, Math.max(10, collectorBottom - collectorTop)).fill({
       color: solved ? HEX.amber : HEX.brassDark,
     });
     this.view.addChild(glow);
@@ -167,10 +175,10 @@ export class Wall4BreakerScene implements BunkerWallScene {
 
     // Fuse Slots with Glass Cartridge + Pivoting Knife-Switch Lever
     state.bunkerPuzzle.fuseSlots.forEach((slot, idx) => {
-      const sy = topY + 158 + idx * 98;
+      const sy = fuseStartY + idx * (slotH + slotGap);
       const sx = b.safeLeft + 24;
       const sw = leftW - 60;
-      const sh = 84;
+      const sh = slotH;
 
       const sg = new Graphics();
       sg.roundRect(sx, sy, sw, sh, 4)
@@ -257,11 +265,10 @@ export class Wall4BreakerScene implements BunkerWallScene {
     });
 
     // Pinned Cipher Scrap Note from Wall 2 Loose Brass Plate
-    const noteY = topY + panelH - 124;
     const noteX = b.safeLeft + 24;
     const noteW = leftW - 48;
     const hasClue = Boolean(state.bunkerPuzzle.cipherClueText);
-    drawBrassPanel(this.view, noteX, noteY, noteW, 100, {
+    drawBrassPanel(this.view, noteX, noteY, noteW, noteH, {
       fill: hasClue ? HEX.ironMid : HEX.ironDark,
       border: hasClue ? HEX.amber : HEX.brassDark,
       rivets: false,
@@ -310,11 +317,18 @@ export class Wall4BreakerScene implements BunkerWallScene {
       ),
     );
 
+    const keyH = Math.min(130, Math.max(104, Math.round(panelH * 0.215)));
+    const keyY = topY + panelH - keyH - 16;
+    const drawerAreaTop = topY + 50;
+    const drawerAreaH = Math.max(196, keyY - drawerAreaTop - 16);
+    const dCount = Math.max(1, state.bunkerPuzzle.archiveDrawers.length);
+    const dGap = 14;
+    const dh = Math.floor((drawerAreaH - dGap * (dCount - 1)) / dCount);
+
     state.bunkerPuzzle.archiveDrawers.forEach((drawer, idx) => {
-      const dy = topY + 62 + idx * 168;
+      const dy = drawerAreaTop + idx * (dh + dGap);
       const dx = cabX + 26;
       const dw = rightW - 52;
-      const dh = 148;
 
       const dg = new Graphics();
       dg.roundRect(dx, dy, dw, dh, 4)
@@ -409,12 +423,11 @@ export class Wall4BreakerScene implements BunkerWallScene {
     });
 
     // Master Override Keyhole housing with cylinder & key graphic
-    const keyY = topY + panelH - 156;
     const keyX = cabX + 26;
     const keyW = rightW - 52;
     const hasKey = state.bunkerPuzzle.hasMasterOverrideKey;
     const armed = state.bunkerPuzzle.finalOverrideArmed;
-    drawBrassPanel(this.view, keyX, keyY, keyW, 130, {
+    drawBrassPanel(this.view, keyX, keyY, keyW, keyH, {
       fill: HEX.ironDark,
       border: armed || hasKey ? HEX.amber : HEX.censorRedDark,
       borderWidth: 2,
@@ -422,7 +435,7 @@ export class Wall4BreakerScene implements BunkerWallScene {
     });
 
     const lockCx = keyX + 46;
-    const lockCy = keyY + 66;
+    const lockCy = keyY + Math.round(keyH * 0.52);
     const lockG = new Graphics();
     lockG
       .circle(lockCx, lockCy, 26)

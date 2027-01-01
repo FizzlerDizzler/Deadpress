@@ -330,7 +330,7 @@ const STUB_PATTERN_CATALOG: Record<PatternId, PatternDef> = {
     name: 'Perimeter Frame',
     description: 'Outer perimeter ring matching.',
     multiplier: 7.0,
-    cellCount: 10,
+    cellCount: 12,
     shapes: [FRAME_10_CELLS],
     cascadeOrder: 10,
   },

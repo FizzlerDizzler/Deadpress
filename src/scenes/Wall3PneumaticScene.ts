@@ -59,8 +59,8 @@ export class Wall3PneumaticScene implements BunkerWallScene {
       ),
     );
 
-    const topY = b.safeTop + 42;
-    const panelH = Math.min(b.safeHeight - 54, 592);
+    const topY = b.safeTop + 38;
+    const panelH = Math.min(Math.max(460, b.safeHeight - 44), 600);
     const gap = 24;
     const leftW = Math.round((b.safeWidth - gap) * 0.45);
     const rightW = b.safeWidth - gap - leftW;
@@ -83,7 +83,7 @@ export class Wall3PneumaticScene implements BunkerWallScene {
     // -----------------------------------------------------------------------
     // 1. Edition Quota Pneumatic Capsule Chute (Left Upper)
     // -----------------------------------------------------------------------
-    const chuteH = 158;
+    const chuteH = Math.max(134, Math.round(panelH * 0.27));
     drawBrassPanel(this.view, b.safeLeft, topY, leftW, chuteH, {
       fill: HEX.ironDark,
       border: HEX.brass,
@@ -196,12 +196,17 @@ export class Wall3PneumaticScene implements BunkerWallScene {
       }),
     );
 
+    const offerAreaTop = shopY + 48;
+    const offerAreaH = Math.max(200, shopH - 64 - (state.hands.penalties.dumbwaiterPurchaseDisabled ? 36 : 0));
+    const offerCount = Math.max(1, state.dumbwaiter.offers.length);
+    const offerGap = Math.max(8, Math.round(offerAreaH * 0.04));
+    const offerH = Math.floor((offerAreaH - offerGap * (offerCount - 1)) / offerCount);
     state.dumbwaiter.offers.forEach((offer, idx) => {
-      const oy = shopY + 52 + idx * 106;
+      const oy = offerAreaTop + idx * (offerH + offerGap);
       const ow = leftW - 44;
       const ox = b.safeLeft + 22;
       const og = new Graphics();
-      og.roundRect(ox, oy, ow, 90, 3)
+      og.roundRect(ox, oy, ow, offerH, 3)
         .fill({ color: offer.sold ? HEX.ironDark : HEX.ironMid })
         .stroke({ color: offer.sold ? HEX.brassDark : HEX.brass, width: 1.5 });
       this.view.addChild(og);
@@ -210,12 +215,12 @@ export class Wall3PneumaticScene implements BunkerWallScene {
         makeText(
           offer.name.toUpperCase(),
           {
-            fontSize: 11.5,
+            fontSize: 11,
             fontWeight: 'bold',
             fill: offer.sold ? HEX.newsprintDim : HEX.amber,
           },
           ox + 14,
-          oy + 24,
+          oy + Math.round(offerH * 0.28),
           0,
           0.5,
         ),
@@ -224,13 +229,13 @@ export class Wall3PneumaticScene implements BunkerWallScene {
         makeText(
           offer.description,
           {
-            fontSize: 10,
+            fontSize: offerH < 78 ? 9 : 10,
             fill: offer.sold ? HEX.newsprintDim : HEX.newsprint,
             wordWrap: true,
             wordWrapWidth: ow - 148,
           },
           ox + 14,
-          oy + 56,
+          oy + Math.round(offerH * 0.64),
           0,
           0.5,
         ),
@@ -239,7 +244,7 @@ export class Wall3PneumaticScene implements BunkerWallScene {
         ? 'CLAIMED'
         : `${offer.cost} ${offer.currency === 'stamps' ? '★ STAMPS' : 'INK'}`;
       this.view.addChild(
-        makeBrassButton(priceLabel, ox + ow - 122, oy + 28, 108, 34, {
+        makeBrassButton(priceLabel, ox + ow - 122, oy + Math.round((offerH - 34) / 2), 108, 34, {
           disabled: offer.sold || state.hands.penalties.dumbwaiterPurchaseDisabled,
           active: !offer.sold,
           fontSize: 9.5,
@@ -383,7 +388,7 @@ export class Wall3PneumaticScene implements BunkerWallScene {
     this.view.addChild(capsule);
 
     // Render each DispatchNode card anchored cleanly over its brass tube lane
-    const cardH = 340;
+    const cardH = Math.min(340, Math.max(280, graphBottom - graphTop - 68));
     const cardY = Math.round((graphTop + graphBottom - cardH) / 2);
     nodes.forEach((node) => {
       const lx = laneCenters[node.lane] ?? laneCenters[0];

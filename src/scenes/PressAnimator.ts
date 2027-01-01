@@ -179,18 +179,18 @@ export class PressAnimator {
           '•',
           {
             fontFamily: FONT_STACK.serif,
-            fontSize: Math.max(22, Math.min(38, Math.round(geom.cellH * 0.48))),
+            fontSize: Math.max(18, Math.min(36, Math.round(geom.cellH * 0.45))),
             fontWeight: 'bold',
             fill: HEX.amber,
           },
           geom.colW / 2,
-          geom.cellH * 0.42,
+          geom.cellH * 0.4,
         );
         const label = makeText(
           '',
-          { fontSize: 8.5, fill: HEX.newsprintDim },
+          { fontSize: geom.cellH < 72 ? 7.5 : 8.5, fill: HEX.newsprintDim },
           geom.colW / 2,
-          geom.cellH - 12,
+          geom.cellH - (geom.cellH < 72 ? 9 : 12),
         );
         const rowWrap = new Container();
         rowWrap.position.set(0, slot * (geom.cellH + geom.rowGap));
@@ -320,7 +320,15 @@ export class PressAnimator {
       cell.bg.rect(10, 8, w - 20, h - 16).fill({ color: HEX.amber, alpha: 0.04 });
     }
 
-    cell.symbol.text = def?.symbol ?? '?';
+    const symText = def?.symbol ?? '?';
+    const baseFont = Math.max(18, Math.min(36, Math.round(h * 0.45)));
+    cell.symbol.text = symText;
+    cell.symbol.style.fontSize =
+      symText.length >= 3
+        ? Math.round(baseFont * 0.56)
+        : symText.length === 2
+          ? Math.round(baseFont * 0.76)
+          : baseFont;
     cell.symbol.style.fill = isHazard
       ? HEX.censorRed
       : highlighted

@@ -37,8 +37,11 @@ export class FirstPersonHands {
   private clampJaws: Graphics | null = null;
   private leftHandGroup: Container | null = null;
   private rightHandGroup: Container | null = null;
+  private leftBaseX = 0;
+  private leftBaseY = 0;
   private rightBaseX = 0;
   private rightBaseY = 0;
+  private strainGraphics: Graphics | null = null;
   private dropletGraphics: Graphics | null = null;
 
   private handsState: HandState | null = null;
@@ -47,6 +50,7 @@ export class FirstPersonHands {
   private armProgress = 0;
   private clock = 0;
   private leverThrow = 0;
+  private jamRecoilTimer = 0;
 
   // Chop sequence state machine
   private chopActive = false;
@@ -175,7 +179,9 @@ export class FirstPersonHands {
 
     // 5. Left Hand (Workbench Hand) — resting on left clamp
     const leftGroup = new Container();
-    leftGroup.position.set(restX + 26, restY + 6);
+    this.leftBaseX = restX + 26;
+    this.leftBaseY = restY + 6;
+    leftGroup.position.set(this.leftBaseX, this.leftBaseY);
     this.drawHand(leftGroup, hands.leftDigitStatuses, 'left', false);
     this.leftHandGroup = leftGroup;
     this.view.addChild(leftGroup);
@@ -194,7 +200,12 @@ export class FirstPersonHands {
     this.rightHandGroup = rightGroup;
     this.view.addChild(rightGroup);
 
-    // 7. Ink / Blood droplet burst layer
+    // 7. Crippled-hand strain arcs & jam sparks layer
+    const strainG = new Graphics();
+    this.strainGraphics = strainG;
+    this.view.addChild(strainG);
+
+    // 8. Ink / Blood droplet burst layer
     const drops = new Graphics();
     this.dropletGraphics = drops;
     this.view.addChild(drops);
@@ -341,6 +352,28 @@ export class FirstPersonHands {
     return this.chopActive;
   }
 
+  /** Plays a sharp double-buck recoil and metallic sparks when a crippled grip jams the lever. */
+  public triggerJamRecoil(): void {
+    this.jamRecoilTimer = 0.42;
+    if (this.reducedFlashing) return;
+    const baseX = this.handsState?.penalties.rightHandUnusable
+      ? this.leftBaseX + 98
+      : this.rightBaseX + 98;
+    const baseY = this.rightBaseY + 34;
+    for (let i = 0; i < 8; i += 1) {
+      const ang = (i / 8) * Math.PI * 2;
+      this.droplets.push({
+        x: baseX,
+        y: baseY,
+        vx: Math.cos(ang) * 95,
+        vy: Math.sin(ang) * 75 - 40,
+        radius: 2.1,
+        alpha: 0.92,
+        color: HEX.amber,
+      });
+    }
+  }
+
   /** Plays the 0.85s Guillotine Clamp choice/chop sequence and calls `onImpact` at blade strike. */
   public triggerChop(hand: HandSide, onImpact: () => void): void {
     if (this.chopActive) return;
@@ -426,24 +459,67 @@ export class FirstPersonHands {
       this.bladeGroup.y = this.bladeBaseY + bladeOffsetY;
     }
 
-    // Right-hand lever pull motion + drag tremble
+    // Right-hand lever pull motion + drag tremble + jam double-buck recoil
+    const drag = this.handsState?.penalties.leverDragFactor ?? 1;
+    const rightUnusable = Boolean(this.handsState?.penalties.rightHandUnusable);
+    if (this.jamRecoilTimer > 0) {
+      this.jamRecoilTimer = Math.max(0, this.jamRecoilTimer - deltaSec);
+    }
+    const jamBuck =
+      this.jamRecoilTimer > 0 && !this.reducedFlashing
+        ? Math.sin(this.jamRecoilTimer * 44) * 7
+        : 0;
+
     if (this.rightHandGroup && this.handsState) {
-      const drag = this.handsState.penalties.leverDragFactor;
       const tremor =
         drag > 1.05 && !this.reducedFlashing && this.leverThrow > 0.02
-          ? Math.sin(this.clock * 52) * (drag - 1) * 3.2
+          ? Math.sin(this.clock * 54) * (drag - 1) * 4.5
           : 0;
-      this.rightHandGroup.x = this.rightBaseX + tremor;
-      this.rightHandGroup.y = this.rightBaseY + this.leverThrow * 16;
+      this.rightHandGroup.x = this.rightBaseX + tremor + (rightUnusable ? 0 : jamBuck);
+      this.rightHandGroup.y = this.rightBaseY + (rightUnusable ? 0 : this.leverThrow * 16);
     }
 
-    // Left-hand slight recoil during left chop
-    if (this.leftHandGroup && this.chopActive && this.chopTargetHand === 'left') {
-      const shake =
-        this.chopTimer > 0.08 && this.chopTimer < 0.34 && !this.reducedFlashing
+    // Left-hand reach across toward lever when Right Hand is lost (0 effective fingers), plus chop recoil
+    if (this.leftHandGroup) {
+      const chopShake =
+        this.chopActive &&
+        this.chopTargetHand === 'left' &&
+        this.chopTimer > 0.08 &&
+        this.chopTimer < 0.34 &&
+        !this.reducedFlashing
           ? Math.sin(this.clock * 70) * 3
           : 0;
-      this.leftHandGroup.y = this.layout.restY + 6 + (shake > 0 ? shake : 0);
+      const reachDistance = rightUnusable
+        ? this.leverThrow * Math.min(260, (this.layout.restW - 260) * 0.48)
+        : 0;
+      this.leftHandGroup.x = this.leftBaseX + reachDistance + (rightUnusable ? jamBuck : 0);
+      this.leftHandGroup.y = this.leftBaseY + (chopShake > 0 ? chopShake : 0);
+    }
+
+    // Radial amber/red strain lines around gripping hand under heavy drag or jam
+    if (this.strainGraphics) {
+      const sg = this.strainGraphics;
+      sg.clear();
+      const showStrain =
+        (drag > 1.05 && this.leverThrow > 0.02) || this.jamRecoilTimer > 0;
+      if (showStrain && this.handsState) {
+        const hx = rightUnusable ? this.leftBaseX + 98 : this.rightBaseX + 98;
+        const hy = this.rightBaseY + 42;
+        const col = rightUnusable || this.jamRecoilTimer > 0 ? HEX.censorRed : HEX.amber;
+        if (this.reducedFlashing) {
+          sg.roundRect(hx - 62, hy - 34, 124, 68, 4).stroke({ color: col, width: 2, alpha: 0.7 });
+        } else {
+          const pulse = 0.6 + Math.sin(this.clock * 32) * 0.35;
+          for (let i = 0; i < 6; i += 1) {
+            const ang = -Math.PI * 0.88 + (i / 5) * Math.PI * 0.76;
+            const r1 = 52;
+            const r2 = 66 + (drag - 1) * 14;
+            sg.moveTo(hx + Math.cos(ang) * r1, hy + Math.sin(ang) * r1)
+              .lineTo(hx + Math.cos(ang) * r2, hy + Math.sin(ang) * r2)
+              .stroke({ color: col, width: 2.2, alpha: pulse });
+          }
+        }
+      }
     }
 
     // Update droplet particles

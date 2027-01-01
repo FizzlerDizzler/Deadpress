@@ -16,10 +16,11 @@ export interface WallLayoutBounds {
 
 /** Computes responsive safe bounds clearing top bar, bottom ticker, and edge arrows. */
 export function computeWallBounds(width: number, height: number): WallLayoutBounds {
-  const safeLeft = Math.max(88, Math.round(width * 0.07));
+  const compact = width <= 1320 || height <= 760;
+  const safeLeft = compact ? 72 : Math.max(88, Math.round(width * 0.07));
   const safeRight = width - safeLeft;
-  const safeTop = 74;
-  const safeBottom = height - 58;
+  const safeTop = compact ? 64 : 74;
+  const safeBottom = height - (compact ? 46 : 58);
   const safeWidth = Math.max(320, safeRight - safeLeft);
   const safeHeight = Math.max(240, safeBottom - safeTop);
   return {

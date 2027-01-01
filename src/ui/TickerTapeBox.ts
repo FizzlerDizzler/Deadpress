@@ -39,11 +39,14 @@ export class TickerTapeBox {
 
     this.textEl = document.createElement('span');
     this.textEl.className = 'dp-ticker-text';
+    this.textEl.setAttribute('role', 'status');
+    this.textEl.setAttribute('aria-live', 'polite');
 
     this.logBtn = document.createElement('button');
     this.logBtn.type = 'button';
     this.logBtn.className = 'dp-tape-log-btn';
     this.logBtn.textContent = 'TAPE LOG [T]';
+    this.logBtn.setAttribute('aria-expanded', 'false');
     this.logBtn.addEventListener('click', () => this.toggleLog());
 
     const keyHint = document.createElement('span');
@@ -80,12 +83,25 @@ export class TickerTapeBox {
     this.root.appendChild(this.drawerEl);
   }
 
+  public isLogOpen(): boolean {
+    return this.logOpen;
+  }
+
+  public closeLog(): void {
+    if (!this.logOpen) return;
+    this.logOpen = false;
+    this.drawerEl.hidden = true;
+    this.logBtn.classList.remove('is-active');
+    this.logBtn.setAttribute('aria-expanded', 'false');
+  }
+
   public toggleLog(): void {
     this.audio.unlock();
     this.audio.playTickerClick();
     this.logOpen = !this.logOpen;
     this.drawerEl.hidden = !this.logOpen;
     this.logBtn.classList.toggle('is-active', this.logOpen);
+    this.logBtn.setAttribute('aria-expanded', String(this.logOpen));
     if (this.logOpen) {
       this.messagesEl.scrollTop = this.messagesEl.scrollHeight;
     }

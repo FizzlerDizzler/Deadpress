@@ -2,8 +2,12 @@ import './styles.css';
 import { AudioBus } from '../audio/audioBus';
 import { BunkerStage } from '../scenes/BunkerStage';
 import { BunkerOverlay } from '../shaders/bunkerOverlay';
+import {
+  loadDeadpressEngine,
+  loadPersistedSettings,
+  savePersistedSettings,
+} from './engineLoader';
 import { HudOverlay } from './HudOverlay';
-import { createStubEngineWithControls } from './stubEngine';
 
 async function bootstrap(): Promise<void> {
   const appRoot = document.getElementById('app');
@@ -15,7 +19,12 @@ async function bootstrap(): Promise<void> {
   stageHost.className = 'dp-stage-host';
   appRoot.appendChild(stageHost);
 
-  const { engine, controls } = createStubEngineWithControls();
+  const { engine, stubControls } = await loadDeadpressEngine();
+  const initialPrefs = loadPersistedSettings();
+  if (Object.keys(initialPrefs).length > 0) {
+    engine.updateSettings(initialPrefs);
+  }
+
   const audio = new AudioBus();
   const overlay = new BunkerOverlay(appRoot);
 
@@ -34,13 +43,14 @@ async function bootstrap(): Promise<void> {
     onSelectWall: (wall) => stage.goToWall(wall),
     onPullShortcut: () => stage.triggerPullShortcut(),
     onUserGesture: () => audio.unlock(),
-    stubControls: controls,
+    stubControls,
   });
 
   const audioHooks = audio.createEngineHooks();
   engine.subscribe({
     ...audioHooks,
     onStateChanged: (state) => {
+      savePersistedSettings(state.settings);
       audioHooks.onStateChanged?.(state);
       overlay.applySettings(state.settings);
       stage.renderState(state);

@@ -117,8 +117,8 @@ export class Wall2CrucibleScene implements BunkerWallScene {
     const colGap = 24;
     const leftW = Math.round((b.safeWidth - colGap) * 0.42);
     const rightW = b.safeWidth - colGap - leftW;
-    const topY = b.safeTop + 42;
-    const panelH = Math.min(b.safeHeight - 54, 592);
+    const topY = b.safeTop + 38;
+    const panelH = Math.min(Math.max(460, b.safeHeight - 44), 600);
 
     const graftingDisabled = state.hands.penalties.crucibleGraftingDisabled;
     const alreadyUsed = state.cycle.crucibleUsedThisEdition;
@@ -170,10 +170,11 @@ export class Wall2CrucibleScene implements BunkerWallScene {
       ),
     );
 
+    const potZoneH = Math.round(panelH * 0.42);
     const potCx = b.safeLeft + leftW / 2;
-    const potCy = topY + 180;
-    const potR = Math.min(98, Math.round(leftW * 0.24));
-    this.potCenter = { x: potCx, y: potCy, r: potR + 22 };
+    const potCy = topY + Math.round(58 + potZoneH * 0.45);
+    const potR = Math.min(98, Math.round(leftW * 0.23), Math.round(potZoneH * 0.37));
+    this.potCenter = { x: potCx, y: potCy, r: potR + 20 };
 
     const pot = new Graphics();
     pot
@@ -225,9 +226,9 @@ export class Wall2CrucibleScene implements BunkerWallScene {
 
     // Staged Mold / Pour Readout Card
     const moldX = b.safeLeft + 24;
-    const moldY = topY + 306;
+    const moldY = topY + Math.round(panelH * 0.52);
     const moldW = leftW - 48;
-    const moldH = 104;
+    const moldH = Math.max(88, Math.round(panelH * 0.175));
     drawBrassPanel(this.view, moldX, moldY, moldW, moldH, {
       fill: HEX.ironDark,
       border: stagedDie ? HEX.amber : HEX.brassDark,
@@ -312,9 +313,9 @@ export class Wall2CrucibleScene implements BunkerWallScene {
 
     // Severed Digit Tray → Brass Splint Casting
     const trayX = b.safeLeft + 24;
-    const trayY = topY + 424;
+    const trayY = moldY + moldH + 12;
     const trayW = leftW - 48;
-    const trayH = panelH - 446;
+    const trayH = Math.max(106, topY + panelH - trayY - 16);
     drawBrassPanel(this.view, trayX, trayY, trayW, trayH, {
       fill: HEX.ironDark,
       border: HEX.brassDark,
@@ -403,7 +404,7 @@ export class Wall2CrucibleScene implements BunkerWallScene {
     // 2. Workbench 6-Slot Type-Die Rack (Right Column Upper)
     // -----------------------------------------------------------------------
     const rightX = b.safeLeft + leftW + colGap;
-    const rackH = 312;
+    const rackH = Math.round(panelH * 0.53);
     drawBrassPanel(this.view, rightX, topY, rightW, rackH, {
       fill: HEX.ironPanel,
       border: HEX.brass,
@@ -415,20 +416,20 @@ export class Wall2CrucibleScene implements BunkerWallScene {
         `TYPE-DIE RACK · ${activeMax}/6 SLOTS OPEN`,
         { fontSize: 12, fontWeight: 'bold', letterSpacing: 2, fill: HEX.brassLight },
         rightX + rightW / 2,
-        topY + 24,
+        topY + 22,
       ),
     );
 
     const gridCols = 3;
     const slotGap = 12;
     const slotW = (rightW - 44 - slotGap * (gridCols - 1)) / gridCols;
-    const slotH = 120;
+    const slotH = Math.max(84, Math.floor((rackH - 64 - 12) / 2));
 
     for (let i = 0; i < 6; i += 1) {
       const col = i % gridCols;
       const row = Math.floor(i / gridCols);
       const sx = rightX + 22 + col * (slotW + slotGap);
-      const sy = topY + 46 + row * (slotH + 12);
+      const sy = topY + 42 + row * (slotH + 12);
       const locked = i >= activeMax;
       const die = state.equippedDies[i];
       const isStaged = Boolean(die && stagedDie && die.instanceId === stagedDie.instanceId);
@@ -589,8 +590,8 @@ export class Wall2CrucibleScene implements BunkerWallScene {
     // -----------------------------------------------------------------------
     // 3. 5-Column Brass Cylinder Mold Strip (Right Column Middle)
     // -----------------------------------------------------------------------
-    const colY = topY + rackH + 14;
-    const colPanelH = 128;
+    const colY = topY + rackH + 12;
+    const colPanelH = Math.max(106, Math.round(panelH * 0.215));
     const canPourColumn = Boolean(
       stagedDie && (stagedDie.etchings[0]?.graftableTo ?? 'both') !== 'die',
     );
@@ -611,7 +612,7 @@ export class Wall2CrucibleScene implements BunkerWallScene {
           fill: canPourColumn ? HEX.amber : HEX.brassLight,
         },
         rightX + rightW / 2,
-        colY + 20,
+        colY + 18,
       ),
     );
 
@@ -619,8 +620,8 @@ export class Wall2CrucibleScene implements BunkerWallScene {
     const cW = (rightW - 44 - cGap * (PRESS_COLS - 1)) / PRESS_COLS;
     for (let c = 0; c < PRESS_COLS; c += 1) {
       const cx = rightX + 22 + c * (cW + cGap);
-      const cy = colY + 38;
-      const ch = 76;
+      const cy = colY + 34;
+      const ch = colPanelH - 46;
       const grafts = state.columnGrafts.filter((g) => g.col === c);
 
       const cg = new Graphics();
@@ -674,8 +675,8 @@ export class Wall2CrucibleScene implements BunkerWallScene {
     // -----------------------------------------------------------------------
     // 4. Loose Brass Floor Plate (Right Column Lower)
     // -----------------------------------------------------------------------
-    const plateY = colY + colPanelH + 14;
-    const plateH = panelH - rackH - colPanelH - 28;
+    const plateY = colY + colPanelH + 12;
+    const plateH = Math.max(82, topY + panelH - plateY);
     const opened = state.bunkerPuzzle.brassPlateOpened;
     drawBrassPanel(this.view, rightX, plateY, rightW, plateH, {
       fill: HEX.ironDark,

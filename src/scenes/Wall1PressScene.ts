@@ -98,6 +98,9 @@ export class Wall1PressScene implements BunkerWallScene {
 
     if (isFreshPull && newPull) {
       this.leverPullAnim = 1.0;
+      if (newPull.leverJammed) {
+        this.hands.triggerJamRecoil();
+      }
       this.pressAnimator.startPull(newPull, state);
     }
   }
@@ -140,7 +143,7 @@ export class Wall1PressScene implements BunkerWallScene {
     );
 
     const b = computeWallBounds(width, height);
-    const scale = Math.min(1, b.safeWidth / 1140, b.safeHeight / 700);
+    const scale = Math.min(1, b.safeWidth / 1140, b.safeHeight / 680);
 
     // Wall station title plaque
     this.staticLayer.addChild(
@@ -154,15 +157,17 @@ export class Wall1PressScene implements BunkerWallScene {
           fill: HEX.amber,
         },
         b.centerX,
-        b.safeTop + 14,
+        b.safeTop + 12,
       ),
     );
 
-    // Core cabinet sizing
-    const cabinetW = Math.min(Math.round(b.safeWidth * 0.72), 840);
-    const cabinetH = Math.min(Math.round(b.safeHeight * 0.66), 476);
+    // Core cabinet sizing (clears Guillotine overhead rail cleanly at 1280×720–1920×1080)
+    const restReserve = Math.min(114, Math.max(88, Math.round(b.safeHeight * 0.165)));
+    const railClearance = b.safeHeight <= 640 ? 128 : 112;
+    const cabinetW = Math.min(Math.round(b.safeWidth * 0.72), 860);
+    const cabinetH = Math.min(Math.round(b.safeHeight - restReserve - railClearance), 492);
     const cabinetX = Math.round(b.centerX - cabinetW / 2 - 42 * scale);
-    const cabinetY = Math.round(b.safeTop + 36);
+    const cabinetY = Math.round(b.safeTop + 32);
 
     // 1. Overhead Brass Ticker-Tape housing
     const tickerH = 38;
@@ -322,15 +327,15 @@ export class Wall1PressScene implements BunkerWallScene {
 
     // 5. Heavy Cast-Iron Impression Lever (right of cabinet)
     const leverBoxX = cabinetX + cabinetW + 18;
-    const leverBoxY = bodyY + 46;
-    const leverBoxW = Math.max(92, Math.round(112 * scale));
-    const leverBoxH = bodyH - 86;
+    const leverBoxY = bodyY + 26;
+    const leverBoxW = Math.max(94, Math.round(116 * scale));
+    const leverBoxH = bodyH - 52;
     this.drawImpressionLever(state, leverBoxX, leverBoxY, leverBoxW, leverBoxH);
 
     // 6. First-Person Hands & Brass Guillotine Hand-Rest
     const restW = Math.min(cabinetW + 140, b.safeWidth - 16);
     const restX = Math.round(b.centerX - restW / 2);
-    const restH = Math.min(114, Math.max(92, b.safeBottom - (modeRowY + 48)));
+    const restH = Math.min(114, Math.max(88, b.safeBottom - (modeRowY + 42)));
     const restY = b.safeBottom - restH;
     this.hands.rebuild(
       state.hands,
@@ -565,14 +570,41 @@ export class Wall1PressScene implements BunkerWallScene {
       pivot.on('pointertap', () => this.requestPull());
     }
 
+    const drag = state.hands.penalties.leverDragFactor;
+    const strainActive = drag > 1.05 || state.hands.penalties.leverJamChance > 0;
+    const strainColor =
+      state.hands.penalties.rightHandUnusable || state.hands.penalties.leverJamChance > 0
+        ? HEX.censorRed
+        : HEX.amber;
+
     this.staticLayer.addChild(
       makeText(
-        'LEVER',
-        { fontSize: 10, fontWeight: 'bold', letterSpacing: 2, fill: HEX.brassLight },
+        strainActive ? 'GRIP STRAIN' : 'LEVER',
+        {
+          fontSize: 9.5,
+          fontWeight: 'bold',
+          letterSpacing: 1.5,
+          fill: strainActive ? strainColor : HEX.brassLight,
+        },
         x + w / 2,
-        y + 18,
+        y + 16,
       ),
     );
+
+    if (strainActive) {
+      const barW = w - 24;
+      const barX = x + 12;
+      const barY = y + 26;
+      const fillRatio = Math.min(1, (drag - 0.85) / 1.15);
+      const sg = new Graphics();
+      sg.roundRect(barX, barY, barW, 8, 2)
+        .fill({ color: HEX.charcoal })
+        .stroke({ color: strainColor, width: 1 });
+      sg.roundRect(barX + 1, barY + 1, Math.max(4, (barW - 2) * fillRatio), 6, 1).fill({
+        color: strainColor,
+      });
+      this.staticLayer.addChild(sg);
+    }
   }
 
   private drawGuillotineChoiceModal(
