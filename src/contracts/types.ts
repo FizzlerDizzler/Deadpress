@@ -211,7 +211,7 @@ export type EtchingTrigger =
   | 'passive_stat';
 
 /** Where an Etching may be grafted in the Lead Crucible. */
-export type EtchingTarget = 'die' | 'column' | 'both';
+export type EtchingTarget = 'die' | 'column' | 'both' | 'slug';
 
 /** Portable rule extracted from a sacrificed Type-Die and grafted onto a Die or Column. */
 export interface EtchingDef {
@@ -481,6 +481,7 @@ export interface CycleState {
   readonly redactedBarWeightBonus: number;
   readonly crucibleUsedThisEdition: boolean;
   readonly roomSwivelUnlocked: boolean;
+  readonly pendingBonusPulls?: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -508,6 +509,7 @@ export interface DumbwaiterState {
   readonly restockInkCost: number;
   readonly restocksUsedThisEdition: number;
   readonly canPurchase: boolean;
+  readonly extraPullOffer?: DumbwaiterOffer | null;
 }
 
 /** Archetype of a branching brass-tube route node between Editions. */
@@ -596,6 +598,9 @@ export interface BunkerPuzzleState {
   readonly archiveDrawers: readonly ArchiveDrawerState[];
   readonly hasMasterOverrideKey: boolean;
   readonly finalOverrideArmed: boolean;
+  readonly fuseActivationOrder?: readonly number[];
+  readonly requiredFuseOrder?: readonly number[];
+  readonly lastShortCircuit?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -722,6 +727,10 @@ export interface DeadpressEngine {
   updateSettings(patch: Partial<AccessibilitySettings>): void;
   resetRun(seed?: number): void;
   selectPressLoadout?(id: PressLoadoutId): void;
+  graftDieOntoSlug?: (sourceInstanceId: string, slugId: LivingSlugId) => void;
+  setBunkerEscapeMode?: (escapeMode: boolean) => void;
+  hydrateMetaClues?: (clueIds: readonly string[]) => void;
+  notifyCrucibleHover?: () => void;
 }
 
 // ---------------------------------------------------------------------------

@@ -96,7 +96,7 @@ export const CORE_PATTERN_IDS = [
 
 export const HAZARD_GLYPH_ID: GlyphId = 'hazard_red';
 
-export const CORE_DIE_IDS = [
+export const STARTER_DIE_IDS = [
   'brass_caliper',
   'steam_regulator',
   'heavy_flywheel',
@@ -110,6 +110,23 @@ export const CORE_DIE_IDS = [
   'bypass_fuse',
   'underground_pamphlet',
 ] as const;
+
+export const EXPANSION_DIE_IDS = [
+  'boiler_governor',
+  'relief_spring',
+  'overpressure_manifold',
+  'brass_spacer_wedge',
+  'galley_proof_roller',
+  'rotary_drum',
+  'guillotine_shunt',
+  'iron_knuckle_block',
+  'martyrs_typeblock',
+  'censors_prism',
+  'smugglers_chase',
+  'black_ink_siphon',
+] as const;
+
+export const CORE_DIE_IDS = [...STARTER_DIE_IDS, ...EXPANSION_DIE_IDS] as const;
 
 export const CORE_LIVING_SLUG_IDS = [
   'slug_proofreader',
@@ -144,6 +161,11 @@ export interface EngineDecreeDef extends CensorDecree {
 export interface EngineLivingSlugDef extends LivingSlugDef {
   readonly clueId: string;
   readonly speechByMood: Readonly<Record<SlugMood, readonly string[]>>;
+  readonly onFingerLostLines: readonly string[];
+  readonly onCrucibleHoverLines: readonly string[];
+  readonly onGraftedAngerLines: readonly string[];
+  readonly onTightCheckLines: readonly string[];
+  readonly onLockedRackLines: readonly string[];
 }
 
 export interface DispatchRouteTemplate {
@@ -287,15 +309,35 @@ export function validatePatternCatalog(patterns: readonly PatternDef[]): void {
 export function validateDieCatalog(dies: readonly DieDef[]): void {
   assert(dies.length === CORE_DIE_IDS.length, `expected ${CORE_DIE_IDS.length} dies`);
   const seen = new Set<string>();
+  const archetypeCounts: Record<string, number> = {
+    pressure: 0,
+    ink_scaling: 0,
+    crucible_flesh: 0,
+    sabotage: 0,
+  };
   for (const id of CORE_DIE_IDS) {
     const def = dies.find((d) => d.id === id);
     assert(def, `missing die ${id}`);
     assert(!seen.has(def.id), `duplicate die ${def.id}`);
     seen.add(def.id);
+    assert(typeof def.id === 'string' && def.id.length > 0, `${id} id`);
     assert(typeof def.name === 'string' && def.name.length > 0, `${id} name`);
     assert(typeof def.description === 'string' && def.description.length > 0, `${id} description`);
     assert(Number.isFinite(def.stampCost) && def.stampCost > 0, `${id} stampCost`);
-    assert(def.coreEtching && typeof def.coreEtching.effectKey === 'string', `${id} etching`);
+    assert(
+      def.coreEtching &&
+        typeof def.coreEtching.effectKey === 'string' &&
+        def.coreEtching.effectKey.length > 0,
+      `${id} etching`,
+    );
+    assert(
+      Object.prototype.hasOwnProperty.call(archetypeCounts, def.archetype),
+      `${id} archetype ${def.archetype}`,
+    );
+    archetypeCounts[def.archetype] = (archetypeCounts[def.archetype] ?? 0) + 1;
+  }
+  for (const [archetype, count] of Object.entries(archetypeCounts)) {
+    assert(count === 6, `expected 6 dies for archetype ${archetype}, got ${count}`);
   }
 }
 
@@ -378,6 +420,20 @@ export function validateLivingSlugCatalog(slugs: readonly EngineLivingSlugDef[])
       assert(Array.isArray(lines) && lines.length >= 2, `${def.id} speechByMood.${mood}`);
       for (const line of lines) {
         assert(typeof line === 'string' && line.length > 0, `${def.id} speechByMood.${mood} line`);
+      }
+    }
+    const reactiveLineKeys = [
+      'onFingerLostLines',
+      'onCrucibleHoverLines',
+      'onGraftedAngerLines',
+      'onTightCheckLines',
+      'onLockedRackLines',
+    ] as const;
+    for (const key of reactiveLineKeys) {
+      const lines = def[key];
+      assert(Array.isArray(lines) && lines.length >= 2, `${def.id} ${key}`);
+      for (const line of lines) {
+        assert(typeof line === 'string' && line.length > 0, `${def.id} ${key} line`);
       }
     }
   }
@@ -568,6 +624,12 @@ export interface TickerCatalog {
   slug_mutated: string[];
   dispatch_route: string[];
   loadout_selected: string[];
+  extra_pulls_buy: string[];
+  breaker_short: string[];
+  breaker_solved: string[];
+  true_override_win: string[];
+  shift_survived_trapped: string[];
+  slug_grafted: string[];
 }
 
 export interface CylinderUpgradeDef {
@@ -585,6 +647,13 @@ export interface ShopCatalog {
   cylinderUpgrades: CylinderUpgradeDef[];
   bypassFuse: { id: string; name: string; description: string; stampCost: number };
   brassClamp?: { id: string; name: string; description: string; quotaFraction: number };
+  extraPulls?: {
+    id: string;
+    name: string;
+    description: string;
+    inkCost: number;
+    bonusPulls: number;
+  };
 }
 
 export const TICKER: TickerCatalog = tickerJson as TickerCatalog;

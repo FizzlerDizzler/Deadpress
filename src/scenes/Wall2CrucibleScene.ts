@@ -6,6 +6,7 @@ import {
   type EtchingDef,
   type GameState,
   type HandSide,
+  type LivingSlugId,
   type PressCol,
 } from '../contracts';
 import { FONT_STACK, HEX } from '../ui/palette';
@@ -24,7 +25,8 @@ const ROMAN_COLS = ['I', 'II', 'III', 'IV', 'V'] as const;
 type PreviewTarget =
   | { readonly kind: 'die'; readonly dieId: string }
   | { readonly kind: 'column'; readonly col: PressCol }
-  | { readonly kind: 'splint'; readonly hand: HandSide };
+  | { readonly kind: 'splint'; readonly hand: HandSide }
+  | { readonly kind: 'slug'; readonly slugId: LivingSlugId };
 
 interface PreviewBounds {
   x: number;
@@ -39,6 +41,7 @@ function isSamePreviewTarget(a: PreviewTarget | null, b: PreviewTarget | null): 
   if (a.kind === 'die' && b.kind === 'die') return a.dieId === b.dieId;
   if (a.kind === 'column' && b.kind === 'column') return a.col === b.col;
   if (a.kind === 'splint' && b.kind === 'splint') return a.hand === b.hand;
+  if (a.kind === 'slug' && b.kind === 'slug') return a.slugId === b.slugId;
   return false;
 }
 
@@ -76,6 +79,7 @@ export class Wall2CrucibleScene implements BunkerWallScene {
   private dragStartPos = { x: 0, y: 0 };
   private dragMoved = false;
   private hoverPot = false;
+  private lastCrucibleHoverNotifyMs = 0;
   private lastState: GameState | null = null;
   private lastW = 1280;
   private lastH = 720;
@@ -114,6 +118,11 @@ export class Wall2CrucibleScene implements BunkerWallScene {
     if (
       pt?.kind === 'die' &&
       !state.equippedDies.some((d) => d.instanceId === pt.dieId)
+    ) {
+      this.previewTarget = null;
+    } else if (
+      pt?.kind === 'slug' &&
+      !state.livingSlugs.some((s) => s.slugId === pt.slugId)
     ) {
       this.previewTarget = null;
     }
@@ -565,14 +574,47 @@ export class Wall2CrucibleScene implements BunkerWallScene {
     // 2. Workbench 6-Slot Type-Die Rack (Right Column Upper)
     // -----------------------------------------------------------------------
     const rightX = b.safeLeft + leftW + colGap;
-    const gapY = compact ? 7 : 10;
-    const previewH = isJam
-      ? Math.min(185, Math.max(132, Math.round(panelH * 0.25)))
-      : Math.min(138, Math.max(100, Math.round(panelH * 0.18)));
-    const plateH = isJam ? 0 : Math.min(96, Math.max(66, Math.round(panelH * 0.12)));
-    const colPanelH = Math.min(148, Math.max(106, Math.round(panelH * 0.195)));
+    const hasSlugs = state.livingSlugs.length > 0;
+    const gapY = hasSlugs ? (compact ? 6 : 8) : compact ? 7 : 10;
+    const previewH = hasSlugs
+      ? isJam
+        ? compact
+          ? 112
+          : 148
+        : compact
+          ? 96
+          : 122
+      : isJam
+        ? Math.min(185, Math.max(132, Math.round(panelH * 0.25)))
+        : Math.min(138, Math.max(100, Math.round(panelH * 0.18)));
+    const slugPanelH = hasSlugs
+      ? isJam
+        ? compact
+          ? 92
+          : 112
+        : compact
+          ? 84
+          : 104
+      : 0;
+    const plateH = isJam
+      ? 0
+      : hasSlugs
+        ? compact
+          ? 60
+          : 76
+        : Math.min(96, Math.max(66, Math.round(panelH * 0.12)));
+    const colPanelH = hasSlugs
+      ? isJam
+        ? compact
+          ? 104
+          : 128
+        : compact
+          ? 94
+          : 122
+      : Math.min(148, Math.max(106, Math.round(panelH * 0.195)));
+    const rightGapCount = (isJam ? 2 : 3) + (hasSlugs ? 1 : 0);
     const rackH =
-      panelH - colPanelH - previewH - (isJam ? gapY * 2 : plateH + gapY * 3);
+      panelH - colPanelH - slugPanelH - previewH - plateH - gapY * rightGapCount;
     drawBrassPanel(this.view, rightX, topY, rightW, rackH, {
       fill: HEX.ironPanel,
       border: HEX.brass,
@@ -584,17 +626,17 @@ export class Wall2CrucibleScene implements BunkerWallScene {
         `TYPE-DIE RACK -- ${activeMax}/6 SLOTS OPEN`,
         { fontSize: fs(17), fontWeight: 'bold', letterSpacing: 1.8, fill: HEX.brassLight },
         rightX + rightW / 2,
-        topY + (compact ? 18 : 22),
+        topY + (hasSlugs && compact ? 15 : compact ? 18 : 22),
       ),
     );
 
     const gridCols = 3;
     const slotGap = compact ? 10 : 12;
-    const slotRowGap = compact ? 8 : 12;
-    const slotTopPad = compact ? 34 : 42;
-    const slotBotPad = compact ? 10 : 14;
+    const slotRowGap = hasSlugs ? (compact ? 6 : 10) : compact ? 8 : 12;
+    const slotTopPad = hasSlugs ? (compact ? 28 : 36) : compact ? 34 : 42;
+    const slotBotPad = hasSlugs ? (compact ? 8 : 12) : compact ? 10 : 14;
     const slotW = (rightW - 44 - slotGap * (gridCols - 1)) / gridCols;
-    const slotH = Math.max(84, Math.floor((rackH - slotTopPad - slotBotPad - slotRowGap) / 2));
+    const slotH = Math.max(60, Math.floor((rackH - slotTopPad - slotBotPad - slotRowGap) / 2));
 
     for (let i = 0; i < 6; i += 1) {
       const col = i % gridCols;
@@ -699,14 +741,14 @@ export class Wall2CrucibleScene implements BunkerWallScene {
           makeText(
             die.description,
             {
-              fontSize: compact ? 8.8 : fs(12),
+              fontSize: compact ? (hasSlugs ? 8.2 : 8.8) : fs(12),
               fill: HEX.newsprint,
               wordWrap: true,
               wordWrapWidth: slotW - 14,
               align: 'center',
             },
             sx + slotW / 2,
-            sy + (compact ? 56 : Math.round(slotH * 0.56)),
+            sy + (compact ? Math.round(slotH * 0.56) : Math.round(slotH * 0.54)),
           ),
         );
 
@@ -808,14 +850,14 @@ export class Wall2CrucibleScene implements BunkerWallScene {
           fill: canPourColumn ? HEX.amber : HEX.brassLight,
         },
         rightX + rightW / 2,
-        colY + (compact ? 15 : 18),
+        colY + (hasSlugs && compact ? 12 : compact ? 15 : 18),
       ),
     );
 
     const cGap = 10;
     const cW = (rightW - 44 - cGap * (PRESS_COLS - 1)) / PRESS_COLS;
-    const cTop = compact ? 27 : 32;
-    const cBot = compact ? 9 : 12;
+    const cTop = hasSlugs ? (compact ? 22 : 28) : compact ? 27 : 32;
+    const cBot = hasSlugs ? (compact ? 6 : 9) : compact ? 9 : 12;
     for (let c = 0; c < PRESS_COLS; c += 1) {
       const cx = rightX + 22 + c * (cW + cGap);
       const cy = colY + cTop;
@@ -884,9 +926,207 @@ export class Wall2CrucibleScene implements BunkerWallScene {
     }
 
     // -----------------------------------------------------------------------
+    // 3b. Living Slug Molds Strip (shown when player owns 1+ Living Slugs)
+    // -----------------------------------------------------------------------
+    let nextPanelY = colY + colPanelH + gapY;
+    if (hasSlugs) {
+      const slugY = nextPanelY;
+      const canOfferSlugPour = Boolean(
+        stagedDie &&
+          crucibleOpen &&
+          typeof this.engine.graftDieOntoSlug === 'function' &&
+          state.livingSlugs.some((s) => s.graftedEtchings.length < 2),
+      );
+      drawBrassPanel(this.view, rightX, slugY, rightW, slugPanelH, {
+        fill: HEX.ironPanel,
+        border: canOfferSlugPour ? HEX.censorRed : HEX.brassDark,
+        borderWidth: canOfferSlugPour ? 2 : 1.5,
+      });
+      this.view.addChild(
+        makeText(
+          'LIVING SLUG MOLDS (ANGERS SLUG)',
+          {
+            fontSize: compact ? 9.2 : 10.5,
+            fontWeight: 'bold',
+            letterSpacing: 1.2,
+            fill: canOfferSlugPour ? HEX.censorRed : HEX.brassLight,
+          },
+          rightX + rightW / 2,
+          slugY + (compact ? 12 : 15),
+        ),
+      );
+
+      const sGap = 10;
+      const sCount = state.livingSlugs.length;
+      const sW = (rightW - 44 - sGap * (sCount - 1)) / Math.max(1, sCount);
+      const sTop = compact ? 23 : 28;
+      const sBot = compact ? 6 : 8;
+      const sH = Math.max(46, slugPanelH - sTop - sBot);
+
+      state.livingSlugs.forEach((slug, sIdx) => {
+        const sx = rightX + 22 + sIdx * (sW + sGap);
+        const sy = slugY + sTop;
+        const moodText = slug.angered ? 'ANGERED' : slug.mood.toUpperCase();
+        const isFull = slug.graftedEtchings.length >= 2;
+        const canGraftSlug = Boolean(
+          stagedDie &&
+            crucibleOpen &&
+            !isFull &&
+            typeof this.engine.graftDieOntoSlug === 'function',
+        );
+        const slugPreviewTarget: PreviewTarget = { kind: 'slug', slugId: slug.slugId };
+
+        const sg = new Graphics();
+        sg.roundRect(sx, sy, sW, sH, 3)
+          .fill({
+            color: canGraftSlug
+              ? HEX.censorRedDark
+              : slug.angered
+                ? HEX.ironMid
+                : HEX.ironDark,
+          })
+          .stroke({
+            color: canGraftSlug || slug.angered ? HEX.censorRed : HEX.brassDark,
+            width: canGraftSlug ? 1.8 : 1.2,
+          });
+        sg.eventMode = 'static';
+        sg.on('pointerover', () => this.setPreviewTarget(slugPreviewTarget));
+        sg.on('pointerout', () => this.clearPreviewTarget(slugPreviewTarget));
+        this.view.addChild(sg);
+
+        const moodBadgeFontSize = compact ? 7.5 : 8.5;
+        const moodBadgeLabel = makeText(
+          moodText,
+          {
+            fontSize: moodBadgeFontSize,
+            fontWeight: 'bold',
+            letterSpacing: 0.4,
+            fill: slug.angered
+              ? HEX.censorRed
+              : slug.mood === 'calm'
+                ? HEX.brassLight
+                : HEX.lampHot,
+          },
+          0,
+          0,
+          0.5,
+          0.5,
+        );
+        const mbW = Math.ceil(moodBadgeLabel.width) + 10;
+        const mbH = compact ? 13 : 16;
+        const mbX = sx + sW - 7 - mbW;
+        const row1Y = sy + (compact ? 11 : 13);
+        const mbBg = new Graphics();
+        mbBg
+          .roundRect(mbX, row1Y - mbH / 2, mbW, mbH, 2)
+          .fill({
+            color: slug.angered
+              ? HEX.ironDark
+              : slug.mood === 'calm'
+                ? HEX.ironMid
+                : HEX.amberDim,
+          })
+          .stroke({
+            color: slug.angered
+              ? HEX.censorRed
+              : slug.mood === 'calm'
+                ? HEX.brassDark
+                : HEX.amber,
+            width: 1,
+          });
+        moodBadgeLabel.position.set(mbX + mbW / 2, row1Y);
+        this.view.addChild(mbBg, moodBadgeLabel);
+
+        const upperSlugName = slug.def.name.toUpperCase();
+        const nameMaxW = Math.max(48, mbX - (sx + 7) - 6);
+        const baseNameSize = compact ? 8.8 : 10;
+        const approxNameW = upperSlugName.length * baseNameSize * 0.62;
+        const nameSize =
+          approxNameW > nameMaxW
+            ? Math.max(7.2, Math.floor((baseNameSize * nameMaxW) / approxNameW * 10) / 10)
+            : baseNameSize;
+
+        this.view.addChild(
+          makeText(
+            upperSlugName,
+            {
+              fontSize: nameSize,
+              fontWeight: 'bold',
+              fill: slug.angered ? HEX.newsprint : HEX.amber,
+            },
+            sx + 7,
+            row1Y,
+            0,
+            0.5,
+          ),
+        );
+
+        const row2Y = sy + (compact ? 24 : 28);
+        this.view.addChild(
+          makeText(
+            `${slug.graftedEtchings.length}/2 ETCH`,
+            {
+              fontSize: compact ? 7.8 : 8.5,
+              fontWeight: 'bold',
+              fill: isFull ? HEX.amber : HEX.newsprintDim,
+            },
+            sx + 7,
+            row2Y,
+            0,
+            0.5,
+          ),
+        );
+
+        if (canGraftSlug && stagedDie) {
+          const slugBtnH = compact ? 17 : 20;
+          const slugBtn = makeBrassButton(
+            'POUR -> SLUG',
+            sx + 7,
+            sy + sH - slugBtnH - 4,
+            sW - 14,
+            slugBtnH,
+            {
+              danger: true,
+              fontSize: compact ? 7.8 : 8.8,
+              onClick: () => {
+                this.juice.audio.playMoltenHiss();
+                this.juice.triggerCameraJolt(6);
+                const srcId = stagedDie.instanceId;
+                this.stagedDieId = null;
+                this.previewTarget = null;
+                this.engine.graftDieOntoSlug?.(srcId, slug.slugId);
+              },
+            },
+          );
+          this.attachPreviewHover(slugBtn, slugPreviewTarget);
+          this.view.addChild(slugBtn);
+        } else {
+          const slugNote = isFull
+            ? 'MAX 2 ETCHINGS'
+            : slug.graftedEtchings.length > 0
+              ? slug.graftedEtchings.map((e) => e.name.toUpperCase()).join(' / ')
+              : 'HOVER TO INSPECT';
+          this.view.addChild(
+            makeText(
+              slugNote,
+              {
+                fontSize: compact ? 7.5 : 8.2,
+                fill: isFull ? HEX.amber : HEX.newsprintDim,
+              },
+              sx + sW / 2,
+              sy + sH - (compact ? 11 : 13),
+            ),
+          );
+        }
+      });
+
+      nextPanelY = slugY + slugPanelH + gapY;
+    }
+
+    // -----------------------------------------------------------------------
     // 4. Diegetic Brass Crucible Preview Plate (Right Column Lower)
     // -----------------------------------------------------------------------
-    const previewY = colY + colPanelH + gapY;
+    const previewY = nextPanelY;
     this.previewBounds = { x: rightX, y: previewY, w: rightW, h: previewH, compact };
     const previewContainer = new Container();
     previewContainer.position.set(rightX, previewY);
@@ -901,7 +1141,7 @@ export class Wall2CrucibleScene implements BunkerWallScene {
       return;
     }
     const plateY = previewY + previewH + gapY;
-    const plateHActual = Math.max(64, topY + panelH - plateY);
+    const plateHActual = Math.max(58, topY + panelH - plateY);
     const opened = state.bunkerPuzzle.brassPlateOpened;
     drawBrassPanel(this.view, rightX, plateY, rightW, plateHActual, {
       fill: HEX.ironDark,
@@ -1054,6 +1294,7 @@ export class Wall2CrucibleScene implements BunkerWallScene {
     let titleColor: number = HEX.amber;
     let detailText = '';
     let detailColor: number = HEX.newsprint;
+    let warningText = '';
     let footerText = '';
     let footerColor: number = HEX.brassLight;
 
@@ -1209,6 +1450,50 @@ export class Wall2CrucibleScene implements BunkerWallScene {
         footerText = weightNote;
         footerColor = HEX.newsprintDim;
       }
+    } else if (activeTarget?.kind === 'slug') {
+      const targetSlug = state.livingSlugs.find((s) => s.slugId === activeTarget.slugId);
+      headerLabel = 'CRUCIBLE PREVIEW -- LIVING SLUG';
+      if (!targetSlug) {
+        titleText = 'LIVING SLUG NOT FOUND';
+        titleColor = HEX.newsprintDim;
+        detailText = 'Hover an owned Living Slug mold to inspect grafting effects.';
+        detailColor = HEX.newsprintDim;
+      } else {
+        const moodText = targetSlug.angered ? 'ANGERED' : targetSlug.mood.toUpperCase();
+        const currentCount = targetSlug.graftedEtchings.length;
+        const canGraft = Boolean(
+          stagedDie &&
+            crucibleOpen &&
+            currentCount < 2 &&
+            typeof this.engine.graftDieOntoSlug === 'function',
+        );
+        const existingNames =
+          currentCount > 0
+            ? targetSlug.graftedEtchings.map((e) => e.name.toUpperCase()).join(' + ')
+            : 'NONE';
+
+        borderColor = canGraft || targetSlug.angered ? HEX.censorRed : HEX.brassDark;
+        titleText = canGraft
+          ? `${targetSlug.def.name.toUpperCase()} [${moodText}] -- ${currentCount}/2 -> ${currentCount + 1}/2 ETCH`
+          : `${targetSlug.def.name.toUpperCase()} [${moodText}] -- ${currentCount}/2 ETCH`;
+        titleColor = targetSlug.angered || canGraft ? HEX.amber : HEX.brassLight;
+        detailText =
+          stagedDie && currentCount < 2
+            ? `CURRENT (${currentCount}/2): ${existingNames}  |  POUR: ${stagedEtchName.toUpperCase()}`
+            : currentCount >= 2
+              ? `CURRENT (2/2): ${existingNames}  |  SLOTS FULL`
+              : `CURRENT (${currentCount}/2): ${existingNames}  |  STAGE A DIE TO POUR`;
+        detailColor = HEX.newsprint;
+        warningText = 'WARNING: ANGERS SLUG & MUTATES TRIGGER';
+        footerText = canGraft && stagedDie
+          ? hotMoldSummary
+            ? `${hotMoldSummary} -- CONSUMES ${stagedDie.name.toUpperCase()}`
+            : `CONSUMES ${stagedDie.name.toUpperCase()} -- ONE CRUCIBLE POUR PER EDITION`
+          : targetSlug.angered
+            ? targetSlug.def.angeredEffectDescription
+            : hotMoldSummary || targetSlug.def.effectDescription;
+        footerColor = hotMoldSummary ? HEX.amber : HEX.brassLight;
+      }
     } else {
       const currentBonus = state.cycle.redactedBarWeightBonus;
       const knownWeight = state.hands.brassSplints[0]?.redactedWeightAdded;
@@ -1323,18 +1608,19 @@ export class Wall2CrucibleScene implements BunkerWallScene {
       .stroke({ color: HEX.brassDark, width: 1, alpha: 0.85 });
     c.addChild(divider);
 
-    const bodyTop = dividerY + (compact ? 6 : 8);
-    const bodyBottom = h - (compact ? 8 : 10);
+    const bodyTop = dividerY + (warningText ? (compact ? 4 : 6) : compact ? 6 : 8);
+    const bodyBottom = h - (warningText ? (compact ? 6 : 8) : compact ? 8 : 10);
     const bodyH = Math.max(40, bodyBottom - bodyTop);
-    const titleY = bodyTop + Math.max(9, Math.round(bodyH * 0.14));
-    const detailY = bodyTop + Math.round(bodyH * 0.5);
-    const footerY = bodyBottom - Math.max(6, Math.round(bodyH * 0.1));
+    const titleY = bodyTop + Math.max(8, Math.round(bodyH * (warningText ? 0.13 : 0.14)));
+    const detailY = bodyTop + Math.round(bodyH * (warningText ? 0.39 : 0.5));
+    const warningY = bodyTop + Math.round(bodyH * 0.64);
+    const footerY = bodyBottom - Math.max(6, Math.round(bodyH * (warningText ? 0.11 : 0.1)));
 
     c.addChild(
       makeText(
         titleText,
         {
-          fontSize: compact ? 10 : 12,
+          fontSize: compact ? (warningText ? 9.2 : 10) : 12,
           fontWeight: 'bold',
           letterSpacing: 0.6,
           fill: titleColor,
@@ -1351,7 +1637,7 @@ export class Wall2CrucibleScene implements BunkerWallScene {
       makeText(
         detailText,
         {
-          fontSize: compact ? 9 : 10.5,
+          fontSize: compact ? (warningText ? 8.3 : 9) : 10.5,
           fill: detailColor,
           wordWrap: true,
           wordWrapWidth: w - padX * 2,
@@ -1362,11 +1648,30 @@ export class Wall2CrucibleScene implements BunkerWallScene {
         0.5,
       ),
     );
+    if (warningText) {
+      c.addChild(
+        makeText(
+          warningText,
+          {
+            fontSize: compact ? 8.3 : 10,
+            fontWeight: 'bold',
+            letterSpacing: 0.6,
+            fill: HEX.censorRed,
+            wordWrap: true,
+            wordWrapWidth: w - padX * 2,
+          },
+          padX,
+          warningY,
+          0,
+          0.5,
+        ),
+      );
+    }
     c.addChild(
       makeText(
         footerText,
         {
-          fontSize: compact ? 8.3 : 9.5,
+          fontSize: compact ? (warningText ? 7.8 : 8.3) : 9.5,
           fontWeight: 'bold',
           fill: footerColor,
           wordWrap: true,
@@ -1419,6 +1724,13 @@ export class Wall2CrucibleScene implements BunkerWallScene {
     this.view.addChild(ghost);
   }
 
+  private triggerCrucibleHoverNotify(): void {
+    const now = Date.now();
+    if (now - this.lastCrucibleHoverNotifyMs < 2000) return;
+    this.lastCrucibleHoverNotifyMs = now;
+    this.engine.notifyCrucibleHover?.();
+  }
+
   private readonly handleGlobalMove = (evt: FederatedPointerEvent): void => {
     if (!this.view.visible || !this.draggingDieId) return;
     const local = this.view.toLocal(evt.global);
@@ -1434,6 +1746,9 @@ export class Wall2CrucibleScene implements BunkerWallScene {
       if (nextHover !== this.hoverPot) {
         this.hoverPot = nextHover;
         this.drawPotRimGlow();
+        if (nextHover) {
+          this.triggerCrucibleHoverNotify();
+        }
       }
     }
   };
@@ -1454,9 +1769,14 @@ export class Wall2CrucibleScene implements BunkerWallScene {
     const droppedInPot = potDist <= this.potCenter.r + 28;
 
     if (!wasMoved || droppedInPot) {
-      this.stagedDieId = this.stagedDieId === draggedId && !droppedInPot ? null : draggedId;
+      const nextStagedId =
+        this.stagedDieId === draggedId && !droppedInPot ? null : draggedId;
+      this.stagedDieId = nextStagedId;
       this.previewTarget = null;
       this.juice.audio.playMoltenHiss();
+      if (nextStagedId !== null) {
+        this.triggerCrucibleHoverNotify();
+      }
     }
     this.drawPotRimGlow();
     if (this.lastState) {

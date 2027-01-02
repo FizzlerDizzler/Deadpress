@@ -227,6 +227,234 @@
         "params": { "glyphId": "slug_dag" },
         "graftableTo": "both"
       }
+    },
+    {
+      "id": "boiler_governor",
+      "name": "Boiler Governor",
+      "archetype": "pressure",
+      "rarity": "common",
+      "stampCost": 1,
+      "description": "+1 Pressure on every pull.",
+      "flavorText": "Weighted brass balls spin steady while the pipes beg for mercy.",
+      "iconKey": "governor",
+      "coreEtching": {
+        "id": "etch_boiler_governor",
+        "name": "Constant Steam",
+        "description": "+1 Pressure on every pull.",
+        "trigger": "on_pull_start",
+        "effectKey": "add_pressure_flat",
+        "params": { "amount": 1 },
+        "graftableTo": "both"
+      }
+    },
+    {
+      "id": "relief_spring",
+      "name": "Relief Spring",
+      "archetype": "pressure",
+      "rarity": "uncommon",
+      "stampCost": 2,
+      "description": "+2 Pressure immediately after any dead pull.",
+      "flavorText": "A coiled grudge that snaps back harder after blank ink.",
+      "iconKey": "relief_spring",
+      "coreEtching": {
+        "id": "etch_relief_spring",
+        "name": "Snap Back",
+        "description": "+2 Pressure immediately after any dead pull.",
+        "trigger": "on_pull_start",
+        "effectKey": "pity_early",
+        "params": { "amount": 2 },
+        "graftableTo": "die"
+      }
+    },
+    {
+      "id": "overpressure_manifold",
+      "name": "Overpressure Manifold",
+      "archetype": "pressure",
+      "rarity": "cursed",
+      "stampCost": 2,
+      "description": "+2 Pressure on every pull, but +1 Redacted Bar weight while equipped.",
+      "flavorText": "Welded shut by a foreman who stopped answering roll call.",
+      "iconKey": "manifold",
+      "coreEtching": {
+        "id": "etch_overpressure_manifold",
+        "name": "Sealed Vent",
+        "description": "+2 Pressure every pull; +1 Redacted Bar weight.",
+        "trigger": "on_pull_start",
+        "effectKey": "cursed_overpressure",
+        "params": { "amount": 2, "redactedWeight": 1 },
+        "graftableTo": "both"
+      }
+    },
+    {
+      "id": "brass_spacer_wedge",
+      "name": "Brass Spacer Wedge",
+      "archetype": "ink_scaling",
+      "rarity": "common",
+      "stampCost": 1,
+      "description": "+2 base value to Fleuron and Obelisk glyphs.",
+      "flavorText": "Shaved hair-thin to turn filler lead into front-page copy.",
+      "iconKey": "spacer_wedge",
+      "coreEtching": {
+        "id": "etch_brass_spacer_wedge",
+        "name": "Tight Leading",
+        "description": "+2 base value to Fleuron and Obelisk glyphs.",
+        "trigger": "passive_stat",
+        "effectKey": "boost_fleuron_dag",
+        "params": { "amount": 2 },
+        "graftableTo": "both"
+      }
+    },
+    {
+      "id": "galley_proof_roller",
+      "name": "Galley Proof Roller",
+      "archetype": "ink_scaling",
+      "rarity": "uncommon",
+      "stampCost": 2,
+      "description": "First scored pattern each pull gains x1.35 Pattern Mult.",
+      "flavorText": "Wet ink takes deepest on the first kiss of the bed.",
+      "iconKey": "galley_roller",
+      "coreEtching": {
+        "id": "etch_galley_proof_roller",
+        "name": "Fresh Proof",
+        "description": "First scored pattern each pull gains x1.35 Pattern Mult.",
+        "trigger": "on_pattern_score",
+        "effectKey": "first_hit_mult",
+        "params": { "mult": 1.35 },
+        "graftableTo": "die"
+      }
+    },
+    {
+      "id": "rotary_drum",
+      "name": "Rotary Drum",
+      "archetype": "ink_scaling",
+      "rarity": "rare",
+      "stampCost": 3,
+      "description": "4+ cell patterns score x1.3 Impressions.",
+      "flavorText": "Built for broadsheet banners that drown out the siren.",
+      "iconKey": "rotary_drum",
+      "coreEtching": {
+        "id": "etch_rotary_drum",
+        "name": "Banner Run",
+        "description": "4+ cell patterns score x1.3 Impressions.",
+        "trigger": "on_pattern_score",
+        "effectKey": "long_pattern_mult",
+        "params": { "mult": 1.3 },
+        "graftableTo": "die"
+      }
+    },
+    {
+      "id": "guillotine_shunt",
+      "name": "Guillotine Shunt",
+      "archetype": "crucible_flesh",
+      "rarity": "common",
+      "stampCost": 1,
+      "description": "Casting a Brass Splint adds 1 less Redacted weight and grants +15 Impressions.",
+      "flavorText": "Skims the soot off hot brass before the cuff cools.",
+      "iconKey": "guillotine_shunt",
+      "coreEtching": {
+        "id": "etch_guillotine_shunt",
+        "name": "Clean Cast",
+        "description": "Brass Splints add 1 less Redacted weight and +15 Impressions.",
+        "trigger": "on_crucible_smelt",
+        "effectKey": "splint_clean_cast",
+        "params": { "reduction": 1, "bonusInk": 15 },
+        "graftableTo": "die"
+      }
+    },
+    {
+      "id": "iron_knuckle_block",
+      "name": "Iron Knuckle Block",
+      "archetype": "crucible_flesh",
+      "rarity": "uncommon",
+      "stampCost": 2,
+      "description": "+1 Pressure per 2 missing biological fingers.",
+      "flavorText": "Where flesh gives out, cast iron remembers how to lean.",
+      "iconKey": "knuckle_block",
+      "coreEtching": {
+        "id": "etch_iron_knuckle_block",
+        "name": "Hard Grip",
+        "description": "+1 Pressure per 2 missing biological fingers.",
+        "trigger": "on_pull_start",
+        "effectKey": "missing_finger_pressure",
+        "params": { "perTwoFingers": 1 },
+        "graftableTo": "both"
+      }
+    },
+    {
+      "id": "martyrs_typeblock",
+      "name": "Martyr's Typeblock",
+      "archetype": "crucible_flesh",
+      "rarity": "cursed",
+      "stampCost": 2,
+      "description": "+0.30 Edition Mult when 1+ fingers are missing, but +1 Redacted Bar weight.",
+      "flavorText": "Stained dark at the shoulder. Every edition remembers who paid.",
+      "iconKey": "martyrs_block",
+      "coreEtching": {
+        "id": "etch_martyrs_typeblock",
+        "name": "Blood Tithe",
+        "description": "+0.30 Edition Mult with 1+ missing fingers; +1 Redacted Bar weight.",
+        "trigger": "passive_stat",
+        "effectKey": "cursed_blood_tithe",
+        "params": { "editionMultBonus": 0.3, "redactedWeight": 1 },
+        "graftableTo": "die"
+      }
+    },
+    {
+      "id": "censors_prism",
+      "name": "Censor's Prism",
+      "archetype": "sabotage",
+      "rarity": "rare",
+      "stampCost": 3,
+      "description": "Exactly 2 Redacted Bars on a non-Blackout sheet convert into a x3.0 pattern score multiplier.",
+      "flavorText": "Tilt a black bar toward the lamp and it blinds the auditor instead.",
+      "iconKey": "censors_prism",
+      "coreEtching": {
+        "id": "etch_censors_prism",
+        "name": "Refracted Ink",
+        "description": "Exactly 2 Redacted Bars grant x3.0 pattern score multiplier.",
+        "trigger": "on_pattern_score",
+        "effectKey": "redaction_triple_mult",
+        "params": { "mult": 3 },
+        "graftableTo": "die"
+      }
+    },
+    {
+      "id": "smugglers_chase",
+      "name": "Smuggler's Chase",
+      "archetype": "sabotage",
+      "rarity": "uncommon",
+      "stampCost": 2,
+      "description": "+6 Impressions whenever a scoring pull has 0 Redacted Bars.",
+      "flavorText": "Double-walled lockup that clears customs without a smear.",
+      "iconKey": "smugglers_chase",
+      "coreEtching": {
+        "id": "etch_smugglers_chase",
+        "name": "Clean Galley",
+        "description": "+6 Impressions on any scoring pull with 0 Redacted Bars.",
+        "trigger": "on_pull_end",
+        "effectKey": "clean_sheet_flat",
+        "params": { "amount": 6 },
+        "graftableTo": "both"
+      }
+    },
+    {
+      "id": "black_ink_siphon",
+      "name": "Black-Ink Siphon",
+      "archetype": "sabotage",
+      "rarity": "cursed",
+      "stampCost": 2,
+      "description": "+5 Impressions per Redacted Bar when < 3; salvages 50% of unbanked Impressions on Blackout.",
+      "flavorText": "A brass straw plunged straight into the Censor's waste trough.",
+      "iconKey": "ink_siphon",
+      "coreEtching": {
+        "id": "etch_black_ink_siphon",
+        "name": "Trough Salvage",
+        "description": "+5 Imp per Redacted Bar (<3); saves 50% unbanked on Blackout.",
+        "trigger": "on_blackout",
+        "effectKey": "cursed_blackout_salvage",
+        "params": { "salvageRatio": 0.5, "perBarBonus": 5 },
+        "graftableTo": "die"
+      }
     }
   ]
 }

@@ -433,6 +433,12 @@ function hitContainsCell(hit: ScoringPatternHit, coord: GridCoord): boolean {
   return hit.cells.some((c) => c.col === coord.col && c.row === coord.row);
 }
 
+function hitHasAdjacentCell(hit: ScoringPatternHit, coord: GridCoord): boolean {
+  return hit.cells.some(
+    (c) => Math.abs(c.col - coord.col) + Math.abs(c.row - coord.row) === 1,
+  );
+}
+
 function buildCells(
   grid: PressGrid,
   forced: Set<string>,
@@ -597,6 +603,18 @@ export function resolvePressPull(options: ResolvePressPullOptions): PullResult {
             deltaDescription: `x${mult} on ${affectedCount} line(s)`,
           });
         }
+        if (
+          !slug.angered &&
+          slugCell.row === 1 &&
+          (grid[slugCell.col][slugCell.row] === 'slug_sec' || affectedCount > 0)
+        ) {
+          triggeredEffects.push({
+            sourceType: 'living_slug',
+            sourceId: 'slug_proofreader_center',
+            label: `${slug.def.name} (Center Row)`,
+            deltaDescription: '+1 Pressure next pull',
+          });
+        }
       } else if (slug.slugId === 'slug_seditious_amp') {
         if (!slug.angered && patternHits.some((hit) => hitContainsCell(hit, slugCell))) {
           flatSlugBonus += 6;
@@ -606,6 +624,24 @@ export function resolvePressPull(options: ResolvePressPullOptions): PullResult {
             label: slug.def.name,
             deltaDescription: '+6 IMP',
           });
+        }
+        if (!slug.angered && grid[slugCell.col][slugCell.row] === 'slug_amp') {
+          let doubledAny = false;
+          patternHits = patternHits.map((hit) => {
+            if (hitHasAdjacentCell(hit, slugCell)) {
+              doubledAny = true;
+              return { ...hit, score: Math.round(hit.score * 2) };
+            }
+            return hit;
+          });
+          if (doubledAny) {
+            triggeredEffects.push({
+              sourceType: 'living_slug',
+              sourceId: slug.slugId,
+              label: `${slug.def.name} (Adjacent x2)`,
+              deltaDescription: 'x2 adjacent glyph score',
+            });
+          }
         }
       } else if (slug.slugId === 'slug_blank_lead') {
         if (!slug.angered && patternHits.some((hit) => hitContainsCell(hit, slugCell))) {
@@ -621,12 +657,9 @@ export function resolvePressPull(options: ResolvePressPullOptions): PullResult {
     }
   }
 
-  let totalImpressions = wipe ? 0 : scored.rawImpressions;
+  let totalImpressions = wipe ? 0 : Math.max(0, scored.rawImpressions);
   if (!wipe && (activeSlugs.length > 0 || activeDecree)) {
-    const adjustedPatternSum =
-      activeSlugs.length > 0
-        ? patternHits.reduce((sum, hit) => sum + hit.score, 0)
-        : scored.rawImpressions;
+    const adjustedPatternSum = patternHits.reduce((sum, hit) => sum + hit.score, 0);
     totalImpressions = adjustedPatternSum + flatSlugBonus;
     if (activeDecree) {
       const cleanSheetMult = activeDecree.cleanSheetMult ?? 1;

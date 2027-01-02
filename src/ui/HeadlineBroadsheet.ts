@@ -18,6 +18,7 @@ export class HeadlineBroadsheet {
   private readonly callbacks: HeadlineBroadsheetCallbacks;
 
   private readonly earLeftEl: HTMLSpanElement;
+  private readonly earCenterEl: HTMLSpanElement;
   private readonly earRightEl: HTMLSpanElement;
   private readonly deckPrimaryEl: HTMLDivElement;
   private readonly deckSecondaryEl: HTMLDivElement;
@@ -49,12 +50,12 @@ export class HeadlineBroadsheet {
     ears.className = 'dp-broadsheet-ears';
     this.earLeftEl = document.createElement('span');
     this.earLeftEl.className = 'dp-broadsheet-ear';
-    const earCenter = document.createElement('span');
-    earCenter.className = 'dp-broadsheet-ear dp-broadsheet-ear-center';
-    earCenter.textContent = 'APPROVED BY THE CHIEF EDITOR';
+    this.earCenterEl = document.createElement('span');
+    this.earCenterEl.className = 'dp-broadsheet-ear dp-broadsheet-ear-center';
+    this.earCenterEl.textContent = 'APPROVED BY THE CHIEF EDITOR';
     this.earRightEl = document.createElement('span');
     this.earRightEl.className = 'dp-broadsheet-ear';
-    ears.append(this.earLeftEl, earCenter, this.earRightEl);
+    ears.append(this.earLeftEl, this.earCenterEl, this.earRightEl);
 
     // Masthead banner
     const masthead = document.createElement('h1');
@@ -178,9 +179,21 @@ export class HeadlineBroadsheet {
       this.slugsRowEl.appendChild(chip);
     }
 
-    this.stampEl.textContent = isFinal
-      ? 'FINAL EDITION — SHIFT SURVIVED'
-      : 'CLEARED FOR DISTRIBUTION';
+    if (isFinal) {
+      if (state.bunkerPuzzle.finalOverrideArmed && state.phase === 'true_ending') {
+        this.stampEl.textContent = 'FORBIDDEN EDITION — CHIEF EDITOR SHUT DOWN';
+        this.earCenterEl.textContent = 'MASTER OVERRIDE EXECUTED';
+      } else if (state.phase === 'jam_complete') {
+        this.stampEl.textContent = 'SHIFT SURVIVED — STILL TRAPPED IN BUNKER';
+        this.earCenterEl.textContent = 'QUOTA MET — OVERRIDE UNSOLVED';
+      } else {
+        this.stampEl.textContent = 'FINAL EDITION — SHIFT SURVIVED';
+        this.earCenterEl.textContent = 'APPROVED BY THE CHIEF EDITOR';
+      }
+    } else {
+      this.stampEl.textContent = 'CLEARED FOR DISTRIBUTION';
+      this.earCenterEl.textContent = 'APPROVED BY THE CHIEF EDITOR';
+    }
 
     const extras: string[] = [];
     if (jamSnapshot?.lastSurplusScrip && jamSnapshot.lastSurplusScrip > 0) {

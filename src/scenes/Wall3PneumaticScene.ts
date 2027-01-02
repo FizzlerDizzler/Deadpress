@@ -45,7 +45,16 @@ function getOfferBadgeStyle(kind: ShopItemKind): OfferBadgeStyle {
       widthRatio: 108,
     };
   }
-  if (kind === 'bypass_fuse' || kind === 'extra_pulls') {
+  if (kind === 'extra_pulls') {
+    return {
+      label: 'INK RATION',
+      fill: HEX.censorRedDark,
+      border: HEX.amber,
+      textColor: HEX.lampHot,
+      widthRatio: 84,
+    };
+  }
+  if (kind === 'bypass_fuse') {
     return {
       label: 'SPECIAL',
       fill: HEX.censorRedDark,
@@ -932,12 +941,15 @@ export class Wall3PneumaticScene implements BunkerWallScene {
     centeredJam: boolean,
     uiScale: number,
   ): void {
-    const count = Math.max(1, state.dumbwaiter.offers.length);
-    const oGap = centeredJam ? 9 : 8;
+    const allOffers = state.dumbwaiter.extraPullOffer
+      ? [...state.dumbwaiter.offers, state.dumbwaiter.extraPullOffer]
+      : state.dumbwaiter.offers;
+    const count = Math.max(1, allOffers.length);
+    const oGap = centeredJam ? (count >= 4 ? 7 : 9) : count >= 4 ? 6 : 8;
     const oH = Math.floor((areaH - oGap * (count - 1)) / count);
     const fs = (px1080: number): number => Math.max(9.5, Math.round(px1080 * uiScale));
 
-    state.dumbwaiter.offers.forEach((offer, idx) => {
+    allOffers.forEach((offer, idx) => {
       const oy = topY + idx * (oH + oGap);
       const canAfford =
         offer.currency === 'stamps'
@@ -947,21 +959,29 @@ export class Wall3PneumaticScene implements BunkerWallScene {
       const og = new Graphics();
       og.roundRect(x, oy, w, oH, 3)
         .fill({ color: offer.sold || shopClosed ? HEX.ironDark : HEX.ironMid })
-        .stroke({ color: offer.sold || shopClosed ? HEX.brassDark : HEX.brass, width: 1.5 });
+        .stroke({
+          color:
+            offer.sold || shopClosed
+              ? HEX.brassDark
+              : offer.kind === 'extra_pulls'
+                ? HEX.amber
+                : HEX.brass,
+          width: 1.5,
+        });
       this.view.addChild(og);
 
       const buyW = centeredJam
         ? Math.round(Math.max(134, 174 * uiScale))
         : Math.min(120, Math.max(98, Math.round(w * 0.24)));
-      const buyH = Math.min(centeredJam ? 40 : 34, Math.max(26, oH - 12));
+      const buyH = Math.min(centeredJam ? 40 : 34, Math.max(24, oH - 12));
 
-      // Diegetic category badge distinguishing CYLINDER RELIC / SPECIAL / TYPE-DIE
+      // Diegetic category badge distinguishing CYLINDER RELIC / INK RATION / SPECIAL / TYPE-DIE
       const badge = getOfferBadgeStyle(offer.kind);
-      const badgeH = oH < 66 ? 16 : 18;
+      const badgeH = oH < 66 ? 16 : oH >= 90 ? 21 : 18;
       const badgeW = Math.round(
-        badge.widthRatio * (centeredJam ? Math.max(0.84, uiScale) : 0.88),
+        badge.widthRatio * (centeredJam ? Math.max(0.95, uiScale) : 0.92),
       );
-      const topRowY = oy + Math.round(oH * 0.29);
+      const topRowY = oy + Math.round(oH * (oH <= 72 ? 0.27 : 0.29));
       const badgeG = new Graphics();
       badgeG
         .roundRect(x + 12, topRowY - Math.round(badgeH / 2), badgeW, badgeH, 2)
@@ -1010,13 +1030,13 @@ export class Wall3PneumaticScene implements BunkerWallScene {
         makeText(
           offer.description,
           {
-            fontSize: centeredJam ? fs(14.5) : oH < 66 ? 8.5 : 9.5,
+            fontSize: centeredJam ? fs(14.5) : oH < 68 ? 8.5 : 9.5,
             fill: offer.sold || shopClosed ? HEX.newsprintDim : HEX.newsprint,
             wordWrap: true,
             wordWrapWidth: Math.max(120, w - buyW - 40),
           },
           x + 14,
-          oy + Math.round(oH * 0.68),
+          oy + Math.round(oH * (oH <= 72 ? 0.66 : 0.68)),
           0,
           0.5,
         ),
@@ -1024,7 +1044,9 @@ export class Wall3PneumaticScene implements BunkerWallScene {
 
       const priceLabel = offer.sold
         ? 'CLAIMED'
-        : `${offer.cost} ${offer.currency === 'stamps' ? 'STAMPS' : 'INK'}`;
+        : offer.cost === 1 && offer.currency === 'stamps'
+          ? '1 STAMP'
+          : `${offer.cost} ${offer.currency === 'stamps' ? 'STAMPS' : 'INK'}`;
       this.view.addChild(
         makeBrassButton(priceLabel, x + w - buyW - 12, oy + Math.round((oH - buyH) / 2), buyW, buyH, {
           disabled: offer.sold || shopDisabled || !canAfford,

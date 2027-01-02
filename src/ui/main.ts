@@ -5,7 +5,9 @@ import { BunkerStage } from '../scenes/BunkerStage';
 import { BunkerOverlay } from '../shaders/bunkerOverlay';
 import {
   loadDeadpressEngine,
+  loadPersistedMetaClues,
   loadPersistedSettings,
+  savePersistedMetaClues,
   savePersistedSettings,
 } from './engineLoader';
 import { HeadlineBroadsheet } from './HeadlineBroadsheet';
@@ -22,6 +24,27 @@ async function bootstrap(): Promise<void> {
   appRoot.appendChild(stageHost);
 
   const { engine, stubControls } = await loadDeadpressEngine();
+  const persistedMetaClues = new Set<string>(loadPersistedMetaClues());
+  engine.hydrateMetaClues?.(Array.from(persistedMetaClues));
+  let lastMetaCluesSig = Array.from(persistedMetaClues).sort().join('|');
+  const persistNewMetaClues = (clueIds: readonly string[]): void => {
+    if (clueIds.length === 0) return;
+    let added = false;
+    for (const id of clueIds) {
+      if (id && !persistedMetaClues.has(id)) {
+        persistedMetaClues.add(id);
+        added = true;
+      }
+    }
+    if (!added) return;
+    const nextSig = Array.from(persistedMetaClues).sort().join('|');
+    if (nextSig !== lastMetaCluesSig) {
+      lastMetaCluesSig = nextSig;
+      savePersistedMetaClues(Array.from(persistedMetaClues));
+    }
+  };
+  persistNewMetaClues(engine.getState().bunkerPuzzle.discoveredClueIds);
+
   const initialPrefs = loadPersistedSettings();
   if (Object.keys(initialPrefs).length > 0) {
     engine.updateSettings(initialPrefs);
@@ -146,6 +169,7 @@ async function bootstrap(): Promise<void> {
     onQuotaReveal: (reveal) => handleQuotaReveal(reveal),
     onStateChanged: (state) => {
       savePersistedSettings(state.settings);
+      persistNewMetaClues(state.bunkerPuzzle.discoveredClueIds);
       audioHooks.onStateChanged?.(state);
       overlay.applySettings(state.settings);
       if (state.pullHistoryCount === 0) {

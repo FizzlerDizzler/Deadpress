@@ -30,5 +30,12 @@
     "name": "Brass Clamp",
     "description": "+1 column clamp, up to 5. Each held column adds jam heat.",
     "quotaFraction": 0.02
+  },
+  "extraPulls": {
+    "id": "extra_pulls_pack",
+    "name": "Emergency Ink Ration",
+    "description": "+2 extra Pulls on this or next Cycle. Paid in banked Impressions.",
+    "inkCost": 22,
+    "bonusPulls": 2
   }
 }

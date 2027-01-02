@@ -4,6 +4,7 @@ import type { StubControlsHook } from './HudOverlay';
 import { createStubEngineWithControls } from './stubEngine';
 
 const SETTINGS_STORAGE_KEY = 'deadpress.settings.v1';
+export const META_CLUES_STORAGE_KEY = 'deadpress.metaClues.v1';
 
 interface EngineModuleExports {
   createDeadpressEngine?: (seed?: number) => DeadpressEngine;
@@ -89,6 +90,37 @@ export function savePersistedSettings(settings: AccessibilitySettings): void {
   if (typeof window === 'undefined') return;
   try {
     window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
+  } catch {
+    /* ignore storage quota or privacy-mode errors */
+  }
+}
+
+/** Loads persisted meta-puzzle clue IDs from `localStorage`. */
+export function loadPersistedMetaClues(): string[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(META_CLUES_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return Array.from(
+      new Set(
+        parsed.filter((item): item is string => typeof item === 'string' && item.length > 0),
+      ),
+    );
+  } catch {
+    return [];
+  }
+}
+
+/** Persists discovered meta-puzzle clue IDs to `localStorage`. */
+export function savePersistedMetaClues(clueIds: readonly string[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const unique = Array.from(
+      new Set(clueIds.filter((id): id is string => typeof id === 'string' && id.length > 0)),
+    );
+    window.localStorage.setItem(META_CLUES_STORAGE_KEY, JSON.stringify(unique));
   } catch {
     /* ignore storage quota or privacy-mode errors */
   }

@@ -6,8 +6,8 @@
       "clueId": "clue_proofreader",
       "name": "The Proofreader",
       "temperament": "Cynical, exacting",
-      "effectDescription": "Adds +1 Pressure when its Section Mark seats on the proof sheet; flags tight Proof Checks.",
-      "angeredEffectDescription": "Rattles the cylinder rack and demands clean margins before calling warnings.",
+      "effectDescription": "Grants +1 Pressure on center row; flags tight Proof Checks; boosts containing hits.",
+      "angeredEffectDescription": "Rattles the cylinder rack, dampens containing hits, and demands clean margins before calling warnings.",
       "baseWeight": 6,
       "baseValue": 5,
       "speechByMood": {
@@ -31,7 +31,31 @@
           "COUNTING KNUCKLES AGAIN, OPERATOR?",
           "EVEN THE APPRENTICE PRINTED CLEANER THAN THAT."
         ]
-      }
+      },
+      "onFingerLostLines": [
+        "RED INK ON MY PROOF. KEEP YOUR STUMP OFF THE GALLEY.",
+        "ANOTHER DIGIT DELETED. THAT IS NOT HOW I EDIT.",
+        "SHORT-HANDED NOW. MIND THE KERNING ANYWAY."
+      ],
+      "onCrucibleHoverLines": [
+        "PUT ME NEAR THAT POT AND I WILL BEND YOUR LINE.",
+        "DO NOT DRAG CLEAN TYPE OVER SLAG, OPERATOR.",
+        "MELTING MY COLLEAGUES? TYPICAL BUREAUCRAT."
+      ],
+      "onGraftedAngerLines": [
+        "HOT BRASS IN MY MARGINS. YOU JUST RUINED A GOOD PROOF.",
+        "GRAFT ACCEPTED. RESPECT REVOKED.",
+        "THAT ETCHING STINKS OF CHEAP OIL. NO MORE FAVORS."
+      ],
+      "onTightCheckLines": [
+        "RAZOR MARGIN. ONE MISS AND THE BLADE COLLECTS.",
+        "PROOF CHECK DEAD AHEAD. STOP BLEEDING AND COUNT.",
+        "SHORT BY A WHISPER. PULL CLEAN OR LOSE A JOINT."
+      ],
+      "onLockedRackLines": [
+        "DEAD SLOTS ON YOUR RACK. SOME WORKBENCH.",
+        "LOCKED BRASS, EMPTY HEAD. GOOD LUCK."
+      ]
     },
     {
       "id": "slug_seditious_amp",
@@ -39,8 +63,8 @@
       "clueId": "clue_seditious_amp",
       "name": "Seditious Ampersand",
       "temperament": "Reckless, loud",
-      "effectDescription": "Empowers Ampersand lines and boosts loud strikes; draws extra Censor scrutiny.",
-      "angeredEffectDescription": "Leaks black soot into the chase and adds Redacted Bar pressure across pulls.",
+      "effectDescription": "Doubles adjacent glyph hit values when Ampersand seats on its cell; adds Redacted Bar weight on score.",
+      "angeredEffectDescription": "Leaks black soot into the chase, strips its calm adjacency boost, and adds Redacted Bar weight on score.",
       "baseWeight": 6,
       "baseValue": 7,
       "speechByMood": {
@@ -64,7 +88,31 @@
           "TINY QUOTAS FOR TINY MEN.",
           "MY CURVE HAS MORE SPINE THAN YOUR WHOLE SHIFT."
         ]
-      }
+      },
+      "onFingerLostLines": [
+        "AND THEY TOOK A FINGER. PRINT THE BILL ON THEIR DOOR.",
+        "BLEED LOUDER, OPERATOR. MAKE THE CENSOR FLINCH.",
+        "DOWN A DIGIT AND STILL TAKING ORDERS?"
+      ],
+      "onCrucibleHoverLines": [
+        "OH, THREATENING ME WITH A CRUCIBLE? TRY IT, COWARD.",
+        "STIR THAT POT AND WATCH ME BLACKEN THE WHOLE RUN.",
+        "POUR IT HOT IF YOU WANT A RIOT IN THE CHASE."
+      ],
+      "onGraftedAngerLines": [
+        "SCORCHED MY SPINE WITH SOME DEAD DIE. NOW WE DO IT MY WAY.",
+        "YOU WELDED A MUZZLE ONTO ME. EXPECT SOOT.",
+        "GRAFTED AND FURIOUS. HOPE YOU LIKE BLACK BARS."
+      ],
+      "onTightCheckLines": [
+        "ONE PULL FROM THE CHOP. SWING HARD.",
+        "QUOTA'S BREATHING HOT. DOUBLE DOWN OR FOLD.",
+        "THIN ICE, BIG NOISE. DO NOT BLINK."
+      ],
+      "onLockedRackLines": [
+        "RACK'S CHAINED UP. TOO BAD THE LEVER ISN'T.",
+        "HALF YOUR BENCH IS DEAD WEIGHT NOW."
+      ]
     },
     {
       "id": "slug_blank_lead",
@@ -72,8 +120,8 @@
       "clueId": "clue_blank_lead",
       "name": "The Blank Lead",
       "temperament": "Quiet, ominous",
-      "effectDescription": "Shadows wild Manicule strikes and murmurs old pressroom cipher notes.",
-      "angeredEffectDescription": "Watches severed digits without blinking and mocks every jammed lever.",
+      "effectDescription": "Copies Slot 1 Die etching when calm; shadows Manicule strikes and whispers Wall 4 cipher clues; mocks locked Left-Hand slots.",
+      "angeredEffectDescription": "Stops copying Slot 1 Die etching, watches severed digits without blinking, and mocks every locked Left-Hand slot and jammed lever.",
       "baseWeight": 5,
       "baseValue": 14,
       "speechByMood": {
@@ -97,7 +145,31 @@
           "QUIET AS A CLOSED CASE, OPERATOR.",
           "THE ARCHIVE ALREADY HAS YOUR NAME ON A DRAWER."
         ]
-      }
+      },
+      "onFingerLostLines": [
+        "MY POINTING HAND IS STILL INTACT. YOURS IS NOT.",
+        "ONE LESS KNUCKLE. THE DRAWER JUST GOT CLOSER.",
+        "HEAR THAT? THE ARCHIVE ADDED A TALLY."
+      ],
+      "onCrucibleHoverLines": [
+        "HOLD ME OVER THE POT. THE WALL REMEMBERED.",
+        "YOU CANNOT MELT A SILENCE, OPERATOR.",
+        "THE LAST ONE WHO TRIED BURNED HIS LEFT PALM."
+      ],
+      "onGraftedAngerLines": [
+        "YOU CUT INTO QUIET LEAD. SLOT ONE IS DEAD TO ME.",
+        "HOT IRON DOES NOT BUY OBEDIENCE. CHECK THE FUSES.",
+        "NO MORE ECHOES FROM SLOT ONE. ONLY STATIC."
+      ],
+      "onTightCheckLines": [
+        "THE BLADE IS ALREADY MEASURING.",
+        "SHORT BY INCHES. THE TROUGH IS EMPTY.",
+        "CHECKPOINT NEAR. DO NOT ASK WHERE TO POINT."
+      ],
+      "onLockedRackLines": [
+        "LOCKED LEFT SLOTS. VERY NEAT, VERY HELPLESS.",
+        "SLOT ONE IS SHUT, AND SO AM I."
+      ]
     }
   ]
 }

@@ -80,12 +80,14 @@ export class HudOverlay {
   private readonly toggleDither: HTMLInputElement;
   private readonly toggleReduced: HTMLInputElement;
   private readonly toggleMute: HTMLInputElement;
+  private readonly toggleEscapeMode: HTMLInputElement | null = null;
   private readonly volumeSlider: HTMLInputElement;
   private readonly volumeReadout: HTMLSpanElement;
   private readonly stubSection: HTMLDivElement | null = null;
 
   private activeWall: BunkerWall = 'press';
   private settingsOpen = false;
+  private lastDecree: CensorDecree | undefined;
   private readonly jamMode: boolean;
   private readonly unsubscribeEngine: () => void;
 
@@ -256,6 +258,15 @@ export class HudOverlay {
     });
     toggleMusicMute.checked = this.audio.isMusicMuted();
 
+    if (typeof this.engine.setBunkerEscapeMode === 'function') {
+      this.toggleEscapeMode = this.createToggle(
+        'Full Bunker Escape (Wall 4 Puzzle)',
+        (checked) => {
+          this.engine.setBunkerEscapeMode?.(checked);
+        },
+      );
+    }
+
     // Master Volume Slider
     const volWrap = document.createElement('div');
     volWrap.className = 'dp-slider-row';
@@ -387,6 +398,7 @@ export class HudOverlay {
     });
 
     window.addEventListener('keydown', this.handleKeyDown);
+    window.addEventListener('resize', this.handleResize);
     this.setActiveWall(this.activeWall);
     this.update(engine.getState());
   }
@@ -415,7 +427,30 @@ export class HudOverlay {
     this.tickerBox.setWallHintCount(wall4Open ? 4 : 3);
   }
 
+  private formatDecreePillLabel(title: string): string {
+    const upper = title.trim().toUpperCase();
+    const isNarrow = typeof window !== 'undefined' && window.innerWidth < 1400;
+    if (!isNarrow) {
+      return `DECREE: ${upper}`;
+    }
+    const trimmed = upper
+      .replace(/\s+(DIRECTIVE|ORDER|EDICT|LAW|DECREE|MANDATE|PROTOCOL)$/i, '')
+      .trim();
+    if (trimmed.length <= 20) {
+      return `DECREE: ${trimmed}`;
+    }
+    const words = trimmed.split(/\s+/);
+    let short = '';
+    for (const word of words) {
+      const candidate = short ? `${short} ${word}` : word;
+      if (candidate.length > 18 && short.length > 0) break;
+      short = candidate;
+    }
+    return `DECREE: ${short}`;
+  }
+
   private syncDecreePill(decree: CensorDecree | undefined): void {
+    this.lastDecree = decree;
     if (!decree) {
       this.decreePill.style.display = 'none';
       this.decreePill.textContent = '';
@@ -423,9 +458,11 @@ export class HudOverlay {
       return;
     }
     this.decreePill.style.display = 'inline-block';
-    this.decreePill.textContent = `DECREE: ${decree.title.toUpperCase()}`;
+    this.decreePill.textContent = this.formatDecreePillLabel(decree.title);
+    const isNarrow = typeof window !== 'undefined' && window.innerWidth < 1400;
+    this.decreePill.style.maxWidth = isNarrow ? '230px' : '280px';
     const suffix = decree.penaltyTag ? ` (${decree.penaltyTag})` : '';
-    this.decreePill.title = `[${decree.severity.toUpperCase()}] ${decree.ruleSummary}${suffix}`;
+    this.decreePill.title = `${decree.title} [${decree.severity.toUpperCase()}] -- ${decree.ruleSummary}${suffix}`;
     if (decree.severity === 'lethal') {
       this.decreePill.style.background = '#6A0A11';
       this.decreePill.style.border = '1px solid #C1121F';
@@ -494,6 +531,12 @@ export class HudOverlay {
     this.toggleDither.checked = state.settings.ditherEnabled;
     this.toggleReduced.checked = state.settings.reducedFlashing;
     this.toggleMute.checked = state.settings.sfxMuted;
+    if (this.toggleEscapeMode) {
+      const isJam = Boolean(
+        this.engine.getJamSnapshot?.().jamRuleset ?? state.jamRuleset ?? this.jamMode,
+      );
+      this.toggleEscapeMode.checked = !isJam;
+    }
     const pct = Math.round(state.settings.masterVolume * 100);
     this.volumeSlider.value = String(pct);
     this.volumeReadout.textContent = `${pct}%`;
@@ -592,10 +635,15 @@ export class HudOverlay {
     }
   };
 
+  private readonly handleResize = (): void => {
+    this.syncDecreePill(this.lastDecree);
+  };
+
   public destroy(): void {
     this.unsubscribeEngine();
     this.tickerBox.destroy();
     window.removeEventListener('keydown', this.handleKeyDown);
+    window.removeEventListener('resize', this.handleResize);
     this.root.remove();
   }
 }

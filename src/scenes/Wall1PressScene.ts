@@ -141,6 +141,7 @@ export class Wall1PressScene implements BunkerWallScene {
   private decreeStampData: CensorDecree | null = null;
   private decreeStampTimer = 0;
   private lastDecreeStampKey = '';
+  private lastMagBottom = 0;
 
   private pinnedSlugTooltipId: string | null = null;
 
@@ -316,46 +317,62 @@ export class Wall1PressScene implements BunkerWallScene {
 
     const d = this.decreeStampData;
     const grp = new Container();
-    const fontSize = this.scaleFont(17);
+    const isCompact = this.lastWidth <= 1400;
+    const fontSize = isCompact ? 10 : Math.max(11.5, Math.round(13.5 * this.lastUiScale));
     const sev = d.severity.toUpperCase();
-    const raw = `CENSOR DECREE [${sev}]: ${d.title.toUpperCase()}${d.penaltyTag ? ` -- ${d.penaltyTag}` : ''}`;
-    const text = raw.length > 74 ? `${raw.slice(0, 71)}...` : raw;
-    const w = Math.min(
-      this.lastWidth - 180,
-      Math.max(360, Math.round(text.length * fontSize * 0.62 + 54)),
+    const fullRaw = `CENSOR DECREE [${sev}]: ${d.title.toUpperCase()}${d.penaltyTag ? ` -- ${d.penaltyTag}` : ''}`;
+    const shortRaw = `DECREE [${sev}]: ${d.title.toUpperCase()}${d.penaltyTag ? ` -- ${d.penaltyTag}` : ''}`;
+    const maxW = isCompact
+      ? Math.max(320, Math.min(460, this.lastWidth - 820))
+      : Math.max(460, Math.min(760, Math.round(this.lastWidth * 0.44)));
+
+    const probe = makeText(
+      isCompact ? shortRaw : fullRaw,
+      {
+        fontFamily: FONT_STACK.serif,
+        fontSize,
+        fontWeight: 'bold',
+        letterSpacing: isCompact ? 0.5 : 0.9,
+        fill: d.severity === 'lethal' ? HEX.newsprint : HEX.lampHot,
+      },
+      0,
+      0,
     );
-    const h = Math.max(30, Math.round(38 * this.lastUiScale));
+    if (probe.width > maxW - 24) {
+      const compactTitle = d.title
+        .replace(/\s+(DIRECTIVE|ORDER|EDICT|LAW|DECREE|MANDATE|PROTOCOL)$/i, '')
+        .toUpperCase();
+      probe.text = `DECREE [${sev}]: ${compactTitle}${d.penaltyTag ? ` -- ${d.penaltyTag}` : ''}`;
+    }
+    if (probe.width > maxW - 24) {
+      const label = probe.text;
+      const ratio = (maxW - 28) / Math.max(1, probe.width);
+      const cut = Math.max(18, Math.floor(label.length * ratio) - 3);
+      probe.text = `${label.slice(0, cut).trimEnd()}...`;
+    }
+
+    const w = Math.min(maxW, Math.max(260, Math.ceil(probe.width + 28)));
+    const h = isCompact ? 26 : Math.max(28, Math.round(30 * this.lastUiScale));
     const x = Math.round(this.lastWidth * 0.5 - w / 2);
-    const y = this.quotaRevealTimer > 0 ? 82 : 42;
+    const stackedBelowQuota = this.reactionTimer > 0 || this.quotaRevealTimer > 0;
+    const y = stackedBelowQuota
+      ? (this.lastMagBottom > 0 ? this.lastMagBottom + 4 : 6)
+      : 6;
 
     const bgColor = d.severity === 'advisory' ? HEX.ironDark : HEX.censorRedDark;
     const strokeColor = d.severity === 'lethal' ? HEX.censorRed : HEX.amber;
-    const textColor = d.severity === 'lethal' ? HEX.newsprint : HEX.lampHot;
 
     const g = new Graphics();
     g.roundRect(x, y, w, h, 3)
-      .fill({ color: bgColor, alpha: 0.98 })
-      .stroke({ color: strokeColor, width: 2.4 });
-    g.roundRect(x + 3, y + 3, w - 6, h - 6, 2).stroke({
+      .fill({ color: bgColor, alpha: 1 })
+      .stroke({ color: strokeColor, width: 2 });
+    g.roundRect(x + 2, y + 2, w - 4, h - 4, 2).stroke({
       color: HEX.brass,
       width: 1,
-      alpha: 0.65,
+      alpha: 0.6,
     });
-    grp.addChild(g);
-    grp.addChild(
-      makeText(
-        text,
-        {
-          fontFamily: FONT_STACK.serif,
-          fontSize,
-          fontWeight: 'bold',
-          letterSpacing: 1.1,
-          fill: textColor,
-        },
-        x + w / 2,
-        y + h / 2,
-      ),
-    );
+    probe.position.set(x + w / 2, y + h / 2);
+    grp.addChild(g, probe);
     this.decreeStampGroup = grp;
     this.toastLayer.addChild(grp);
   }
@@ -442,17 +459,24 @@ export class Wall1PressScene implements BunkerWallScene {
 
     const r = this.quotaRevealData;
     const grp = new Container();
-    const fontSize = this.scaleFont(20);
-    const text = `QUOTA RAISED: ${r.oldQuota} → ${r.newQuota} (+${r.jump})`;
-    const w = Math.min(this.lastWidth - 200, Math.max(380, Math.round(text.length * fontSize * 0.68 + 64)));
-    const h = Math.max(34, Math.round(44 * this.lastUiScale));
+    const isCompact = this.lastWidth <= 1400;
+    const fontSize = isCompact ? 11 : Math.max(12, Math.round(15 * this.lastUiScale));
+    const text = `QUOTA RAISED: ${r.oldQuota} -> ${r.newQuota} (+${r.jump})`;
+    const maxW = isCompact
+      ? Math.max(300, Math.min(460, this.lastWidth - 820))
+      : Math.max(380, Math.min(620, Math.round(this.lastWidth * 0.42)));
+    const w = Math.min(maxW, Math.max(280, Math.round(text.length * fontSize * 0.66 + 44)));
+    const h = isCompact ? 26 : Math.max(28, Math.round(32 * this.lastUiScale));
     const x = Math.round(this.lastWidth * 0.5 - w / 2);
-    const y = 44;
+    const stackedBelowQuota = this.reactionTimer > 0;
+    const y = stackedBelowQuota
+      ? (this.lastMagBottom > 0 ? this.lastMagBottom + 4 : 6)
+      : 6;
 
     const g = new Graphics();
-    g.roundRect(x, y, w, h, 4)
-      .fill({ color: HEX.censorRedDark, alpha: 0.98 })
-      .stroke({ color: HEX.lampHot, width: 2.5 });
+    g.roundRect(x, y, w, h, 3)
+      .fill({ color: HEX.censorRedDark, alpha: 1 })
+      .stroke({ color: HEX.lampHot, width: 2.2 });
     grp.addChild(g);
     grp.addChild(
       makeText(
@@ -461,7 +485,7 @@ export class Wall1PressScene implements BunkerWallScene {
           fontFamily: FONT_STACK.serif,
           fontSize,
           fontWeight: 'bold',
-          letterSpacing: 1.4,
+          letterSpacing: 1,
           fill: HEX.lampHot,
         },
         x + w / 2,
@@ -1793,6 +1817,7 @@ export class Wall1PressScene implements BunkerWallScene {
 
     const magY = height <= 760 ? 46 : 42;
     const magH = Math.round(Math.max(84, Math.min(140, usableH * 0.14)));
+    this.lastMagBottom = magY + magH;
     const bodyY = magY + magH + 4;
     const bodyH = Math.round(Math.max(286, Math.min(482, usableH * 0.48)));
     const kbdY = bodyY + bodyH + 6;
@@ -1976,7 +2001,14 @@ export class Wall1PressScene implements BunkerWallScene {
     } else if (needsCycleCommit) {
       this.drawCycleCommitModal(state, cabinetX, bodyY, cabinetW, bodyH);
     } else if (state.phase === 'true_ending' || state.phase === 'jam_complete') {
-      const isJam = Boolean(this.engine.getJamSnapshot?.().jamRuleset ?? state.jamRuleset);
+      const isForbiddenEnding =
+        state.phase === 'true_ending' && state.bunkerPuzzle.finalOverrideArmed === true;
+      const modalTitle = isForbiddenEnding
+        ? 'FORBIDDEN FINAL EDITION — CHIEF EDITOR SHUT DOWN'
+        : state.phase === 'jam_complete'
+          ? 'SHIFT SURVIVED — BUNKER OVERRIDE UNSOLVED'
+          : 'FINAL EDITION APPROVED — SHIFT SURVIVED';
+      const showViewFrontPage = Boolean(this.onViewHeadline);
       const ow = Math.min(640, cabinetW - 36);
       const oh = Math.min(184, bodyH - 36);
       const ox = cabinetX + (cabinetW - ow) / 2;
@@ -1988,9 +2020,7 @@ export class Wall1PressScene implements BunkerWallScene {
       });
       this.modalLayer.addChild(
         makeText(
-          isJam
-            ? 'FINAL EDITION APPROVED — SHIFT SURVIVED'
-            : 'FINAL EDITION PRINTED — OVERRIDE COMPLETE',
+          modalTitle,
           {
             fontFamily: FONT_STACK.serif,
             fontSize: this.scaleFont(22),
@@ -2005,7 +2035,7 @@ export class Wall1PressScene implements BunkerWallScene {
           oy + oh * 0.3,
         ),
       );
-      if (isJam && this.onViewHeadline) {
+      if (showViewFrontPage) {
         const bw = Math.min(230, (ow - 60) / 2);
         this.modalLayer.addChild(
           makeBrassButton('VIEW FRONT PAGE', ox + ow / 2 - bw - 10, oy + oh * 0.6, bw, 42, {
@@ -2100,7 +2130,10 @@ export class Wall1PressScene implements BunkerWallScene {
       width: 1,
       alpha: 0.7,
     });
-    const bandH = Math.max(15, Math.min(22, Math.round(h * 0.22)));
+    const compact = h < 100;
+    const bandH = compact
+      ? Math.max(13, Math.min(16, Math.round(h * 0.19)))
+      : Math.max(15, Math.min(22, Math.round(h * 0.22)));
     bg.roundRect(2, 2, w - 4, bandH, 2).fill({ color: headerBg });
     // Corner brass rivets
     for (const [rx, ry] of [
@@ -2122,9 +2155,9 @@ export class Wall1PressScene implements BunkerWallScene {
       makeText(
         `DECREE: ${decree.severity.toUpperCase()}`,
         {
-          fontSize: Math.max(9, Math.min(11, Math.round(11 * this.lastUiScale))),
+          fontSize: compact ? 8.5 : Math.max(9, Math.min(11, Math.round(11 * this.lastUiScale))),
           fontWeight: 'bold',
-          letterSpacing: 0.9,
+          letterSpacing: compact ? 0.6 : 0.9,
           fill: headerFg,
         },
         w / 2,
@@ -2132,55 +2165,54 @@ export class Wall1PressScene implements BunkerWallScene {
       ),
     );
 
-    const compact = h < 100;
-    const titleY = 2 + bandH + (compact ? 11 : 16);
-    content.addChild(
-      makeText(
-        decree.title.toUpperCase(),
-        {
-          fontFamily: FONT_STACK.serif,
-          fontSize: Math.max(10, Math.min(13, Math.round(13 * this.lastUiScale))),
-          fontWeight: 'bold',
-          letterSpacing: 0.5,
-          fill: HEX.amber,
-          wordWrap: true,
-          wordWrapWidth: w - 14,
-          align: 'center',
-        },
-        w / 2,
-        titleY,
-        0.5,
-        0.5,
-      ),
+    const titleText = makeText(
+      decree.title.toUpperCase(),
+      {
+        fontFamily: FONT_STACK.serif,
+        fontSize: compact ? 9 : Math.max(10, Math.min(13, Math.round(13 * this.lastUiScale))),
+        fontWeight: 'bold',
+        letterSpacing: compact ? 0.1 : 0.5,
+        fill: HEX.amber,
+        wordWrap: true,
+        wordWrapWidth: w - 12,
+        align: 'center',
+        lineHeight: compact ? 10 : 14,
+      },
+      w / 2,
+      2 + bandH + (compact ? 2 : 5),
+      0.5,
+      0,
     );
+    content.addChild(titleText);
 
-    const tagH = decree.penaltyTag ? (compact ? 14 : 18) : 0;
-    const summaryTop = titleY + (compact ? 10 : 14);
-    const summaryMaxH = Math.max(18, h - summaryTop - tagH - 6);
+    const tagH = decree.penaltyTag ? (compact ? 13 : 18) : 0;
+    const tagTop = decree.penaltyTag ? h - tagH - 3 : h - 3;
+    const summaryTop = titleText.y + titleText.height + (compact ? 2 : 4);
+    const summaryMaxH = Math.max(16, tagTop - summaryTop - 2);
     const clippedRule =
-      compact && decree.ruleSummary.length > 52
-        ? `${decree.ruleSummary.slice(0, 49)}...`
+      compact && decree.ruleSummary.length > 105
+        ? `${decree.ruleSummary.slice(0, 102).trimEnd()}...`
         : decree.ruleSummary;
     content.addChild(
       makeText(
         clippedRule,
         {
-          fontSize: Math.max(9, Math.min(10.5, Math.round(10.5 * this.lastUiScale))),
+          fontSize: compact ? 8.5 : Math.max(9, Math.min(10.5, Math.round(10.5 * this.lastUiScale))),
           fill: HEX.newsprint,
           wordWrap: true,
-          wordWrapWidth: w - 16,
+          wordWrapWidth: w - 14,
           align: 'center',
-          lineHeight: compact ? 11 : 13,
+          lineHeight: compact ? 9.5 : 13,
         },
         w / 2,
-        summaryTop + Math.min(summaryMaxH * 0.45, compact ? 12 : 20),
+        summaryTop + summaryMaxH / 2,
         0.5,
         0.5,
       ),
     );
 
     if (decree.penaltyTag) {
-      const py = h - tagH - 4;
+      const py = tagTop;
       const pg = new Graphics();
       pg.roundRect(10, py, w - 20, tagH, 2)
         .fill({ color: HEX.censorRedDark, alpha: 0.92 })
@@ -2190,9 +2222,9 @@ export class Wall1PressScene implements BunkerWallScene {
         makeText(
           decree.penaltyTag.toUpperCase(),
           {
-            fontSize: Math.max(8, Math.min(10, Math.round(9.5 * this.lastUiScale))),
+            fontSize: compact ? 8 : Math.max(8, Math.min(10, Math.round(9.5 * this.lastUiScale))),
             fontWeight: 'bold',
-            letterSpacing: 0.5,
+            letterSpacing: compact ? 0.3 : 0.5,
             fill: HEX.newsprint,
           },
           w / 2,

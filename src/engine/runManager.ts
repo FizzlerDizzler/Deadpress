@@ -98,11 +98,18 @@ const DEFAULT_SETTINGS: AccessibilitySettings = {
   masterVolume: 0.65,
 };
 
-function createPuzzleState(): BunkerPuzzleState {
+const REQUIRED_FUSE_ORDER: readonly number[] = [0, 1, 2];
+
+function createPuzzleState(
+  initialClueIds: readonly string[] = [],
+  restoreCipher = false,
+): BunkerPuzzleState {
   return {
     brassPlateOpened: false,
-    cipherClueText: null,
-    discoveredClueIds: [],
+    cipherClueText: restoreCipher
+      ? 'CONDUIT ORDER: MAIN BUS A -> PRESS RELAY B -> OVERRIDE C'
+      : null,
+    discoveredClueIds: [...initialClueIds],
     fuseSlots: [
       { slotIndex: 0, label: 'MAIN BUS A', installedFuseId: null, powered: false },
       { slotIndex: 1, label: 'PRESS RELAY B', installedFuseId: null, powered: false },
@@ -116,6 +123,9 @@ function createPuzzleState(): BunkerPuzzleState {
     ],
     hasMasterOverrideKey: false,
     finalOverrideArmed: false,
+    fuseActivationOrder: [],
+    requiredFuseOrder: [0, 1, 2],
+    lastShortCircuit: false,
   };
 }
 
@@ -180,6 +190,20 @@ function createDispatchBoard(
   return { visible, currentEdition: edition, nodes, selectedNodeId: null };
 }
 
+function createExtraPullOffer(sold = false): DumbwaiterOffer | null {
+  const cfg = SHOP.extraPulls;
+  if (!cfg) return null;
+  return {
+    offerId: 'offer_extra_pulls',
+    kind: 'extra_pulls',
+    name: cfg.name,
+    description: cfg.description,
+    currency: 'ink',
+    cost: cfg.inkCost,
+    sold,
+  };
+}
+
 function rollShopOffers(
   rng: SeededRng,
   restocksUsed: number,
@@ -240,6 +264,7 @@ function rollShopOffers(
     restockInkCost: SHOP.restockInkCost,
     restocksUsedThisEdition: restocksUsed,
     canPurchase,
+    extraPullOffer: createExtraPullOffer(false),
   };
 }
 
@@ -321,6 +346,7 @@ function emptyCycle(quota: EditionQuota): CycleState {
     redactedBarWeightBonus: 0,
     crucibleUsedThisEdition: false,
     roomSwivelUnlocked: false,
+    pendingBonusPulls: 0,
   };
 }
 
@@ -335,28 +361,56 @@ function unlockedDies(dies: readonly DieInstance[]): DieInstance[] {
   return dies.filter((d) => !d.lockedByHandInjury);
 }
 
-function hasEffect(dies: readonly DieInstance[], grafts: readonly ColumnGraft[], key: string): boolean {
-  if (dies.some((d) => d.etchings.some((e) => e.effectKey === key))) return true;
-  return grafts.some((g) => g.etching.effectKey === key);
+function activeEtchings(
+  allDies: readonly DieInstance[],
+  grafts: readonly ColumnGraft[],
+  slugs: readonly LivingSlugInstance[],
+): Array<{ etching: EtchingDef; grafted: boolean }> {
+  const out: Array<{ etching: EtchingDef; grafted: boolean }> = [];
+  for (const die of unlockedDies(allDies)) {
+    die.etchings.forEach((etching, index) => {
+      out.push({ etching, grafted: index > 0 });
+    });
+  }
+  for (const graft of grafts) {
+    out.push({ etching: graft.etching, grafted: true });
+  }
+  for (const slug of slugs) {
+    for (const etching of slug.graftedEtchings) {
+      out.push({ etching, grafted: true });
+    }
+  }
+  const blankLead = slugs.find((s) => s.slugId === 'slug_blank_lead' && !s.angered);
+  const slot1 = allDies[0];
+  if (blankLead && slot1 && !slot1.lockedByHandInjury && slot1.etchings[0]) {
+    out.push({ etching: slot1.etchings[0], grafted: false });
+  }
+  return out;
 }
 
-function effectAmount(
-  dies: readonly DieInstance[],
+function hasActiveEffect(
+  allDies: readonly DieInstance[],
   grafts: readonly ColumnGraft[],
+  slugs: readonly LivingSlugInstance[],
+  key: string,
+): boolean {
+  return activeEtchings(allDies, grafts, slugs).some((entry) => entry.etching.effectKey === key);
+}
+
+function activeEffectAmount(
+  allDies: readonly DieInstance[],
+  grafts: readonly ColumnGraft[],
+  slugs: readonly LivingSlugInstance[],
   key: string,
   fallback: number,
   hotMold: boolean,
 ): number {
   let total = 0;
-  const visit = (etching: EtchingDef, grafted: boolean) => {
-    if (etching.effectKey !== key) return;
+  for (const { etching, grafted } of activeEtchings(allDies, grafts, slugs)) {
+    if (etching.effectKey !== key) continue;
     const raw = Number(etching.params.amount ?? fallback);
     total += grafted && hotMold ? raw * 1.25 : raw;
-  };
-  for (const die of dies) {
-    die.etchings.forEach((e, i) => visit(e, i > 0));
   }
-  for (const graft of grafts) visit(graft.etching, true);
   return total;
 }
 
@@ -383,7 +437,10 @@ export function createRunManager(
   initialSeed = 192401,
   options?: RunManagerOptions,
 ): RunManager {
-  const jamRuleset = options?.jamRuleset ?? (QUOTAS.jamRuleset !== false);
+  let jamRuleset = options?.jamRuleset ?? (QUOTAS.jamRuleset !== false);
+  const persistedClueIds = new Set<string>();
+  let crucibleHoverSpoken = false;
+  let seditiousAmpWeightGainedThisEdition = 0;
   let activeLoadoutId: PressLoadoutId =
     options?.loadoutId && PRESS_LOADOUT_CATALOG[options.loadoutId]?.unlocked
       ? options.loadoutId
@@ -541,7 +598,10 @@ export function createRunManager(
       selectedLoadoutId: activeLoadoutId,
       dumbwaiter: rollShopOffers(rng, 0, false, clampOffer),
       dispatchBoard: createDispatchBoard(1, !jamRuleset, replayRng),
-      bunkerPuzzle: createPuzzleState(),
+      bunkerPuzzle: createPuzzleState(
+        [...persistedClueIds],
+        !jamRuleset && persistedClueIds.has('clue_brass_plate'),
+      ),
       lastPull: null,
       pullHistoryCount: 0,
       tickerLog: [
@@ -718,15 +778,21 @@ export function createRunManager(
 
   function refreshLocks(): void {
     const dies = activeDies(state.equippedDies, state.hands.penalties.activeDieSlotsMax);
-    const tourniquet = hasEffect(unlockedDies(dies), state.columnGrafts, 'blood_ink_double');
+    const currentSlugs = state.activeSlugs ?? state.livingSlugs;
+    const tourniquet = hasActiveEffect(dies, state.columnGrafts, currentSlugs, 'blood_ink_double');
     const hands = applyBloodInkRate(state.hands, tourniquet ? 0.3 : 0.15);
+    const bloodTithe =
+      hasActiveEffect(dies, state.columnGrafts, currentSlugs, 'cursed_blood_tithe') &&
+      hands.totalFingersLost >= 1
+        ? 0.3
+        : 0;
     state = {
       ...state,
       equippedDies: activeDies(dies, hands.penalties.activeDieSlotsMax),
       hands,
       economy: {
         ...state.economy,
-        editionMult: hands.bloodInkMult + cylinderEditionBonus,
+        editionMult: hands.bloodInkMult + cylinderEditionBonus + bloodTithe,
       },
       dumbwaiter: {
         ...state.dumbwaiter,
@@ -746,9 +812,10 @@ export function createRunManager(
     total: number;
     effects: TriggeredEffectLog[];
   } {
-    const dies = unlockedDies(state.equippedDies);
+    const currentSlugs = state.activeSlugs ?? state.livingSlugs;
     const effects: TriggeredEffectLog[] = [];
     let next = hits.map((h) => ({ ...h }));
+    let flatBonus = 0;
     let steps = 0;
     const guard = () => {
       steps += 1;
@@ -757,7 +824,10 @@ export function createRunManager(
       }
     };
 
-    if (hasEffect(dies, state.columnGrafts, 'halftone_mult') && next.length >= 3) {
+    if (
+      hasActiveEffect(state.equippedDies, state.columnGrafts, currentSlugs, 'halftone_mult') &&
+      next.length >= 3
+    ) {
       guard();
       next = next.map((h) => ({
         ...h,
@@ -772,7 +842,52 @@ export function createRunManager(
       });
     }
 
-    if (hasEffect(dies, state.columnGrafts, 'censor_mult') && redactedCount > 0 && redactedCount < 3) {
+    if (
+      hasActiveEffect(state.equippedDies, state.columnGrafts, currentSlugs, 'first_hit_mult') &&
+      next.length > 0
+    ) {
+      guard();
+      const first = next[0];
+      next[0] = {
+        ...first,
+        patternMult: first.patternMult * 1.35,
+        score: Math.round(first.score * 1.35),
+      };
+      effects.push({
+        sourceType: 'die',
+        sourceId: 'galley_proof_roller',
+        label: 'Galley Proof Roller',
+        deltaDescription: 'First hit x1.35 Pattern Mult',
+      });
+    }
+
+    if (
+      hasActiveEffect(state.equippedDies, state.columnGrafts, currentSlugs, 'long_pattern_mult') &&
+      next.some((h) => h.cells.length >= 4)
+    ) {
+      guard();
+      next = next.map((h) =>
+        h.cells.length >= 4
+          ? {
+              ...h,
+              patternMult: h.patternMult * 1.3,
+              score: Math.round(h.score * 1.3),
+            }
+          : h,
+      );
+      effects.push({
+        sourceType: 'die',
+        sourceId: 'rotary_drum',
+        label: 'Rotary Drum',
+        deltaDescription: '4+ cell patterns x1.3',
+      });
+    }
+
+    if (
+      hasActiveEffect(state.equippedDies, state.columnGrafts, currentSlugs, 'censor_mult') &&
+      redactedCount > 0 &&
+      redactedCount < 3
+    ) {
       guard();
       const bonus = 1 + 0.5 * redactedCount;
       next = next.map((h) => ({
@@ -785,6 +900,57 @@ export function createRunManager(
         sourceId: 'censors_razor',
         label: "Censor's Razor",
         deltaDescription: `Edition Mult ×${bonus.toFixed(2)}`,
+      });
+    }
+
+    if (
+      hasActiveEffect(state.equippedDies, state.columnGrafts, currentSlugs, 'redaction_triple_mult') &&
+      redactedCount === 2 &&
+      next.length > 0
+    ) {
+      guard();
+      next = next.map((h) => ({
+        ...h,
+        patternMult: h.patternMult * 3,
+        score: Math.round(h.score * 3),
+      }));
+      effects.push({
+        sourceType: 'die',
+        sourceId: 'censors_prism',
+        label: "Censor's Prism",
+        deltaDescription: 'x3.0 pattern score (2 Redacted)',
+      });
+    }
+
+    if (
+      hasActiveEffect(state.equippedDies, state.columnGrafts, currentSlugs, 'clean_sheet_flat') &&
+      redactedCount === 0 &&
+      next.length > 0
+    ) {
+      guard();
+      flatBonus += 6;
+      effects.push({
+        sourceType: 'die',
+        sourceId: 'smugglers_chase',
+        label: "Smuggler's Chase",
+        deltaDescription: '+6 Impressions (clean sheet)',
+      });
+    }
+
+    if (
+      hasActiveEffect(state.equippedDies, state.columnGrafts, currentSlugs, 'cursed_blackout_salvage') &&
+      redactedCount > 0 &&
+      redactedCount < 3 &&
+      next.length > 0
+    ) {
+      guard();
+      const siphonBonus = 5 * redactedCount;
+      flatBonus += siphonBonus;
+      effects.push({
+        sourceType: 'die',
+        sourceId: 'black_ink_siphon',
+        label: 'Black-Ink Siphon',
+        deltaDescription: `+${siphonBonus} Impressions (${redactedCount} Redacted)`,
       });
     }
 
@@ -807,7 +973,10 @@ export function createRunManager(
       next = [...next, ...extra];
     }
 
-    if (hasEffect(dies, state.columnGrafts, 'retrigger_last_pattern') && next.length > 0) {
+    if (
+      hasActiveEffect(state.equippedDies, state.columnGrafts, currentSlugs, 'retrigger_last_pattern') &&
+      next.length > 0
+    ) {
       guard();
       const last = next[next.length - 1];
       next = [...next, { ...last, hitId: `${last.hitId}_dbl`, isRetrigger: true }];
@@ -819,25 +988,90 @@ export function createRunManager(
       });
     }
 
-    return { hits: next, total: next.reduce((sum, h) => sum + h.score, 0), effects };
+    return { hits: next, total: next.reduce((sum, h) => sum + h.score, 0) + flatBonus, effects };
   }
 
   function computePullPressure(pullsUsedNext: number, heldCount = 0): number {
-    const dies = unlockedDies(state.equippedDies);
-    const hotMold = hasEffect(dies, state.columnGrafts, 'hot_mold_bonus');
+    const currentSlugs = state.activeSlugs ?? state.livingSlugs;
+    const hotMold = hasActiveEffect(state.equippedDies, state.columnGrafts, currentSlugs, 'hot_mold_bonus');
     let pressure = state.cycle.pressure + cylinderPressureBonus;
     if (heldCount === 0) {
       pressure += activeDecree.unheldPressureBonus;
     }
+    pressure += activeEffectAmount(
+      state.equippedDies,
+      state.columnGrafts,
+      currentSlugs,
+      'add_pressure_flat',
+      1,
+      hotMold,
+    );
+    if (state.cycle.consecutiveMisses >= 1) {
+      pressure += activeEffectAmount(
+        state.equippedDies,
+        state.columnGrafts,
+        currentSlugs,
+        'pity_early',
+        2,
+        hotMold,
+      );
+    }
+    pressure += activeEffectAmount(
+      state.equippedDies,
+      state.columnGrafts,
+      currentSlugs,
+      'cursed_overpressure',
+      2,
+      hotMold,
+    );
+    if (
+      hasActiveEffect(state.equippedDies, state.columnGrafts, currentSlugs, 'missing_finger_pressure')
+    ) {
+      pressure += Math.floor(state.hands.totalFingersLost / 2);
+    }
+    const proofSlug = currentSlugs.find((s) => s.slugId === 'slug_proofreader' && !s.angered);
+    if (
+      proofSlug &&
+      (proofSlug.cell?.row === 1 ||
+        state.lastPull?.triggeredEffects.some((e) => e.sourceId === 'slug_proofreader_center'))
+    ) {
+      pressure += 1;
+    }
     if (pullsUsedNext === 1) {
-      pressure += effectAmount(dies, state.columnGrafts, 'add_pressure_pull_1', 2, hotMold);
+      pressure += activeEffectAmount(
+        state.equippedDies,
+        state.columnGrafts,
+        currentSlugs,
+        'add_pressure_pull_1',
+        2,
+        hotMold,
+      );
     }
     const interval = 3;
-    if (hasEffect(dies, state.columnGrafts, 'add_pressure_interval') && pullsUsedNext % interval === 0) {
-      pressure += effectAmount(dies, state.columnGrafts, 'add_pressure_interval', 4, hotMold);
+    if (
+      hasActiveEffect(state.equippedDies, state.columnGrafts, currentSlugs, 'add_pressure_interval') &&
+      pullsUsedNext % interval === 0
+    ) {
+      pressure += activeEffectAmount(
+        state.equippedDies,
+        state.columnGrafts,
+        currentSlugs,
+        'add_pressure_interval',
+        4,
+        hotMold,
+      );
     }
-    if (hasEffect(dies, state.columnGrafts, 'add_pressure_streak')) {
-      pressure += state.cycle.consecutiveHits * effectAmount(dies, state.columnGrafts, 'add_pressure_streak', 1, hotMold);
+    if (hasActiveEffect(state.equippedDies, state.columnGrafts, currentSlugs, 'add_pressure_streak')) {
+      pressure +=
+        state.cycle.consecutiveHits *
+        activeEffectAmount(
+          state.equippedDies,
+          state.columnGrafts,
+          currentSlugs,
+          'add_pressure_streak',
+          1,
+          hotMold,
+        );
     }
     return pressure;
   }
@@ -845,10 +1079,12 @@ export function createRunManager(
   function beginCycle(mode: CycleMode): void {
     const cfg = QUOTAS.modes.find((m) => m.mode === mode) ?? QUOTAS.modes[0];
     const cap = state.hands.penalties.maxPullsPerCycleCap;
-    const pullsTotal = cap !== null ? Math.min(cfg.pulls, cap) : cfg.pulls;
+    const basePulls = cap !== null ? Math.min(cfg.pulls, cap) : cfg.pulls;
+    const pullsTotal = basePulls + (state.cycle.pendingBonusPulls ?? 0);
     const cycleNumber = state.cycle.cycleNumber;
     boltPullsThisCycle = 0;
     lastHoldRefusal = null;
+    crucibleHoverSpoken = false;
     state = {
       ...state,
       phase: 'press_active',
@@ -860,6 +1096,7 @@ export function createRunManager(
         pullsTotal,
         pullsRemaining: pullsTotal,
         pullsUsed: 0,
+        pendingBonusPulls: 0,
         consecutiveMisses: 0,
         consecutiveHits: 0,
         pityValvePressure: 0,
@@ -959,17 +1196,39 @@ export function createRunManager(
 
   function advanceEdition(): void {
     const nextEdition = state.editionNumber + 1;
-    revealHeadline();
     timesFulfilled += 1;
+    crucibleHoverSpoken = false;
+    seditiousAmpWeightGainedThisEdition = 0;
     if (nextEdition > state.totalEditions) {
       if (jamRuleset) {
+        revealHeadline();
         state = { ...state, phase: 'true_ending' };
         pushTicker('chief_editor', 'CHIEF EDITOR', 'jamWin', 'triumph');
+      } else if (state.bunkerPuzzle.finalOverrideArmed) {
+        editionHits = [];
+        const overrideHeadline: HeadlineReveal = {
+          editionNumber: state.editionNumber,
+          words: ['OVERRIDE', 'EXECUTED', 'EDITOR', 'SILENCED'],
+          headline: 'CHIEF EDITOR DISCONNECTED -- CENSOR BUNKER OVERRIDDEN',
+          seedStep: rng.seedStep,
+        };
+        lastHeadline = overrideHeadline;
+        state = {
+          ...state,
+          phase: 'true_ending',
+          lastHeadline: overrideHeadline,
+        };
+        pushReplayTicker('chief_editor', 'MASTER OVERRIDE', 'true_override_win', 'triumph');
+        for (const listener of jamListeners) listener.onHeadlineReveal?.(overrideHeadline);
+        for (const listener of listeners) (listener as JamAwareEvents).onHeadlineReveal?.(overrideHeadline);
       } else {
-        state = { ...state, phase: 'true_ending' };
+        revealHeadline();
+        state = { ...state, phase: 'jam_complete' };
+        pushReplayTicker('chief_editor', 'CHIEF EDITOR', 'shift_survived_trapped', 'warning');
       }
       return;
     }
+    revealHeadline();
     const reveal = rollNextQuota(rng, state.quota.finalQuota, timesFulfilled, quotaCurve());
     lastQuotaReveal = reveal;
     activeDecree = rollDecree(replayRng, nextEdition, activeDecree.id);
@@ -1122,7 +1381,12 @@ export function createRunManager(
     },
 
     selectCycleMode: (mode) => {
-      if (state.phase === 'game_over' || state.phase === 'true_ending' || state.phase === 'guillotine_choice') {
+      if (
+        state.phase === 'game_over' ||
+        state.phase === 'true_ending' ||
+        state.phase === 'jam_complete' ||
+        state.phase === 'guillotine_choice'
+      ) {
         return;
       }
       if (state.phase === 'cycle_select' || state.phase === 'between_cycles' || state.phase === 'title') {
@@ -1160,12 +1424,44 @@ export function createRunManager(
       const inkCost = cfg.inkCostPerPull + extraInk;
       if (inkCost > 0 && state.economy.impressions < inkCost) return null;
 
-      const dies = unlockedDies(state.equippedDies);
+      const currentSlugs = state.activeSlugs ?? state.livingSlugs;
+      const hotMold = hasActiveEffect(state.equippedDies, state.columnGrafts, currentSlugs, 'hot_mold_bonus');
       const canBypass =
-        hasEffect(dies, state.columnGrafts, 'bypass_blackout') && !bypassUsedThisEdition;
-      const typeCase = hasEffect(dies, state.columnGrafts, 'boost_sec_amp');
-      const pamphlet = hasEffect(dies, state.columnGrafts, 'hazard_wild_dag');
-      const bonus = typeCase ? state.editionNumber : 0;
+        hasActiveEffect(state.equippedDies, state.columnGrafts, currentSlugs, 'bypass_blackout') &&
+        !bypassUsedThisEdition;
+      const typeCase = hasActiveEffect(state.equippedDies, state.columnGrafts, currentSlugs, 'boost_sec_amp');
+      const spacerWedge = hasActiveEffect(
+        state.equippedDies,
+        state.columnGrafts,
+        currentSlugs,
+        'boost_fleuron_dag',
+      );
+      const pamphlet = hasActiveEffect(
+        state.equippedDies,
+        state.columnGrafts,
+        currentSlugs,
+        'hazard_wild_dag',
+      );
+      const secAmpBonus = typeCase ? state.editionNumber : 0;
+      const fleuronDagBonus = spacerWedge
+        ? activeEffectAmount(
+            state.equippedDies,
+            state.columnGrafts,
+            currentSlugs,
+            'boost_fleuron_dag',
+            2,
+            hotMold,
+          )
+        : 0;
+      const glyphBaseBonus: Record<string, number> = {};
+      if (typeCase) {
+        glyphBaseBonus.slug_sec = secAmpBonus;
+        glyphBaseBonus.slug_amp = secAmpBonus;
+      }
+      if (spacerWedge) {
+        glyphBaseBonus.slug_fleuron = fleuronDagBonus;
+        glyphBaseBonus.slug_dag = fleuronDagBonus;
+      }
       pullSeq += 1;
 
       const heldCount = state.cycle.heldColumns.filter(Boolean).length;
@@ -1187,10 +1483,25 @@ export function createRunManager(
             )
           : holdJamChance(heldCount)) + extraHoldJam,
       );
-      const currentSlugs = state.activeSlugs ?? state.livingSlugs;
       const angeredAmpCount = currentSlugs.filter(
         (s) => s.slugId === 'slug_seditious_amp' && s.angered,
       ).length;
+      const cursedOverpressureWeight = hasActiveEffect(
+        state.equippedDies,
+        state.columnGrafts,
+        currentSlugs,
+        'cursed_overpressure',
+      )
+        ? 1
+        : 0;
+      const cursedBloodTitheWeight = hasActiveEffect(
+        state.equippedDies,
+        state.columnGrafts,
+        currentSlugs,
+        'cursed_blood_tithe',
+      )
+        ? 1
+        : 0;
 
       const result = resolvePressPull({
         rng,
@@ -1203,13 +1514,17 @@ export function createRunManager(
         blackoutBypassDieId: canBypass ? 'bypass_fuse' : null,
         bonusPullsOnBypass: 3,
         inkCost,
-        redactedWeightBonus: state.cycle.redactedBarWeightBonus + angeredAmpCount,
+        redactedWeightBonus:
+          state.cycle.redactedBarWeightBonus +
+          angeredAmpCount +
+          cursedOverpressureWeight +
+          cursedBloodTitheWeight,
         heldColumns: state.hands.penalties.columnHoldDisabled
           ? [false, false, false, false, false]
           : state.cycle.heldColumns,
         previousGrid: state.lastPull?.grid ?? null,
         leverJamChance: Math.min(0.985, state.hands.penalties.leverJamChance + reprintJam),
-        glyphBaseBonus: typeCase ? { slug_sec: bonus, slug_amp: bonus } : undefined,
+        glyphBaseBonus: Object.keys(glyphBaseBonus).length > 0 ? glyphBaseBonus : undefined,
         hazardWildFor: pamphlet ? 'slug_dag' : null,
         fingersRemaining: fingersRemaining(),
         boltPullsGrantedThisCycle: boltPullsThisCycle,
@@ -1263,11 +1578,30 @@ export function createRunManager(
       if (result.triggeredBlackout && result.blackoutBypassedByDieId) {
         bypassUsedThisEdition = true;
       }
+      const hasSiphon = hasActiveEffect(
+        state.equippedDies,
+        state.columnGrafts,
+        currentSlugs,
+        'cursed_blackout_salvage',
+      );
+      const salvaged = wipe && hasSiphon ? Math.floor(state.cycle.unbankedImpressions * 0.5) : 0;
+      const wipeEffects: TriggeredEffectLog[] =
+        wipe && hasSiphon
+          ? [
+              {
+                sourceType: 'die',
+                sourceId: 'black_ink_siphon',
+                label: 'Black-Ink Siphon',
+                deltaDescription: `Salvaged ${salvaged} unbanked Impressions on Blackout`,
+              },
+            ]
+          : [];
       const mods = wipe
-        ? { hits: result.patternHits, total: 0, effects: [] as TriggeredEffectLog[] }
+        ? { hits: result.patternHits, total: 0, effects: wipeEffects }
         : applyScoreMods(result.patternHits, result.redactedCount);
       const gained = wipe ? 0 : mods.total;
-      const unbanked = wipe ? 0 : state.cycle.unbankedImpressions + gained;
+      const unbanked = wipe ? salvaged : state.cycle.unbankedImpressions + gained;
+      const impressionsBurned = wipe ? state.cycle.unbankedImpressions - salvaged : 0;
       const pity =
         result.consecutiveMisses >= 3 ? 3 + (result.consecutiveMisses - 3) : 0;
       const pullsRemaining = Math.max(0, state.cycle.pullsRemaining - 1 + result.bonusPullsGranted);
@@ -1276,8 +1610,8 @@ export function createRunManager(
         ...result,
         patternHits: mods.hits,
         totalImpressions: gained,
-        impressionsBurned: wipe ? state.cycle.unbankedImpressions : 0,
-        triggeredEffects: mods.effects,
+        impressionsBurned,
+        triggeredEffects: wipe ? wipeEffects : [...result.triggeredEffects, ...mods.effects],
       };
 
       state = {
@@ -1345,9 +1679,32 @@ export function createRunManager(
       if (!wipe) editionHits.push(...finalResult.patternHits);
 
       if (currentSlugs.length > 0) {
+        const ampSlug = currentSlugs.find((s) => s.slugId === 'slug_seditious_amp');
+        const ampTriggered =
+          !wipe &&
+          Boolean(ampSlug) &&
+          ((ampSlug!.cell !== undefined &&
+            finalResult.patternHits.some((h) =>
+              h.cells.some((c) => c.col === ampSlug!.cell!.col && c.row === ampSlug!.cell!.row),
+            )) ||
+            finalResult.triggeredEffects.some(
+              (e) => e.sourceId === 'slug_seditious_amp' && e.label.includes('Adjacent x2'),
+            ));
+        if (ampTriggered && seditiousAmpWeightGainedThisEdition < 4) {
+          seditiousAmpWeightGainedThisEdition += 1;
+          state = {
+            ...state,
+            cycle: {
+              ...state.cycle,
+              redactedBarWeightBonus: state.cycle.redactedBarWeightBonus + 1,
+            },
+          };
+        }
+
         const mutatedEvents: { slug: LivingSlugInstance; speechLine: string }[] = [];
         let discoveredClueIds = state.bunkerPuzzle.discoveredClueIds;
         let clueAdded = false;
+        let angeredChanged = false;
         const nextSlugs = currentSlugs.map((slug) => {
           const def = LIVING_SLUG_CATALOG[slug.slugId];
           const hitOnSlugCell = finalResult.patternHits.some((h) =>
@@ -1367,6 +1724,7 @@ export function createRunManager(
           if (nextMood === 'mocking' && def?.clueId) {
             if (!discoveredClueIds.includes(def.clueId)) {
               discoveredClueIds = [...discoveredClueIds, def.clueId];
+              persistedClueIds.add(def.clueId);
               clueAdded = true;
             }
             if (!revealedClueIds.includes(def.clueId)) {
@@ -1381,6 +1739,9 @@ export function createRunManager(
             revealedClueIds,
             ...(speechLine !== undefined ? { speechLine } : {}),
           };
+          if (updated.angered !== slug.angered) {
+            angeredChanged = true;
+          }
           if (nextMood !== slug.mood) {
             mutatedEvents.push({ slug: updated, speechLine: speechLine ?? '' });
           }
@@ -1394,6 +1755,9 @@ export function createRunManager(
             ? { bunkerPuzzle: { ...state.bunkerPuzzle, discoveredClueIds } }
             : {}),
         };
+        if (angeredChanged) {
+          refreshLocks();
+        }
         for (const ev of mutatedEvents) {
           pushRawTicker(
             ev.slug.slugId,
@@ -1402,6 +1766,21 @@ export function createRunManager(
             moodTone(ev.slug.mood),
           );
           for (const listener of listeners) listener.onSlugMutated?.(ev.slug);
+        }
+
+        if (
+          pullsRemaining > 0 &&
+          pullsRemaining <= 2 &&
+          state.cycle.bankedImpressions + unbanked < state.cycle.currentCheckpointTarget
+        ) {
+          const proofSlug = nextSlugs.find((s) => s.slugId === 'slug_proofreader');
+          const proofDef = proofSlug ? LIVING_SLUG_CATALOG[proofSlug.slugId] : undefined;
+          if (proofSlug && proofDef && proofDef.onTightCheckLines.length > 0) {
+            const line =
+              proofDef.onTightCheckLines[replayRng.nextInt(proofDef.onTightCheckLines.length)] ??
+              proofDef.onTightCheckLines[0];
+            pushRawTicker(proofSlug.slugId, proofDef.name.toUpperCase(), line, 'warning');
+          }
         }
       }
 
@@ -1414,7 +1793,11 @@ export function createRunManager(
         for (const listener of listeners) {
           if (passed) listener.onProofCheckPassed?.(check);
           else listener.onProofCheckFailed?.(check, state.cycle.pendingGuillotineChops || 1);
-          if (state.phase === 'game_over' || state.phase === 'true_ending') {
+          if (
+            state.phase === 'game_over' ||
+            state.phase === 'true_ending' ||
+            state.phase === 'jam_complete'
+          ) {
             listener.onRunEnded?.(state.phase, state);
           }
         }
@@ -1468,8 +1851,32 @@ export function createRunManager(
       }
       pushTicker('system', 'GUILLOTINE CLAMP', 'fingerLoss', 'danger');
       emitEditor('finger_lost', 'danger');
+      if (state.livingSlugs.length > 0) {
+        const speaker = state.livingSlugs[replayRng.nextInt(state.livingSlugs.length)];
+        const speakerDef = LIVING_SLUG_CATALOG[speaker.slugId];
+        if (speakerDef && speakerDef.onFingerLostLines.length > 0) {
+          const line =
+            speakerDef.onFingerLostLines[replayRng.nextInt(speakerDef.onFingerLostLines.length)] ??
+            speakerDef.onFingerLostLines[0];
+          pushRawTicker(speaker.slugId, speakerDef.name.toUpperCase(), line, 'danger');
+        }
+      }
       afterGuillotine();
-      if (state.phase === 'game_over' || state.phase === 'true_ending') {
+      if (state.hands.penalties.lockedDieSlotsCount > 0) {
+        const blankSlug = state.livingSlugs.find((s) => s.slugId === 'slug_blank_lead');
+        const blankDef = blankSlug ? LIVING_SLUG_CATALOG[blankSlug.slugId] : undefined;
+        if (blankSlug && blankDef && blankDef.onLockedRackLines.length > 0) {
+          const line =
+            blankDef.onLockedRackLines[replayRng.nextInt(blankDef.onLockedRackLines.length)] ??
+            blankDef.onLockedRackLines[0];
+          pushRawTicker(blankSlug.slugId, blankDef.name.toUpperCase(), line, 'warning');
+        }
+      }
+      if (
+        state.phase === 'game_over' ||
+        state.phase === 'true_ending' ||
+        state.phase === 'jam_complete'
+      ) {
         for (const listener of listeners) listener.onRunEnded?.(state.phase, state);
       }
       emit();
@@ -1483,19 +1890,46 @@ export function createRunManager(
       if (!digit || digit.smelted) return;
       if (digit.hand !== targetHand) return;
       const cast = castBrassSplint(state.hands, digitId, splintSeq++);
-      const ladle = hasEffect(unlockedDies(state.equippedDies), state.columnGrafts, 'smelt_stamps') ? 3 : 0;
+      const currentSlugs = state.activeSlugs ?? state.livingSlugs;
+      const ladle = hasActiveEffect(state.equippedDies, state.columnGrafts, currentSlugs, 'smelt_stamps')
+        ? 3
+        : 0;
+      const cleanCast = hasActiveEffect(
+        state.equippedDies,
+        state.columnGrafts,
+        currentSlugs,
+        'splint_clean_cast',
+      );
+      const redactedAdded = cleanCast
+        ? Math.max(0, cast.splint.redactedWeightAdded - 1)
+        : cast.splint.redactedWeightAdded;
+      const bonusInk = cleanCast ? 15 : 0;
+      const adjustedSplint = { ...cast.splint, redactedWeightAdded: redactedAdded };
+      const adjustedHands = cleanCast
+        ? {
+            ...cast.hands,
+            brassSplints: cast.hands.brassSplints.map((sp) =>
+              sp.id === cast.splint.id ? adjustedSplint : sp,
+            ),
+          }
+        : cast.hands;
       state = {
         ...state,
-        hands: cast.hands,
-        economy: { ...state.economy, brassStamps: state.economy.brassStamps + ladle },
+        hands: adjustedHands,
+        economy: {
+          ...state.economy,
+          impressions: state.economy.impressions + bonusInk,
+          brassStamps: state.economy.brassStamps + ladle,
+        },
         cycle: {
           ...state.cycle,
+          bankedImpressions: state.cycle.bankedImpressions + bonusInk,
           crucibleUsedThisEdition: true,
-          redactedBarWeightBonus: state.cycle.redactedBarWeightBonus + cast.splint.redactedWeightAdded,
+          redactedBarWeightBonus: state.cycle.redactedBarWeightBonus + redactedAdded,
         },
       };
       refreshLocks();
-      for (const listener of listeners) listener.onBrassSplintCast?.(cast.splint, state.hands);
+      for (const listener of listeners) listener.onBrassSplintCast?.(adjustedSplint, state.hands);
       emit();
     },
 
@@ -1508,7 +1942,14 @@ export function createRunManager(
       if (!source || !target) return;
       if (target.etchings.length >= target.maxEtchings) return;
       const etching = cloneEtching(source.etchings[0]);
-      const ladle = hasEffect(unlockedDies(state.equippedDies), state.columnGrafts, 'smelt_stamps') ? 3 : 0;
+      const ladle = hasActiveEffect(
+        state.equippedDies,
+        state.columnGrafts,
+        state.activeSlugs ?? state.livingSlugs,
+        'smelt_stamps',
+      )
+        ? 3
+        : 0;
       state = {
         ...state,
         equippedDies: state.equippedDies
@@ -1532,7 +1973,14 @@ export function createRunManager(
       const source = state.equippedDies.find((d) => d.instanceId === sourceInstanceId);
       if (!source) return;
       const etching = cloneEtching(source.etchings[0]);
-      const ladle = hasEffect(unlockedDies(state.equippedDies), state.columnGrafts, 'smelt_stamps') ? 3 : 0;
+      const ladle = hasActiveEffect(
+        state.equippedDies,
+        state.columnGrafts,
+        state.activeSlugs ?? state.livingSlugs,
+        'smelt_stamps',
+      )
+        ? 3
+        : 0;
       const graft: ColumnGraft = { col, etching, sourceDieName: source.name };
       state = {
         ...state,
@@ -1546,8 +1994,105 @@ export function createRunManager(
       emit();
     },
 
+    graftDieOntoSlug: (sourceInstanceId, slugId) => {
+      if (state.hands.penalties.crucibleGraftingDisabled) return;
+      if (state.cycle.crucibleUsedThisEdition) return;
+      const source = state.equippedDies.find((d) => d.instanceId === sourceInstanceId);
+      if (!source) return;
+      const currentSlugs = state.activeSlugs ?? state.livingSlugs;
+      const targetSlug = currentSlugs.find((s) => s.slugId === slugId);
+      if (!targetSlug) return;
+      if (targetSlug.graftedEtchings.length >= 2) return;
+      const def = LIVING_SLUG_CATALOG[targetSlug.slugId];
+      if (!def) return;
+      const etching = cloneEtching(source.etchings[0]);
+      const angerLine =
+        def.onGraftedAngerLines[replayRng.nextInt(def.onGraftedAngerLines.length)] ??
+        def.onGraftedAngerLines[0] ??
+        '';
+      const ladle = hasActiveEffect(state.equippedDies, state.columnGrafts, currentSlugs, 'smelt_stamps')
+        ? 3
+        : 0;
+      const updatedSlug: LivingSlugInstance = {
+        ...targetSlug,
+        graftedEtchings: [...targetSlug.graftedEtchings, etching],
+        mood: 'angered',
+        angered: true,
+        speechLine: angerLine,
+      };
+      const nextSlugs = currentSlugs.map((s) => (s.slugId === slugId ? updatedSlug : s));
+      state = {
+        ...state,
+        equippedDies: state.equippedDies.filter((d) => d.instanceId !== sourceInstanceId),
+        livingSlugs: nextSlugs,
+        activeSlugs: nextSlugs,
+        economy: { ...state.economy, brassStamps: state.economy.brassStamps + ladle },
+        cycle: { ...state.cycle, crucibleUsedThisEdition: true },
+      };
+      refreshLocks();
+      pushReplayTicker('system', 'LEAD CRUCIBLE', 'slug_grafted', 'warning', {
+        name: def.name,
+      });
+      pushRawTicker(updatedSlug.slugId, def.name.toUpperCase(), angerLine, 'danger');
+      for (const listener of listeners) {
+        listener.onCrucibleGrafted?.(etching, def.name);
+        listener.onSlugMutated?.(updatedSlug);
+      }
+      emit();
+    },
+
+    notifyCrucibleHover: () => {
+      if (crucibleHoverSpoken) return;
+      const currentSlugs = state.activeSlugs ?? state.livingSlugs;
+      if (currentSlugs.length === 0) return;
+      const idx = replayRng.nextInt(currentSlugs.length);
+      const target = currentSlugs[idx];
+      const def = LIVING_SLUG_CATALOG[target.slugId];
+      if (!def || def.onCrucibleHoverLines.length === 0) return;
+      const line =
+        def.onCrucibleHoverLines[replayRng.nextInt(def.onCrucibleHoverLines.length)] ??
+        def.onCrucibleHoverLines[0];
+      crucibleHoverSpoken = true;
+      const updated: LivingSlugInstance = { ...target, speechLine: line };
+      const nextSlugs = currentSlugs.map((s, i) => (i === idx ? updated : s));
+      state = { ...state, livingSlugs: nextSlugs, activeSlugs: nextSlugs };
+      pushRawTicker(updated.slugId, def.name.toUpperCase(), line, 'whisper');
+      for (const listener of listeners) listener.onSlugMutated?.(updated);
+      emit();
+    },
+
     purchaseDumbwaiterOffer: (offerId) => {
       if (!state.dumbwaiter.canPurchase || state.hands.penalties.dumbwaiterPurchaseDisabled) return;
+      const extraOffer = state.dumbwaiter.extraPullOffer;
+      if (extraOffer && (offerId === 'offer_extra_pulls' || offerId === extraOffer.offerId)) {
+        if (extraOffer.sold) return;
+        if (state.economy.impressions < extraOffer.cost) return;
+        const bonusPulls = SHOP.extraPulls?.bonusPulls ?? 2;
+        const soldOffer: DumbwaiterOffer = { ...extraOffer, sold: true };
+        state = {
+          ...state,
+          economy: {
+            ...state.economy,
+            impressions: Math.max(0, state.economy.impressions - soldOffer.cost),
+          },
+          cycle: {
+            ...state.cycle,
+            bankedImpressions: Math.max(0, state.cycle.bankedImpressions - soldOffer.cost),
+            pendingBonusPulls: (state.cycle.pendingBonusPulls ?? 0) + bonusPulls,
+            pullsTotal: state.cycle.pullsTotal + bonusPulls,
+            pullsRemaining: state.cycle.pullsRemaining + bonusPulls,
+          },
+          dumbwaiter: {
+            ...state.dumbwaiter,
+            extraPullOffer: soldOffer,
+          },
+        };
+        refreshLocks();
+        pushReplayTicker('system', 'DUMBWAITER', 'extra_pulls_buy', 'neutral', { pulls: bonusPulls });
+        for (const listener of listeners) listener.onDumbwaiterPurchased?.(soldOffer);
+        emit();
+        return;
+      }
       const offer = state.dumbwaiter.offers.find((o) => o.offerId === offerId || o.dieDef?.id === offerId);
       if (!offer || offer.sold) return;
       if (state.economy.brassStamps < offer.cost) return;
@@ -1664,6 +2209,7 @@ export function createRunManager(
 
     inspectBrassPlate: () => {
       if (jamRuleset) return;
+      persistedClueIds.add('clue_brass_plate');
       const discoveredClueIds = state.bunkerPuzzle.discoveredClueIds.includes('clue_brass_plate')
         ? state.bunkerPuzzle.discoveredClueIds
         : [...state.bunkerPuzzle.discoveredClueIds, 'clue_brass_plate'];
@@ -1672,7 +2218,7 @@ export function createRunManager(
         bunkerPuzzle: {
           ...state.bunkerPuzzle,
           brassPlateOpened: true,
-          cipherClueText: 'CONDUIT ORDER: RELAY B -> MAIN A -> OVERRIDE C',
+          cipherClueText: 'CONDUIT ORDER: MAIN BUS A -> PRESS RELAY B -> OVERRIDE C',
           discoveredClueIds,
         },
       };
@@ -1682,18 +2228,64 @@ export function createRunManager(
 
     toggleBreakerFuse: (slotIndex) => {
       if (jamRuleset) return;
+      const targetSlot = state.bunkerPuzzle.fuseSlots.find((slot) => slot.slotIndex === slotIndex);
+      if (!targetSlot) return;
+      const currentOrder = [...(state.bunkerPuzzle.fuseActivationOrder ?? [])];
+
+      if (targetSlot.powered) {
+        const fuseSlots = state.bunkerPuzzle.fuseSlots.map((slot) =>
+          slot.slotIndex === slotIndex
+            ? { ...slot, installedFuseId: null, powered: false }
+            : slot,
+        );
+        const nextOrder = currentOrder.filter((idx) => idx !== slotIndex);
+        state = {
+          ...state,
+          bunkerPuzzle: {
+            ...state.bunkerPuzzle,
+            fuseSlots,
+            fuseActivationOrder: nextOrder,
+            requiredFuseOrder: [0, 1, 2],
+            lastShortCircuit: false,
+          },
+        };
+        for (const listener of listeners) listener.onBreakerChanged?.(state.bunkerPuzzle);
+        emit();
+        return;
+      }
+
+      const expectedSlot = REQUIRED_FUSE_ORDER[currentOrder.length];
+      if (slotIndex !== expectedSlot) {
+        const fuseSlots = state.bunkerPuzzle.fuseSlots.map((slot) => ({
+          ...slot,
+          installedFuseId: null,
+          powered: false,
+        }));
+        state = {
+          ...state,
+          bunkerPuzzle: {
+            ...state.bunkerPuzzle,
+            fuseSlots,
+            fuseActivationOrder: [],
+            requiredFuseOrder: [0, 1, 2],
+            lastShortCircuit: true,
+          },
+        };
+        pushReplayTicker('system', 'WALL 4 BREAKER', 'breaker_short', 'warning');
+        for (const listener of listeners) listener.onBreakerChanged?.(state.bunkerPuzzle);
+        emit();
+        return;
+      }
+
       const fuseSlots = state.bunkerPuzzle.fuseSlots.map((slot) =>
         slot.slotIndex === slotIndex
-          ? {
-              ...slot,
-              installedFuseId: slot.installedFuseId ? null : `fuse_${slotIndex}`,
-              powered: !slot.powered,
-            }
+          ? { ...slot, installedFuseId: `fuse_${slotIndex}`, powered: true }
           : slot,
       );
-      const allPowered = fuseSlots.every((slot) => slot.powered);
-      const breakerSequenceSolved = allPowered || state.bunkerPuzzle.breakerSequenceSolved;
-      const archiveDrawers = allPowered
+      const nextOrder = [...currentOrder, slotIndex];
+      const solvedNow = nextOrder.length === REQUIRED_FUSE_ORDER.length;
+      const breakerSequenceSolved = solvedNow || state.bunkerPuzzle.breakerSequenceSolved;
+      const archiveDrawers = solvedNow
         ? state.bunkerPuzzle.archiveDrawers.map((drawer) =>
             drawer.drawerId === 'drawer_2' ? { ...drawer, locked: false } : drawer,
           )
@@ -1703,10 +2295,52 @@ export function createRunManager(
         bunkerPuzzle: {
           ...state.bunkerPuzzle,
           fuseSlots,
+          fuseActivationOrder: nextOrder,
+          requiredFuseOrder: [0, 1, 2],
+          lastShortCircuit: false,
           breakerSequenceSolved,
           archiveDrawers,
         },
       };
+      if (solvedNow) {
+        pushReplayTicker('system', 'WALL 4 BREAKER', 'breaker_solved', 'triumph');
+      }
+      for (const listener of listeners) listener.onBreakerChanged?.(state.bunkerPuzzle);
+      emit();
+    },
+
+    setBunkerEscapeMode: (escapeMode) => {
+      jamRuleset = !escapeMode;
+      performReset(seed);
+      emitEditor('run_start', 'warning');
+      emitCensorDecree(activeDecree);
+      emit();
+    },
+
+    hydrateMetaClues: (clueIds) => {
+      for (const rawId of clueIds) {
+        const id = typeof rawId === 'string' ? rawId.trim() : '';
+        if (id) persistedClueIds.add(id);
+      }
+      const merged = Array.from(
+        new Set([...state.bunkerPuzzle.discoveredClueIds, ...persistedClueIds]),
+      );
+      const restoreCipher =
+        !jamRuleset &&
+        persistedClueIds.has('clue_brass_plate') &&
+        state.bunkerPuzzle.cipherClueText === null;
+      if (merged.length !== state.bunkerPuzzle.discoveredClueIds.length || restoreCipher) {
+        state = {
+          ...state,
+          bunkerPuzzle: {
+            ...state.bunkerPuzzle,
+            discoveredClueIds: merged,
+            ...(restoreCipher
+              ? { cipherClueText: 'CONDUIT ORDER: MAIN BUS A -> PRESS RELAY B -> OVERRIDE C' }
+              : {}),
+          },
+        };
+      }
       for (const listener of listeners) listener.onBreakerChanged?.(state.bunkerPuzzle);
       emit();
     },
@@ -1829,6 +2463,8 @@ export function createRunManager(
     lastProofCheckPassed = null;
     boltPullsThisCycle = 0;
     timesFulfilled = 0;
+    crucibleHoverSpoken = false;
+    seditiousAmpWeightGainedThisEdition = 0;
     state = createInitialState(seed);
     applyStartingLoadoutItems(true);
   }

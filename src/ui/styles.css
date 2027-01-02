@@ -184,8 +184,9 @@ body,
   position: absolute;
   top: 50%;
   transform: translateY(-50%);
-  width: 68px;
+  width: 76px;
   min-height: 112px;
+  padding: 0 3px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -196,6 +197,7 @@ body,
   color: var(--dp-amber);
   font-family: inherit;
   cursor: pointer;
+  overflow: hidden;
   transition: background 120ms ease, border-color 120ms ease, transform 120ms ease;
 }
 
@@ -223,12 +225,15 @@ body,
 }
 
 .dp-arrow-label {
-  font-size: clamp(11px, 0.85vw, 14px);
+  width: 100%;
+  font-size: clamp(8.5px, 0.56vw, 10.5px);
   font-weight: 700;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.02em;
   text-align: center;
   line-height: 1.25;
   color: var(--dp-newsprint);
+  overflow-wrap: normal;
+  word-break: keep-all;
 }
 
 /* --- Bottom Ticker-Tape Strip --- */
@@ -953,8 +958,14 @@ input:focus-visible {
   }
 
   .dp-edge-arrow {
-    width: 58px;
+    width: 68px;
     min-height: 96px;
+    padding: 0 2px;
+  }
+
+  .dp-arrow-label {
+    font-size: 9px;
+    letter-spacing: 0.02em;
   }
 
   .dp-ticker-bar {
