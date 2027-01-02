@@ -60,6 +60,8 @@ jobs:
       - name: Merge Grok Build tip onto Antigravity tip
         run: |
           set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout --detach "${{ steps.tips.outputs.ag_sha }}"
           if ! git merge --no-edit "${{ steps.tips.outputs.gb_sha }}"; then
             echo "Merge conflict. Leaving the last good Pages deploy in place."
