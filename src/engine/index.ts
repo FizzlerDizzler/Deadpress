@@ -24,7 +24,7 @@ export {
   scorePressGrid,
   toPressGrid,
 } from './pressResolver';
-export type { ResolvePressPullOptions, ScoredSheet } from './pressResolver';
+export type { PressDecreeModifiers, ResolvePressPullOptions, ScoredSheet } from './pressResolver';
 export {
   BASE_BLOOD_INK_PER_FINGER,
   SPLINT_REDACTED_WEIGHT,
@@ -53,5 +53,32 @@ export type {
   JamRunSnapshot,
   QuotaRevealEvent,
 } from './jamTypes';
-export type { RunManager } from './runManager';
-export { DIE_CATALOG, DIE_LIST, QUOTAS, getDie, validateDieCatalog, validateQuotaCatalog } from './catalog';
+export type { RunManager, RunManagerOptions } from './runManager';
+export {
+  ALL_DISPATCH_NODE_TYPES,
+  CORE_DIE_IDS,
+  CORE_LIVING_SLUG_IDS,
+  DECREE_CATALOG,
+  DECREE_LIST,
+  DIE_CATALOG,
+  DIE_LIST,
+  DISPATCH_ROUTE_LIST,
+  LIVING_SLUG_CATALOG,
+  LIVING_SLUG_LIST,
+  PRESS_LOADOUT_CATALOG,
+  PRESS_LOADOUT_LIST,
+  QUOTAS,
+  getDie,
+  validateDecreeCatalog,
+  validateDieCatalog,
+  validateDispatchCatalog,
+  validateLivingSlugCatalog,
+  validateLoadoutCatalog,
+  validateQuotaCatalog,
+} from './catalog';
+export type {
+  DispatchRouteTemplate,
+  EngineDecreeDef,
+  EngineLivingSlugDef,
+  EnginePressLoadoutDef,
+} from './catalog';

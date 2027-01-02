@@ -1,0 +1,108 @@
+{
+  "decrees": [
+    {
+      "id": "decree_clean_margins",
+      "title": "CLEAN MARGINS DIRECTIVE",
+      "ruleSummary": "5-cell patterns score +12%; 1-2 Redacted Bars trim -6 Impressions.",
+      "severity": "advisory",
+      "penaltyTag": "-6 IMP / REDACTED",
+      "minEdition": 1,
+      "redactedWeightDelta": 0,
+      "cleanSheetMult": 1,
+      "redactedWarningFlatPenalty": 6,
+      "fiveCellPatternMult": 1.12,
+      "fourPlusPatternMult": 1,
+      "extraHoldJamPerClamp": 0,
+      "unheldPressureBonus": 0,
+      "glyphBaseDelta": {}
+    },
+    {
+      "id": "decree_rationed_lead",
+      "title": "LEAD RATIONING ORDER",
+      "ruleSummary": "Fleuron loses -1 base value; Section Mark and Ampersand gain +1 base value.",
+      "severity": "strict",
+      "penaltyTag": "FLEURON -1 BASE",
+      "minEdition": 2,
+      "redactedWeightDelta": 0,
+      "cleanSheetMult": 1,
+      "redactedWarningFlatPenalty": 0,
+      "fiveCellPatternMult": 1,
+      "fourPlusPatternMult": 1,
+      "extraHoldJamPerClamp": 0,
+      "unheldPressureBonus": 0,
+      "glyphBaseDelta": {
+        "slug_fleuron": -1,
+        "slug_sec": 1,
+        "slug_amp": 1
+      }
+    },
+    {
+      "id": "decree_censor_sweep",
+      "title": "BUREAU REDACTION SWEEP",
+      "ruleSummary": "Redacted Bar weight +1; 1-2 Bars trim -3 IMP; clean sheets score +8%.",
+      "severity": "strict",
+      "penaltyTag": "+1 REDACTED WT",
+      "minEdition": 2,
+      "redactedWeightDelta": 1,
+      "cleanSheetMult": 1.08,
+      "redactedWarningFlatPenalty": 3,
+      "fiveCellPatternMult": 1,
+      "fourPlusPatternMult": 1,
+      "extraHoldJamPerClamp": 0,
+      "unheldPressureBonus": 0,
+      "glyphBaseDelta": {}
+    },
+    {
+      "id": "decree_hot_clamps",
+      "title": "OVERHEATED LOCK-BARS",
+      "ruleSummary": "Held columns add +3% jam heat each; 1-2 Redacted Bars trim -2 IMP.",
+      "severity": "strict",
+      "penaltyTag": "+3% HOLD JAM",
+      "minEdition": 2,
+      "redactedWeightDelta": 0,
+      "cleanSheetMult": 1,
+      "redactedWarningFlatPenalty": 2,
+      "fiveCellPatternMult": 1,
+      "fourPlusPatternMult": 1,
+      "extraHoldJamPerClamp": 0.03,
+      "unheldPressureBonus": 0,
+      "glyphBaseDelta": {}
+    },
+    {
+      "id": "decree_dagger_edict",
+      "title": "OBELISK TYPESETTING EDICT",
+      "ruleSummary": "Dagger and Double-Dagger gain +2 base value; Manicule loses -2 base value.",
+      "severity": "strict",
+      "penaltyTag": "MANICULE -2 BASE",
+      "minEdition": 3,
+      "redactedWeightDelta": 0,
+      "cleanSheetMult": 1,
+      "redactedWarningFlatPenalty": 0,
+      "fiveCellPatternMult": 1,
+      "fourPlusPatternMult": 1,
+      "extraHoldJamPerClamp": 0,
+      "unheldPressureBonus": 0,
+      "glyphBaseDelta": {
+        "slug_dag": 2,
+        "slug_ddag": 2,
+        "slug_manicule": -2
+      }
+    },
+    {
+      "id": "decree_martial_press",
+      "title": "MARTIAL PRESS LAW",
+      "ruleSummary": "Redacted Bar weight +1; 1-2 Bars trim -3 IMP; 4+ cell patterns +4%.",
+      "severity": "lethal",
+      "penaltyTag": "MARTIAL CENSOR",
+      "minEdition": 4,
+      "redactedWeightDelta": 1,
+      "cleanSheetMult": 1,
+      "redactedWarningFlatPenalty": 3,
+      "fiveCellPatternMult": 1,
+      "fourPlusPatternMult": 1.04,
+      "extraHoldJamPerClamp": 0,
+      "unheldPressureBonus": 0,
+      "glyphBaseDelta": {}
+    }
+  ]
+}

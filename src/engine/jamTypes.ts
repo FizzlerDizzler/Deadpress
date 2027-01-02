@@ -5,6 +5,8 @@
  * fields stay engine-local until those contracts grow.
  */
 
+import type { CensorDecree } from '../contracts/types';
+
 export type ContractEditorTrigger =
   | 'run_start'
   | 'near_miss'
@@ -49,6 +51,7 @@ export interface JamEngineEvents {
   onHandChoiceRequired?: (request: HandChoiceRequest) => void;
   onHoldRefused?: (reason: string) => void;
   onQuotaReveal?: (reveal: QuotaRevealEvent) => void;
+  onCensorDecreeIssued?: (decree: CensorDecree) => void;
 }
 
 /** Contract snapshot fields, plus engine-local clamp, heat, and manicule math. */
@@ -74,6 +77,7 @@ export interface JamRunSnapshot {
   readonly clampReadout: string;
   /** Null until the first Proof Check resolves. False after a miss, even once the next clipboard opens. */
   readonly lastProofCheckPassed: boolean | null;
+  readonly activeDecree?: CensorDecree;
 }
 
 export function toContractEditorTrigger(trigger: EditorTrigger): ContractEditorTrigger {

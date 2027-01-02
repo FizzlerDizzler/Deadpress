@@ -4,8 +4,11 @@
  */
 
 import {
+  PRESS_COLS,
+  PRESS_ROWS,
   type AccessibilitySettings,
   type BunkerPuzzleState,
+  type CensorDecree,
   type ColumnGraft,
   type CycleMode,
   type CycleState,
@@ -19,21 +22,33 @@ import {
   type EngineEvents,
   type EtchingDef,
   type GameState,
+  type GridCoord,
   type HandSide,
+  type LivingSlugId,
+  type LivingSlugInstance,
   type PressCol,
+  type PressLoadoutId,
+  type PressRow,
   type ProofCheck,
   type PullResult,
   type ScoringPatternHit,
+  type SlugMood,
   type TriggeredEffectLog,
 } from '../contracts/types';
 import {
   ASTERISM_GLYPH_ID,
+  DECREE_LIST,
   DIE_CATALOG,
   DIE_LIST,
+  DISPATCH_ROUTE_LIST,
   GLYPH_CATALOG,
+  LIVING_SLUG_CATALOG,
+  LIVING_SLUG_LIST,
   MANICULE_GLYPH_ID,
   MAX_CLAMPS,
   PATTERN_CATALOG,
+  PRESS_LOADOUT_CATALOG,
+  PRESS_LOADOUT_LIST,
   fullScreenReprintJam,
   QUOTAS,
   SHOP,
@@ -43,6 +58,9 @@ import {
   getDie,
   holdJamChance,
   holdRefusalReason,
+  type EngineDecreeDef,
+  type EngineLivingSlugDef,
+  type EnginePressLoadoutDef,
 } from './catalog';
 import {
   DEFAULT_QUOTA_CURVE,
@@ -101,19 +119,65 @@ function createPuzzleState(): BunkerPuzzleState {
   };
 }
 
-function createDispatchBoard(edition: number): DispatchBoardState {
-  const nodes: DispatchNode[] = [0, 1, 2].map((lane) => ({
-    id: `node_${edition}_${lane}`,
-    lane: lane as 0 | 1 | 2,
-    type: 'standard_press',
-    title: `ROUTE ${lane + 1}`,
-    description: 'Sprint 3 dispatch stub — selectable so UI events can fire.',
-    rewardSummary: 'Pending Sprint 3',
-    nextNodeIds: [],
-    visited: false,
-    available: true,
-  }));
-  return { visible: false, currentEdition: edition, nodes, selectedNodeId: null };
+function toContractDecree(def: EngineDecreeDef): CensorDecree {
+  return {
+    id: def.id,
+    title: def.title,
+    ruleSummary: def.ruleSummary,
+    severity: def.severity,
+    ...(def.penaltyTag !== undefined ? { penaltyTag: def.penaltyTag } : {}),
+  };
+}
+
+function moodTone(mood: SlugMood): TickerMessage['tone'] {
+  if (mood === 'angered') return 'danger';
+  if (mood === 'uneasy') return 'warning';
+  if (mood === 'mocking') return 'whisper';
+  return 'neutral';
+}
+
+function rollDecree(replayRng: SeededRng, editionNumber: number, previousId?: string): EngineDecreeDef {
+  const eligible = DECREE_LIST.filter((d) => d.minEdition <= editionNumber);
+  const nonRepeat = previousId ? eligible.filter((d) => d.id !== previousId) : eligible;
+  const pool = nonRepeat.length > 0 ? nonRepeat : eligible.length > 0 ? eligible : DECREE_LIST;
+  return pool[replayRng.nextInt(pool.length)];
+}
+
+function createDispatchBoard(
+  edition: number,
+  visible: boolean,
+  replayRng: SeededRng,
+): DispatchBoardState {
+  const nodes: DispatchNode[] = ([0, 1, 2] as const).map((lane) => {
+    const eligible = DISPATCH_ROUTE_LIST.filter((r) => r.lane === lane && r.minEdition <= edition);
+    const fallback = DISPATCH_ROUTE_LIST.filter((r) => r.lane === lane);
+    const pool = eligible.length > 0 ? eligible : fallback;
+    const template = pool[replayRng.nextInt(pool.length)];
+    return {
+      id: `node_${edition}_${lane}_${template.templateId}`,
+      lane,
+      type: template.type,
+      title: template.title,
+      description: template.description,
+      rewardSummary: template.rewardSummary,
+      ...(template.riskSummary !== undefined ? { riskSummary: template.riskSummary } : {}),
+      ...(template.stampBonus !== undefined ? { stampBonus: template.stampBonus } : {}),
+      ...(template.redactedWeightDelta !== undefined
+        ? { redactedWeightDelta: template.redactedWeightDelta }
+        : {}),
+      ...(template.grantsCrucibleVisit !== undefined
+        ? { grantsCrucibleVisit: template.grantsCrucibleVisit }
+        : {}),
+      ...(template.grantsLivingSlugId !== undefined
+        ? { grantsLivingSlugId: template.grantsLivingSlugId }
+        : {}),
+      ...(template.quotaModifier !== undefined ? { quotaModifier: template.quotaModifier } : {}),
+      nextNodeIds: [],
+      visited: false,
+      available: visible,
+    };
+  });
+  return { visible, currentEdition: edition, nodes, selectedNodeId: null };
 }
 
 function rollShopOffers(
@@ -121,6 +185,7 @@ function rollShopOffers(
   restocksUsed: number,
   canPurchase: boolean,
   clampOffer?: DumbwaiterOffer | null,
+  slugOffer?: DumbwaiterOffer | null,
 ): DumbwaiterState {
   const pool: DumbwaiterOffer[] = [
     ...DIE_LIST.map((die) => ({
@@ -166,6 +231,10 @@ function rollShopOffers(
   if (clampOffer && picked.length > 0) {
     picked[picked.length - 1] = clampOffer;
   }
+  if (slugOffer && restocksUsed > 0 && picked.length > 0) {
+    const slot = clampOffer && picked.length > 1 ? picked.length - 2 : 0;
+    picked[slot] = slugOffer;
+  }
   return {
     offers: picked,
     restockInkCost: SHOP.restockInkCost,
@@ -198,7 +267,11 @@ function quotaCurve(): QuotaCurveDef {
   return QUOTAS.quotaCurve ?? DEFAULT_QUOTA_CURVE;
 }
 
-function makeQuota(editionNumber: number, finalQuota: number): EditionQuota {
+function makeQuota(
+  editionNumber: number,
+  finalQuota: number,
+  decree?: EngineDecreeDef,
+): EditionQuota {
   const row =
     QUOTAS.editions.find((e) => e.editionNumber === editionNumber) ??
     QUOTAS.editions[QUOTAS.editions.length - 1];
@@ -220,6 +293,7 @@ function makeQuota(editionNumber: number, finalQuota: number): EditionQuota {
     proofChecks,
     cycle3MissPenaltyFingers: QUOTAS.cycle3MissPenaltyFingers,
     overtimeAllowed: QUOTAS.overtimeAllowed,
+    ...(decree ? { activeDecree: toContractDecree(decree) } : {}),
   };
 }
 
@@ -286,17 +360,37 @@ function effectAmount(
   return total;
 }
 
+export interface RunManagerOptions {
+  jamRuleset?: boolean;
+  loadoutId?: PressLoadoutId;
+}
+
 export interface RunManager extends DeadpressEngine {
   grantDie(dieId: string): boolean;
   grantClamp(): boolean;
+  grantLivingSlug(slugId?: LivingSlugId): LivingSlugInstance | null;
+  selectPressLoadout(id: PressLoadoutId): void;
   startNextCycle(mode?: CycleMode): void;
   subscribeJam(events: JamEngineEvents): () => void;
   getJamSnapshot(): JamRunSnapshot;
 }
 
-export function createRunManager(initialSeed = 192401): RunManager {
+function createReplayRng(runSeed: number): SeededRng {
+  return createRng((runSeed ^ 0x6c8e9cf5) >>> 0);
+}
+
+export function createRunManager(
+  initialSeed = 192401,
+  options?: RunManagerOptions,
+): RunManager {
+  const jamRuleset = options?.jamRuleset ?? (QUOTAS.jamRuleset !== false);
+  let activeLoadoutId: PressLoadoutId =
+    options?.loadoutId && PRESS_LOADOUT_CATALOG[options.loadoutId]?.unlocked
+      ? options.loadoutId
+      : 'standard_shift';
   let seed = initialSeed;
   let rng: SeededRng = createRng(seed);
+  let replayRng: SeededRng = createReplayRng(seed);
   let pullSeq = 0;
   let dieSeq = 1;
   let digitSeq = 1;
@@ -317,11 +411,11 @@ export function createRunManager(initialSeed = 192401): RunManager {
   let lastProofCheckPassed: boolean | null = null;
   let boltPullsThisCycle = 0;
   let timesFulfilled = 0;
+  let activeDecree: EngineDecreeDef = DECREE_LIST[0];
   let state: GameState = createInitialState(seed);
   const listeners = new Set<EngineEvents>();
   const jamListeners = new Set<JamEngineEvents>();
   type JamAwareEvents = EngineEvents & JamEngineEvents;
-  const jamRuleset = QUOTAS.jamRuleset !== false;
 
   function emit(): void {
     for (const listener of listeners) listener.onStateChanged?.(state);
@@ -333,13 +427,21 @@ export function createRunManager(initialSeed = 192401): RunManager {
 
   function currentHoldJam(held: number): number {
     const grid = state.lastPull?.grid;
+    const extra = held * activeDecree.extraHoldJamPerClamp;
     const full = held >= 5 && grid && grid.every((col) => col.every((cell) => cell === grid[0][0]));
     if (full && grid) {
-      return fullScreenReprintJam(
-        scorePressGrid(grid, { pullIndex: 1, fingersRemaining: fingersRemaining() }).rawImpressions,
+      return Math.min(
+        0.985,
+        fullScreenReprintJam(
+          scorePressGrid(grid, {
+            pullIndex: 1,
+            fingersRemaining: fingersRemaining(),
+            activeDecree,
+          }).rawImpressions,
+        ) + extra,
       );
     }
-    return holdJamChance(held);
+    return Math.min(0.985, holdJamChance(held) + extra);
   }
 
   function currentClampOffer(): DumbwaiterOffer | null {
@@ -355,41 +457,90 @@ export function createRunManager(initialSeed = 192401): RunManager {
     };
   }
 
+  function rollSlugRestockOffer(): DumbwaiterOffer | null {
+    if (state.livingSlugs.length >= 3) return null;
+    const owned = new Set(state.livingSlugs.map((s) => s.slugId));
+    const unowned = LIVING_SLUG_LIST.filter((s) => !owned.has(s.id));
+    if (unowned.length === 0) return null;
+    if (replayRng.next() >= 0.5) return null;
+    const slugDef = unowned[replayRng.nextInt(unowned.length)];
+    return {
+      offerId: `offer_slug_${slugDef.id}`,
+      kind: 'cylinder_upgrade',
+      name: `${slugDef.name} Canister`,
+      description: slugDef.effectDescription,
+      currency: 'stamps',
+      cost: 3,
+      sold: false,
+    };
+  }
+
+  function activeLoadout(): EnginePressLoadoutDef {
+    return PRESS_LOADOUT_CATALOG[activeLoadoutId] ?? PRESS_LOADOUT_CATALOG.standard_shift;
+  }
+
   function createInitialState(runSeed: number): GameState {
+    const loadout = activeLoadout();
     const firstQuota = rollFirstQuota(rng, quotaCurve());
-    const quota = makeQuota(1, firstQuota);
+    activeDecree = rollDecree(replayRng, 1);
+    const quota = makeQuota(1, firstQuota, activeDecree);
     lastQuotaReveal = { editionNumber: 1, oldQuota: 0, newQuota: firstQuota, jump: firstQuota };
+
+    let hands = createHandState();
+    for (let i = 0; i < loadout.leftFingersLost; i += 1) {
+      if (hands.effectiveLeftFingers <= 0) break;
+      hands = severFinger(hands, 'left', 1, 1, digitSeq++).hands;
+    }
+    for (let i = 0; i < loadout.rightFingersLost; i += 1) {
+      if (hands.effectiveRightFingers <= 0) break;
+      hands = severFinger(hands, 'right', 1, 1, digitSeq++).hands;
+    }
+    clampsOwned = loadout.startingClamps;
+    const baseCycle = emptyCycle(quota);
+    const cycle: CycleState = {
+      ...baseCycle,
+      pressure: Math.max(0, baseCycle.pressure + loadout.pressureDelta),
+      redactedBarWeightBonus: Math.max(0, baseCycle.redactedBarWeightBonus + loadout.redactedWeightDelta),
+    };
+    const clampOffer: DumbwaiterOffer | null =
+      clampsOwned >= MAX_CLAMPS
+        ? null
+        : {
+            offerId: 'offer_brass_clamp',
+            kind: 'cylinder_upgrade',
+            name: SHOP.brassClamp?.name ?? 'Brass Clamp',
+            description: SHOP.brassClamp?.description ?? '+1 column clamp',
+            currency: 'stamps',
+            cost: clampPriceForQuota(quota.finalQuota),
+            sold: false,
+          };
+
     return {
       seed: runSeed,
       phase: 'cycle_select',
-      jamRuleset: true,
+      jamRuleset,
       lastHeadline: null,
       runId: `run-${runSeed}`,
       editionNumber: 1,
       totalEditions: QUOTAS.totalEditions,
       economy: {
         impressions: QUOTAS.startingImpressions,
-        brassStamps: QUOTAS.startingStamps,
-        editionMult: 1,
+        brassStamps: Math.max(0, QUOTAS.startingStamps + loadout.startingStampsDelta),
+        editionMult: hands.bloodInkMult + cylinderEditionBonus,
       },
       quota,
-      cycle: emptyCycle(quota),
-      hands: createHandState(),
+      cycle,
+      hands,
       glyphCatalog: GLYPH_CATALOG,
       patternCatalog: PATTERN_CATALOG,
       equippedDies: [],
       columnGrafts: [],
       livingSlugs: [],
-      dumbwaiter: rollShopOffers(rng, 0, false, {
-        offerId: 'offer_brass_clamp',
-        kind: 'cylinder_upgrade',
-        name: SHOP.brassClamp?.name ?? 'Brass Clamp',
-        description: SHOP.brassClamp?.description ?? '+1 column clamp',
-        currency: 'stamps',
-        cost: clampPriceForQuota(quota.finalQuota),
-        sold: false,
-      }),
-      dispatchBoard: createDispatchBoard(1),
+      activeSlugs: [],
+      availableLoadouts: PRESS_LOADOUT_LIST,
+      selectedLoadoutId: activeLoadoutId,
+      dumbwaiter: rollShopOffers(rng, 0, false, clampOffer),
+      dispatchBoard: createDispatchBoard(1, !jamRuleset, replayRng),
       bunkerPuzzle: createPuzzleState(),
       lastPull: null,
       pullHistoryCount: 0,
@@ -404,6 +555,104 @@ export function createRunManager(initialSeed = 192401): RunManager {
       ],
       settings: DEFAULT_SETTINGS,
     } as GameState;
+  }
+
+  function pushRawTicker(
+    speaker: TickerSpeaker,
+    speakerLabel: string,
+    text: string,
+    tone: TickerMessage['tone'],
+  ): void {
+    tickerSeq += 1;
+    const msg = makeTickerMessage(tickerSeq, speaker, speakerLabel, text, tone);
+    state = { ...state, tickerLog: [...state.tickerLog.slice(-15), msg] };
+    for (const listener of listeners) listener.onTickerMessage?.(msg);
+  }
+
+  function pushReplayTicker(
+    speaker: TickerSpeaker,
+    speakerLabel: string,
+    pool: TickerPool,
+    tone: TickerMessage['tone'],
+    vars: Record<string, string | number> = {},
+  ): void {
+    pushRawTicker(speaker, speakerLabel, pickTickerLine(replayRng, pool, vars), tone);
+  }
+
+  function emitCensorDecree(decree: EngineDecreeDef): void {
+    const contract = toContractDecree(decree);
+    pushReplayTicker('chief_editor', 'CENSOR BUREAU', 'censor_decree', 'warning', {
+      title: decree.title,
+    });
+    for (const listener of jamListeners) listener.onCensorDecreeIssued?.(contract);
+    for (const listener of listeners) listener.onCensorDecreeIssued?.(contract);
+  }
+
+  function pickUnoccupiedCell(): GridCoord | null {
+    const occupied = new Set<string>();
+    for (const slug of state.livingSlugs) {
+      if (slug.cell) occupied.add(`${slug.cell.col},${slug.cell.row}`);
+    }
+    const open: GridCoord[] = [];
+    for (let col = 0; col < PRESS_COLS; col += 1) {
+      for (let row = 0; row < PRESS_ROWS; row += 1) {
+        if (!occupied.has(`${col},${row}`)) {
+          open.push({ col: col as PressCol, row: row as PressRow });
+        }
+      }
+    }
+    if (open.length === 0) return null;
+    return open[replayRng.nextInt(open.length)];
+  }
+
+  function pickSlugSpeech(def: EngineLivingSlugDef, mood: SlugMood): string {
+    const lines = def.speechByMood[mood];
+    return lines[replayRng.nextInt(lines.length)] ?? lines[0] ?? '';
+  }
+
+  function grantLivingSlugInternal(
+    slugId: LivingSlugId | undefined,
+    notify: boolean,
+  ): LivingSlugInstance | null {
+    if (state.livingSlugs.length >= 3) return null;
+    const owned = new Set(state.livingSlugs.map((s) => s.slugId));
+    const targetId = slugId ?? LIVING_SLUG_LIST.find((s) => !owned.has(s.id))?.id;
+    if (!targetId) return null;
+    const def = LIVING_SLUG_CATALOG[targetId];
+    if (!def || owned.has(targetId)) return null;
+    const cell = pickUnoccupiedCell();
+    if (!cell) return null;
+    const speechLine = pickSlugSpeech(def, 'calm');
+    const instance: LivingSlugInstance = {
+      slugId: def.id,
+      def,
+      mood: 'calm',
+      angered: false,
+      graftedEtchings: [],
+      revealedClueIds: [],
+      cell,
+      speechLine,
+    };
+    const nextSlugs = [...state.livingSlugs, instance];
+    state = { ...state, livingSlugs: nextSlugs, activeSlugs: nextSlugs };
+    if (notify) {
+      pushReplayTicker(instance.slugId, def.name.toUpperCase(), 'slug_mutated', 'neutral', {
+        name: def.name,
+        mood: 'calm',
+      });
+      for (const listener of listeners) listener.onSlugMutated?.(instance);
+    }
+    return instance;
+  }
+
+  function applyStartingLoadoutItems(notify: boolean): void {
+    const loadout = activeLoadout();
+    if (loadout.startingDieId) {
+      engine.grantDie(loadout.startingDieId);
+    }
+    if (loadout.startingSlugId) {
+      grantLivingSlugInternal(loadout.startingSlugId, notify);
+    }
   }
 
   function pushTicker(
@@ -573,10 +822,13 @@ export function createRunManager(initialSeed = 192401): RunManager {
     return { hits: next, total: next.reduce((sum, h) => sum + h.score, 0), effects };
   }
 
-  function computePullPressure(pullsUsedNext: number): number {
+  function computePullPressure(pullsUsedNext: number, heldCount = 0): number {
     const dies = unlockedDies(state.equippedDies);
     const hotMold = hasEffect(dies, state.columnGrafts, 'hot_mold_bonus');
     let pressure = state.cycle.pressure + cylinderPressureBonus;
+    if (heldCount === 0) {
+      pressure += activeDecree.unheldPressureBonus;
+    }
     if (pullsUsedNext === 1) {
       pressure += effectAmount(dies, state.columnGrafts, 'add_pressure_pull_1', 2, hotMold);
     }
@@ -600,6 +852,7 @@ export function createRunManager(initialSeed = 192401): RunManager {
     state = {
       ...state,
       phase: 'press_active',
+      dispatchBoard: { ...state.dispatchBoard, visible: false },
       cycle: {
         ...state.cycle,
         selectedMode: mode,
@@ -719,7 +972,8 @@ export function createRunManager(initialSeed = 192401): RunManager {
     }
     const reveal = rollNextQuota(rng, state.quota.finalQuota, timesFulfilled, quotaCurve());
     lastQuotaReveal = reveal;
-    const quota = makeQuota(nextEdition, reveal.newQuota);
+    activeDecree = rollDecree(replayRng, nextEdition, activeDecree.id);
+    const quota = makeQuota(nextEdition, reveal.newQuota, activeDecree);
     bypassUsedThisEdition = false;
     shopOpen = true;
     boltPullsThisCycle = 0;
@@ -735,7 +989,7 @@ export function createRunManager(initialSeed = 192401): RunManager {
         redactedBarWeightBonus: state.cycle.redactedBarWeightBonus,
         roomSwivelUnlocked: true,
       },
-      dispatchBoard: createDispatchBoard(nextEdition),
+      dispatchBoard: createDispatchBoard(nextEdition, true, replayRng),
       dumbwaiter: rollShopOffers(
         rng,
         0,
@@ -760,6 +1014,7 @@ export function createRunManager(initialSeed = 192401): RunManager {
     });
     for (const listener of jamListeners) listener.onQuotaReveal?.(reveal);
     for (const listener of listeners) (listener as JamAwareEvents).onQuotaReveal?.(reveal);
+    emitCensorDecree(activeDecree);
     pushTicker('chief_editor', 'CHIEF EDITOR', 'editionStart', 'warning', {
       edition: nextEdition,
       quota: quota.finalQuota,
@@ -862,6 +1117,7 @@ export function createRunManager(initialSeed = 192401): RunManager {
         clampPrice: clampPriceForQuota(state.quota.finalQuota),
         clampReadout: clampReadout(clampsOwned, held, currentHoldJam(held)),
         lastProofCheckPassed,
+        activeDecree: toContractDecree(activeDecree),
       };
     },
 
@@ -918,14 +1174,28 @@ export function createRunManager(initialSeed = 192401): RunManager {
         heldCount >= 5 &&
         previous &&
         previous.every((col) => col.every((cell) => cell === previous[0][0]));
-      const reprintJam = fullHeld
-        ? fullScreenReprintJam(scorePressGrid(previous, { pullIndex: pullSeq, fingersRemaining: fingersRemaining() }).rawImpressions)
-        : holdJamChance(heldCount);
+      const extraHoldJam = heldCount * activeDecree.extraHoldJamPerClamp;
+      const reprintJam = Math.min(
+        0.985,
+        (fullHeld
+          ? fullScreenReprintJam(
+              scorePressGrid(previous, {
+                pullIndex: pullSeq,
+                fingersRemaining: fingersRemaining(),
+                activeDecree,
+              }).rawImpressions,
+            )
+          : holdJamChance(heldCount)) + extraHoldJam,
+      );
+      const currentSlugs = state.activeSlugs ?? state.livingSlugs;
+      const angeredAmpCount = currentSlugs.filter(
+        (s) => s.slugId === 'slug_seditious_amp' && s.angered,
+      ).length;
 
       const result = resolvePressPull({
         rng,
         pullIndex: pullSeq,
-        pressure: computePullPressure(state.cycle.pullsUsed + 1),
+        pressure: computePullPressure(state.cycle.pullsUsed + 1, heldCount),
         consecutiveMisses: state.cycle.consecutiveMisses,
         consecutiveHits: state.cycle.consecutiveHits,
         editionMult: state.economy.editionMult,
@@ -933,7 +1203,7 @@ export function createRunManager(initialSeed = 192401): RunManager {
         blackoutBypassDieId: canBypass ? 'bypass_fuse' : null,
         bonusPullsOnBypass: 3,
         inkCost,
-        redactedWeightBonus: state.cycle.redactedBarWeightBonus,
+        redactedWeightBonus: state.cycle.redactedBarWeightBonus + angeredAmpCount,
         heldColumns: state.hands.penalties.columnHoldDisabled
           ? [false, false, false, false, false]
           : state.cycle.heldColumns,
@@ -944,6 +1214,8 @@ export function createRunManager(initialSeed = 192401): RunManager {
         fingersRemaining: fingersRemaining(),
         boltPullsGrantedThisCycle: boltPullsThisCycle,
         maxHeldColumns: clampsOwned,
+        activeDecree,
+        activeSlugs: currentSlugs,
       });
 
       const heldThisPull = state.cycle.heldColumns.filter(Boolean).length;
@@ -1072,6 +1344,67 @@ export function createRunManager(initialSeed = 192401): RunManager {
       }
       if (!wipe) editionHits.push(...finalResult.patternHits);
 
+      if (currentSlugs.length > 0) {
+        const mutatedEvents: { slug: LivingSlugInstance; speechLine: string }[] = [];
+        let discoveredClueIds = state.bunkerPuzzle.discoveredClueIds;
+        let clueAdded = false;
+        const nextSlugs = currentSlugs.map((slug) => {
+          const def = LIVING_SLUG_CATALOG[slug.slugId];
+          const hitOnSlugCell = finalResult.patternHits.some((h) =>
+            h.cells.some((c) => slug.cell && c.col === slug.cell.col && c.row === slug.cell.row),
+          );
+          let nextMood: SlugMood;
+          if (wipe || finalResult.triggeredBlackout) {
+            nextMood = 'angered';
+          } else if (finalResult.redactedWarning) {
+            nextMood = 'uneasy';
+          } else if (hitOnSlugCell) {
+            nextMood = 'mocking';
+          } else {
+            nextMood = 'calm';
+          }
+          let revealedClueIds = slug.revealedClueIds;
+          if (nextMood === 'mocking' && def?.clueId) {
+            if (!discoveredClueIds.includes(def.clueId)) {
+              discoveredClueIds = [...discoveredClueIds, def.clueId];
+              clueAdded = true;
+            }
+            if (!revealedClueIds.includes(def.clueId)) {
+              revealedClueIds = [...revealedClueIds, def.clueId];
+            }
+          }
+          const speechLine = def ? pickSlugSpeech(def, nextMood) : slug.speechLine;
+          const updated: LivingSlugInstance = {
+            ...slug,
+            mood: nextMood,
+            angered: nextMood === 'angered',
+            revealedClueIds,
+            ...(speechLine !== undefined ? { speechLine } : {}),
+          };
+          if (nextMood !== slug.mood) {
+            mutatedEvents.push({ slug: updated, speechLine: speechLine ?? '' });
+          }
+          return updated;
+        });
+        state = {
+          ...state,
+          livingSlugs: nextSlugs,
+          activeSlugs: nextSlugs,
+          ...(clueAdded
+            ? { bunkerPuzzle: { ...state.bunkerPuzzle, discoveredClueIds } }
+            : {}),
+        };
+        for (const ev of mutatedEvents) {
+          pushRawTicker(
+            ev.slug.slugId,
+            ev.slug.def.name.toUpperCase(),
+            ev.speechLine,
+            moodTone(ev.slug.mood),
+          );
+          for (const listener of listeners) listener.onSlugMutated?.(ev.slug);
+        }
+      }
+
       if (pullsRemaining <= 0) {
         const passed = state.cycle.bankedImpressions + state.cycle.unbankedImpressions >= state.cycle.currentCheckpointTarget;
         const check =
@@ -1148,9 +1481,7 @@ export function createRunManager(initialSeed = 192401): RunManager {
       if (state.phase !== 'between_cycles' && state.phase !== 'cycle_select') return;
       const digit = state.hands.severedDigits.find((d) => d.id === digitId);
       if (!digit || digit.smelted) return;
-      if (digit.hand !== targetHand) {
-        // Splints restore the severed digit's own hand; targetHand is accepted for the contract.
-      }
+      if (digit.hand !== targetHand) return;
       const cast = castBrassSplint(state.hands, digitId, splintSeq++);
       const ladle = hasEffect(unlockedDies(state.equippedDies), state.columnGrafts, 'smelt_stamps') ? 3 : 0;
       state = {
@@ -1224,6 +1555,9 @@ export function createRunManager(initialSeed = 192401): RunManager {
       if (offer.offerId === 'offer_brass_clamp') {
         if (clampsOwned >= MAX_CLAMPS) return;
         clampsOwned += 1;
+      } else if (offer.offerId.startsWith('offer_slug_')) {
+        const slugId = offer.offerId.slice('offer_slug_'.length);
+        if (!grantLivingSlugInternal(slugId, true)) return;
       } else if (offer.kind === 'cylinder_upgrade') {
         const up = SHOP.cylinderUpgrades.find((u) => offer.offerId === `offer_${u.id}`);
         if (!up) return;
@@ -1273,6 +1607,7 @@ export function createRunManager(initialSeed = 192401): RunManager {
           state.dumbwaiter.restocksUsedThisEdition + 1,
           true,
           currentClampOffer(),
+          rollSlugRestockOffer(),
         ),
       };
       for (const listener of listeners) listener.onDumbwaiterRestocked?.(costInk, fumble);
@@ -1280,30 +1615,65 @@ export function createRunManager(initialSeed = 192401): RunManager {
     },
 
     selectDispatchNode: (nodeId) => {
-      if (jamRuleset) return;
+      if (!state.dispatchBoard.visible || state.dispatchBoard.selectedNodeId !== null) return;
       const node = state.dispatchBoard.nodes.find((n) => n.id === nodeId);
       if (!node) return;
       const selected: DispatchNode = { ...node, visited: true, available: false };
+      const stampGain = (node.stampBonus ?? 0) + (node.grantsCrucibleVisit ? 1 : 0);
+      const nextRedactedBonus = Math.max(
+        0,
+        state.cycle.redactedBarWeightBonus + (node.redactedWeightDelta ?? 0),
+      );
+      let nextQuota = state.quota;
+      let nextCheckpointTarget = state.cycle.currentCheckpointTarget;
+      if (node.quotaModifier !== undefined && node.quotaModifier !== 1) {
+        const newFinalQuota = Math.max(40, Math.round(state.quota.finalQuota * node.quotaModifier));
+        nextQuota = makeQuota(state.editionNumber, newFinalQuota, activeDecree);
+        nextCheckpointTarget = checkpointTarget(state.cycle.cycleNumber, nextQuota);
+      }
       state = {
         ...state,
+        economy: {
+          ...state.economy,
+          brassStamps: Math.max(0, state.economy.brassStamps + stampGain),
+        },
+        quota: nextQuota,
+        cycle: {
+          ...state.cycle,
+          redactedBarWeightBonus: nextRedactedBonus,
+          currentCheckpointTarget: nextCheckpointTarget,
+          ...(node.grantsCrucibleVisit ? { crucibleUsedThisEdition: false } : {}),
+        },
         dispatchBoard: {
           ...state.dispatchBoard,
           selectedNodeId: nodeId,
-          nodes: state.dispatchBoard.nodes.map((n) => (n.id === nodeId ? selected : n)),
+          nodes: state.dispatchBoard.nodes.map((n) =>
+            n.id === nodeId ? selected : { ...n, available: false },
+          ),
         },
       };
+      if (node.grantsLivingSlugId) {
+        grantLivingSlugInternal(node.grantsLivingSlugId, true);
+      }
+      pushReplayTicker('system', 'DISPATCH BOARD', 'dispatch_route', 'neutral', {
+        title: node.title,
+      });
       for (const listener of listeners) listener.onDispatchSelected?.(selected);
       emit();
     },
 
     inspectBrassPlate: () => {
       if (jamRuleset) return;
+      const discoveredClueIds = state.bunkerPuzzle.discoveredClueIds.includes('clue_brass_plate')
+        ? state.bunkerPuzzle.discoveredClueIds
+        : [...state.bunkerPuzzle.discoveredClueIds, 'clue_brass_plate'];
       state = {
         ...state,
         bunkerPuzzle: {
           ...state.bunkerPuzzle,
           brassPlateOpened: true,
-          cipherClueText: state.bunkerPuzzle.cipherClueText ?? 'Sprint 3 cipher stub.',
+          cipherClueText: 'CONDUIT ORDER: RELAY B -> MAIN A -> OVERRIDE C',
+          discoveredClueIds,
         },
       };
       for (const listener of listeners) listener.onBreakerChanged?.(state.bunkerPuzzle);
@@ -1321,23 +1691,63 @@ export function createRunManager(initialSeed = 192401): RunManager {
             }
           : slot,
       );
-      state = { ...state, bunkerPuzzle: { ...state.bunkerPuzzle, fuseSlots } };
+      const allPowered = fuseSlots.every((slot) => slot.powered);
+      const breakerSequenceSolved = allPowered || state.bunkerPuzzle.breakerSequenceSolved;
+      const archiveDrawers = allPowered
+        ? state.bunkerPuzzle.archiveDrawers.map((drawer) =>
+            drawer.drawerId === 'drawer_2' ? { ...drawer, locked: false } : drawer,
+          )
+        : state.bunkerPuzzle.archiveDrawers;
+      state = {
+        ...state,
+        bunkerPuzzle: {
+          ...state.bunkerPuzzle,
+          fuseSlots,
+          breakerSequenceSolved,
+          archiveDrawers,
+        },
+      };
       for (const listener of listeners) listener.onBreakerChanged?.(state.bunkerPuzzle);
       emit();
     },
 
     openArchiveDrawer: (drawerId) => {
       if (jamRuleset) return;
-      const archiveDrawers = state.bunkerPuzzle.archiveDrawers.map((drawer) =>
-        drawer.drawerId === drawerId && !drawer.locked ? { ...drawer, opened: true } : drawer,
-      );
-      state = { ...state, bunkerPuzzle: { ...state.bunkerPuzzle, archiveDrawers } };
+      let hasMasterOverrideKey = state.bunkerPuzzle.hasMasterOverrideKey;
+      const archiveDrawers = state.bunkerPuzzle.archiveDrawers.map((drawer) => {
+        if (drawer.drawerId !== drawerId || drawer.locked) return drawer;
+        if (drawerId === 'drawer_1') {
+          return {
+            ...drawer,
+            opened: true,
+            contentsSummary: 'PROOF LEDGER: CENSOR QUOTAS FALSIFIED SINCE 1921',
+          };
+        }
+        if (drawerId === 'drawer_2') {
+          hasMasterOverrideKey = true;
+          return {
+            ...drawer,
+            opened: true,
+            contentsSummary: 'MASTER OVERRIDE KEY RECOVERED',
+          };
+        }
+        return { ...drawer, opened: true };
+      });
+      state = {
+        ...state,
+        bunkerPuzzle: {
+          ...state.bunkerPuzzle,
+          archiveDrawers,
+          hasMasterOverrideKey,
+        },
+      };
       for (const listener of listeners) listener.onBreakerChanged?.(state.bunkerPuzzle);
       emit();
     },
 
     armFinalOverride: () => {
       if (jamRuleset) return;
+      if (!state.bunkerPuzzle.hasMasterOverrideKey) return;
       state = {
         ...state,
         bunkerPuzzle: { ...state.bunkerPuzzle, finalOverrideArmed: true },
@@ -1352,30 +1762,21 @@ export function createRunManager(initialSeed = 192401): RunManager {
     },
 
     resetRun: (nextSeed) => {
-      seed = nextSeed ?? seed;
-      rng = createRng(seed);
-      pullSeq = 0;
-      dieSeq = 1;
-      digitSeq = 1;
-      splintSeq = 1;
-      bypassUsedThisEdition = false;
-      pullsThisRun = 0;
-      tickerSeq = 1;
-      shopOpen = false;
-      cylinderPressureBonus = 0;
-      cylinderEditionBonus = 0;
-      editionHits = [];
-      lastHeadline = null;
-      usedHeadlines = new Set<string>();
-      clampsOwned = STARTING_CLAMPS;
-      lastHoldRefusal = null;
-      lastQuotaReveal = null;
-      lastSurplusScrip = 0;
-      lastProofCheckPassed = null;
-      boltPullsThisCycle = 0;
-      timesFulfilled = 0;
-      state = createInitialState(seed);
+      performReset(nextSeed ?? seed);
       emitEditor('run_start', 'warning');
+      emitCensorDecree(activeDecree);
+      emit();
+    },
+
+    selectPressLoadout: (id) => {
+      const loadout = PRESS_LOADOUT_CATALOG[id];
+      if (!loadout || !loadout.unlocked) return;
+      activeLoadoutId = id;
+      performReset(seed);
+      pushReplayTicker('system', 'LOADOUT RACK', 'loadout_selected', 'neutral', {
+        name: loadout.name,
+      });
+      emitCensorDecree(activeDecree);
       emit();
     },
 
@@ -1383,6 +1784,12 @@ export function createRunManager(initialSeed = 192401): RunManager {
       if (clampsOwned >= MAX_CLAMPS) return false;
       clampsOwned += 1;
       return true;
+    },
+
+    grantLivingSlug: (slugId) => {
+      const instance = grantLivingSlugInternal(slugId, true);
+      if (instance) emit();
+      return instance;
     },
 
     grantDie: (dieId) => {
@@ -1398,9 +1805,42 @@ export function createRunManager(initialSeed = 192401): RunManager {
     },
   };
 
+  function performReset(nextSeed: number): void {
+    seed = nextSeed;
+    rng = createRng(seed);
+    replayRng = createReplayRng(seed);
+    pullSeq = 0;
+    dieSeq = 1;
+    digitSeq = 1;
+    splintSeq = 1;
+    bypassUsedThisEdition = false;
+    pullsThisRun = 0;
+    tickerSeq = 1;
+    shopOpen = false;
+    cylinderPressureBonus = 0;
+    cylinderEditionBonus = 0;
+    editionHits = [];
+    lastHeadline = null;
+    usedHeadlines = new Set<string>();
+    clampsOwned = STARTING_CLAMPS;
+    lastHoldRefusal = null;
+    lastQuotaReveal = null;
+    lastSurplusScrip = 0;
+    lastProofCheckPassed = null;
+    boltPullsThisCycle = 0;
+    timesFulfilled = 0;
+    state = createInitialState(seed);
+    applyStartingLoadoutItems(true);
+  }
+
+  applyStartingLoadoutItems(false);
+
   return engine;
 }
 
-export function createDeadpressEngine(seed?: number): DeadpressEngine {
-  return createRunManager(seed);
+export function createDeadpressEngine(
+  seed?: number,
+  options?: RunManagerOptions,
+): DeadpressEngine {
+  return createRunManager(seed, options);
 }

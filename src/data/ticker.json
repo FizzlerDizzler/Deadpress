@@ -125,5 +125,21 @@
   "jamWin": [
     "SHIFT COMPLETE. THE EDITOR WILL DENY ENJOYING IT.",
     "FINAL EDITION PRINTED. LEAVE THE FINGERS YOU STILL HAVE."
+  ],
+  "censor_decree": [
+    "CENSOR DECREE ISSUED: {title}. COMPLY OR BLEED.",
+    "BUREAU ORDER POSTED: {title}. THE RULES SHIFTED."
+  ],
+  "slug_mutated": [
+    "LIVING SLUG STIRRED: {name} TURNED {mood}.",
+    "LEAD BLOCK {name} RATTLES THE CHASE. MOOD: {mood}."
+  ],
+  "dispatch_route": [
+    "CAPSULE DISPATCHED: {title}. NEXT EDITION ROUTED.",
+    "PNEUMATIC LINE SWITCHED TO {title}. HOLD YOUR BREATH."
+  ],
+  "loadout_selected": [
+    "SHIFT LOADOUT LOCKED: {name}. TAKE YOUR CHAIR.",
+    "GEAR SIGNED OUT: {name}. NO REFUNDS ON FINGERS."
   ]
 }

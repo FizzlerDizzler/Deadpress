@@ -1,0 +1,103 @@
+{
+  "slugs": [
+    {
+      "id": "slug_proofreader",
+      "glyphId": "slug_sec",
+      "clueId": "clue_proofreader",
+      "name": "The Proofreader",
+      "temperament": "Cynical, exacting",
+      "effectDescription": "Adds +1 Pressure when its Section Mark seats on the proof sheet; flags tight Proof Checks.",
+      "angeredEffectDescription": "Rattles the cylinder rack and demands clean margins before calling warnings.",
+      "baseWeight": 6,
+      "baseValue": 5,
+      "speechByMood": {
+        "calm": [
+          "LINE THREE HOLDS. KEEP YOUR HANDS OFF MY KERNING.",
+          "CLEAN GALLEY. THE CENSOR SLEEPS ON PAGES LIKE THIS.",
+          "SECTION MARK SEATED. PROCEED WITH THE PULL."
+        ],
+        "uneasy": [
+          "FRESH REDACTED INK BEHIND THE BRASS ROLLER.",
+          "CHECKPOINT CLOSES SOON. STOP GUESSING AND COUNT.",
+          "THE MARGIN IS THIN. THE EDITOR ALREADY SMELLS IT."
+        ],
+        "angered": [
+          "BLACK SMEARS ON MY PROOF. CLEAN IT BEFORE I BITE.",
+          "SLOPPY PRESSWORK. YOU DESERVE THE CLAMP.",
+          "ENOUGH REDACTION. MY LEAD IS NOT FOR CENSORS."
+        ],
+        "mocking": [
+          "CALL THAT A QUOTA? I HAVE CORRECTED BETTER OBITUARIES.",
+          "COUNTING KNUCKLES AGAIN, OPERATOR?",
+          "EVEN THE APPRENTICE PRINTED CLEANER THAN THAT."
+        ]
+      }
+    },
+    {
+      "id": "slug_seditious_amp",
+      "glyphId": "slug_amp",
+      "clueId": "clue_seditious_amp",
+      "name": "Seditious Ampersand",
+      "temperament": "Reckless, loud",
+      "effectDescription": "Empowers Ampersand lines and boosts loud strikes; draws extra Censor scrutiny.",
+      "angeredEffectDescription": "Leaks black soot into the chase and adds Redacted Bar pressure across pulls.",
+      "baseWeight": 6,
+      "baseValue": 7,
+      "speechByMood": {
+        "calm": [
+          "AND ANOTHER THING. PRINT IT LOUD.",
+          "NO BUREAU OWNS THIS LINK. KEEP PULLING.",
+          "HEAVY SERIF, HEAVY TRUTH. LET THE LEAD RING."
+        ],
+        "uneasy": [
+          "FOOTSTEPS IN THE AIR DUCT. HIDE THE PAMPHLETS.",
+          "BLACK BARS ON THE SHEET. THEY KNOW WE ARE AWAKE.",
+          "INK SMELLS LIKE KEROSENE. WATCH THE NEXT DROP."
+        ],
+        "angered": [
+          "BURN THE MARGIN. LET THE CENSOR CHOKE ON IT.",
+          "THEY SMEARED MY LINE. GIVE ME ANOTHER PULL.",
+          "LOCK THE CLAMPS AND LET THE CYLINDERS SCREAM."
+        ],
+        "mocking": [
+          "STILL BOWING TO THE CHIEF EDITOR? CHARMING.",
+          "TINY QUOTAS FOR TINY MEN.",
+          "MY CURVE HAS MORE SPINE THAN YOUR WHOLE SHIFT."
+        ]
+      }
+    },
+    {
+      "id": "slug_blank_lead",
+      "glyphId": "slug_manicule",
+      "clueId": "clue_blank_lead",
+      "name": "The Blank Lead",
+      "temperament": "Quiet, ominous",
+      "effectDescription": "Shadows wild Manicule strikes and murmurs old pressroom cipher notes.",
+      "angeredEffectDescription": "Watches severed digits without blinking and mocks every jammed lever.",
+      "baseWeight": 5,
+      "baseValue": 14,
+      "speechByMood": {
+        "calm": [
+          "COLD LEAD REMEMBERS EVERY OPERATOR.",
+          "THE FINGER POINTS WHERE THE INK ALREADY KNOWS.",
+          "SILENT ROW. CHECK THE BREAKER WALL LATER."
+        ],
+        "uneasy": [
+          "SOMEONE FILED THE THIRD FUSE SHORT.",
+          "THE CLAMP JUST SHIFTED IN ITS SLEEP.",
+          "A BLANK SPACE IS NOT EMPTY. IT IS WAITING."
+        ],
+        "angered": [
+          "YOU BLED ON MY SHOULDER. DO NOT EXPECT PITY.",
+          "TWO BLACK BARS AND STILL YOU PULL BLIND.",
+          "THE LAST MAN HERE LEFT HIS THUMB IN THE TROUGH."
+        ],
+        "mocking": [
+          "POINTING WITH FEWER FINGERS THAN I HAVE.",
+          "QUIET AS A CLOSED CASE, OPERATOR.",
+          "THE ARCHIVE ALREADY HAS YOUR NAME ON A DRAWER."
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,68 @@
+{
+  "loadouts": [
+    {
+      "id": "standard_shift",
+      "name": "STANDARD SHIFT",
+      "tagline": "Fresh hands, bureau-issue ink, standard clamp rig.",
+      "startingFingers": 10,
+      "leftFingersLost": 0,
+      "rightFingersLost": 0,
+      "startingClamps": 2,
+      "startingStampsDelta": 0,
+      "pressureDelta": 0,
+      "redactedWeightDelta": 0,
+      "startingSlugId": null,
+      "startingDieId": null,
+      "modifierSummary": "10 fingers, 2 Brass Clamps, baseline pressure and Redacted weight.",
+      "unlocked": true
+    },
+    {
+      "id": "veteran_typesetter",
+      "name": "VETERAN TYPESETTER",
+      "tagline": "Two left knuckles already paid to the desk. Starts ahead in brass.",
+      "startingFingers": 8,
+      "leftFingersLost": 2,
+      "rightFingersLost": 0,
+      "startingClamps": 3,
+      "startingStampsDelta": 2,
+      "pressureDelta": 0,
+      "redactedWeightDelta": 0,
+      "startingSlugId": null,
+      "startingDieId": null,
+      "modifierSummary": "8 fingers (2 left lost), 3 Brass Clamps, +2 starting Stamps.",
+      "unlocked": true
+    },
+    {
+      "id": "underground_press",
+      "name": "SEDITIOUS PAMPHLETEER",
+      "tagline": "Smuggled lead and loud type. Draws the Censor's lantern early.",
+      "startingFingers": 10,
+      "leftFingersLost": 0,
+      "rightFingersLost": 0,
+      "startingClamps": 2,
+      "startingStampsDelta": 0,
+      "pressureDelta": 1,
+      "redactedWeightDelta": 1,
+      "startingSlugId": "slug_seditious_amp",
+      "startingDieId": null,
+      "modifierSummary": "10 fingers, 2 Clamps, +1 Pressure, +1 Redacted wt, starts with Seditious Ampersand.",
+      "unlocked": true
+    },
+    {
+      "id": "iron_clamp_rig",
+      "name": "IRON CLAMP RIG",
+      "tagline": "Four lock-bars welded to the rail. One right finger paid to the jig.",
+      "startingFingers": 9,
+      "leftFingersLost": 0,
+      "rightFingersLost": 1,
+      "startingClamps": 4,
+      "startingStampsDelta": 0,
+      "pressureDelta": 0,
+      "redactedWeightDelta": 1,
+      "startingSlugId": null,
+      "startingDieId": null,
+      "modifierSummary": "9 fingers (1 right lost), 4 Brass Clamps, +1 Redacted weight.",
+      "unlocked": true
+    }
+  ]
+}

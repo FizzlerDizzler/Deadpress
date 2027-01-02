@@ -9,12 +9,23 @@ import diesJson from '../data/dies.json';
 import quotasJson from '../data/quotas.json';
 import tickerJson from '../data/ticker.json';
 import shopJson from '../data/shop.json';
+import decreesJson from '../data/decrees.json';
+import slugsJson from '../data/slugs.json';
+import dispatchJson from '../data/dispatch.json';
+import loadoutsJson from '../data/loadouts.json';
 import type {
+  CensorDecree,
   CycleModeConfig,
   DieDef,
+  DieId,
+  DispatchNodeType,
   GlyphDef,
   GlyphId,
+  LivingSlugDef,
+  LivingSlugId,
   PatternDef,
+  PressLoadoutDef,
+  SlugMood,
 } from '../contracts/types';
 
 export const CORE_GLYPH_IDS = [
@@ -99,6 +110,83 @@ export const CORE_DIE_IDS = [
   'bypass_fuse',
   'underground_pamphlet',
 ] as const;
+
+export const CORE_LIVING_SLUG_IDS = [
+  'slug_proofreader',
+  'slug_seditious_amp',
+  'slug_blank_lead',
+] as const;
+
+export const ALL_DISPATCH_NODE_TYPES: readonly DispatchNodeType[] = [
+  'standard_press',
+  'supply_cache',
+  'smelter_crucible',
+  'shady_slug',
+  'editor_directive',
+  'overtime_gauntlet',
+  'final_override',
+] as const;
+
+const SLUG_MOODS: readonly SlugMood[] = ['calm', 'uneasy', 'angered', 'mocking'] as const;
+
+export interface EngineDecreeDef extends CensorDecree {
+  readonly minEdition: number;
+  readonly redactedWeightDelta: number;
+  readonly cleanSheetMult: number;
+  readonly redactedWarningFlatPenalty: number;
+  readonly fiveCellPatternMult: number;
+  readonly fourPlusPatternMult: number;
+  readonly extraHoldJamPerClamp: number;
+  readonly unheldPressureBonus: number;
+  readonly glyphBaseDelta: Readonly<Record<string, number>>;
+}
+
+export interface EngineLivingSlugDef extends LivingSlugDef {
+  readonly clueId: string;
+  readonly speechByMood: Readonly<Record<SlugMood, readonly string[]>>;
+}
+
+export interface DispatchRouteTemplate {
+  readonly templateId: string;
+  readonly lane: 0 | 1 | 2;
+  readonly type: DispatchNodeType;
+  readonly minEdition: number;
+  readonly title: string;
+  readonly description: string;
+  readonly rewardSummary: string;
+  readonly riskSummary?: string;
+  readonly stampBonus?: number;
+  readonly redactedWeightDelta?: number;
+  readonly grantsCrucibleVisit?: boolean;
+  readonly grantsLivingSlugId?: LivingSlugId;
+  readonly quotaModifier?: number;
+}
+
+export interface EnginePressLoadoutDef extends PressLoadoutDef {
+  readonly leftFingersLost: number;
+  readonly rightFingersLost: number;
+  readonly startingStampsDelta: number;
+  readonly pressureDelta: number;
+  readonly redactedWeightDelta: number;
+  readonly startingSlugId: LivingSlugId | null;
+  readonly startingDieId: DieId | null;
+}
+
+interface DecreeCatalogFile {
+  decrees: EngineDecreeDef[];
+}
+
+interface LivingSlugCatalogFile {
+  slugs: EngineLivingSlugDef[];
+}
+
+interface DispatchCatalogFile {
+  routes: DispatchRouteTemplate[];
+}
+
+interface LoadoutCatalogFile {
+  loadouts: EnginePressLoadoutDef[];
+}
 
 interface GlyphCatalogFile {
   glyphs: GlyphDef[];
@@ -225,15 +313,170 @@ export function validateQuotaCatalog(quotas: QuotaCatalogFile): void {
   }
 }
 
+export function validateDecreeCatalog(decrees: readonly EngineDecreeDef[]): void {
+  assert(decrees.length > 0, 'need at least 1 decree');
+  const seen = new Set<string>();
+  for (const def of decrees) {
+    assert(typeof def.id === 'string' && def.id.length > 0, 'decree id');
+    assert(!seen.has(def.id), `duplicate decree ${def.id}`);
+    seen.add(def.id);
+    assert(typeof def.title === 'string' && def.title.length > 0, `${def.id} title`);
+    assert(typeof def.ruleSummary === 'string' && def.ruleSummary.length > 0, `${def.id} ruleSummary`);
+    assert(
+      def.severity === 'advisory' || def.severity === 'strict' || def.severity === 'lethal',
+      `${def.id} severity`,
+    );
+    assert(Number.isInteger(def.minEdition) && def.minEdition >= 1, `${def.id} minEdition`);
+    assert(Number.isFinite(def.redactedWeightDelta), `${def.id} redactedWeightDelta`);
+    assert(Number.isFinite(def.cleanSheetMult) && def.cleanSheetMult > 0, `${def.id} cleanSheetMult`);
+    assert(
+      Number.isFinite(def.redactedWarningFlatPenalty) && def.redactedWarningFlatPenalty >= 0,
+      `${def.id} redactedWarningFlatPenalty`,
+    );
+    assert(
+      Number.isFinite(def.fiveCellPatternMult) && def.fiveCellPatternMult > 0,
+      `${def.id} fiveCellPatternMult`,
+    );
+    assert(
+      Number.isFinite(def.fourPlusPatternMult) && def.fourPlusPatternMult > 0,
+      `${def.id} fourPlusPatternMult`,
+    );
+    assert(
+      Number.isFinite(def.extraHoldJamPerClamp) && def.extraHoldJamPerClamp >= 0,
+      `${def.id} extraHoldJamPerClamp`,
+    );
+    assert(Number.isFinite(def.unheldPressureBonus), `${def.id} unheldPressureBonus`);
+    assert(def.glyphBaseDelta && typeof def.glyphBaseDelta === 'object', `${def.id} glyphBaseDelta`);
+    for (const [glyphId, delta] of Object.entries(def.glyphBaseDelta)) {
+      assert(typeof glyphId === 'string' && glyphId.length > 0, `${def.id} glyphBaseDelta key`);
+      assert(Number.isFinite(delta), `${def.id} glyphBaseDelta.${glyphId}`);
+    }
+  }
+}
+
+export function validateLivingSlugCatalog(slugs: readonly EngineLivingSlugDef[]): void {
+  assert(slugs.length >= CORE_LIVING_SLUG_IDS.length, `expected at least ${CORE_LIVING_SLUG_IDS.length} living slugs`);
+  const seen = new Set<string>();
+  for (const def of slugs) {
+    assert(typeof def.id === 'string' && def.id.length > 0, 'slug id');
+    assert(!seen.has(def.id), `duplicate slug ${def.id}`);
+    seen.add(def.id);
+    assert(typeof def.glyphId === 'string' && def.glyphId.length > 0, `${def.id} glyphId`);
+    assert(typeof def.clueId === 'string' && def.clueId.length > 0, `${def.id} clueId`);
+    assert(typeof def.name === 'string' && def.name.length > 0, `${def.id} name`);
+    assert(typeof def.temperament === 'string' && def.temperament.length > 0, `${def.id} temperament`);
+    assert(typeof def.effectDescription === 'string' && def.effectDescription.length > 0, `${def.id} effectDescription`);
+    assert(
+      typeof def.angeredEffectDescription === 'string' && def.angeredEffectDescription.length > 0,
+      `${def.id} angeredEffectDescription`,
+    );
+    assert(Number.isFinite(def.baseWeight) && def.baseWeight > 0, `${def.id} baseWeight`);
+    assert(Number.isFinite(def.baseValue) && def.baseValue >= 0, `${def.id} baseValue`);
+    assert(def.speechByMood && typeof def.speechByMood === 'object', `${def.id} speechByMood`);
+    for (const mood of SLUG_MOODS) {
+      const lines = def.speechByMood[mood];
+      assert(Array.isArray(lines) && lines.length >= 2, `${def.id} speechByMood.${mood}`);
+      for (const line of lines) {
+        assert(typeof line === 'string' && line.length > 0, `${def.id} speechByMood.${mood} line`);
+      }
+    }
+  }
+  for (const id of CORE_LIVING_SLUG_IDS) {
+    assert(seen.has(id), `missing living slug ${id}`);
+  }
+}
+
+export function validateDispatchCatalog(routes: readonly DispatchRouteTemplate[]): void {
+  assert(routes.length > 0, 'need at least 1 dispatch route');
+  const seen = new Set<string>();
+  const seenTypes = new Set<DispatchNodeType>();
+  const earlyByLane = new Set<number>();
+  for (const route of routes) {
+    assert(typeof route.templateId === 'string' && route.templateId.length > 0, 'route templateId');
+    assert(!seen.has(route.templateId), `duplicate route ${route.templateId}`);
+    seen.add(route.templateId);
+    assert(route.lane === 0 || route.lane === 1 || route.lane === 2, `${route.templateId} lane`);
+    assert(ALL_DISPATCH_NODE_TYPES.includes(route.type), `${route.templateId} type`);
+    seenTypes.add(route.type);
+    assert(Number.isInteger(route.minEdition) && route.minEdition >= 1, `${route.templateId} minEdition`);
+    if (route.minEdition <= 2) {
+      earlyByLane.add(route.lane);
+    }
+    assert(typeof route.title === 'string' && route.title.length > 0, `${route.templateId} title`);
+    assert(typeof route.description === 'string' && route.description.length > 0, `${route.templateId} description`);
+    assert(typeof route.rewardSummary === 'string' && route.rewardSummary.length > 0, `${route.templateId} rewardSummary`);
+    const combined = `${route.title} ${route.description} ${route.rewardSummary} ${route.riskSummary ?? ''}`.toLowerCase();
+    assert(!combined.includes('sprint 3') && !combined.includes('stub'), `${route.templateId} placeholder text`);
+    if (route.stampBonus !== undefined) {
+      assert(Number.isFinite(route.stampBonus), `${route.templateId} stampBonus`);
+    }
+    if (route.redactedWeightDelta !== undefined) {
+      assert(Number.isFinite(route.redactedWeightDelta), `${route.templateId} redactedWeightDelta`);
+    }
+    if (route.quotaModifier !== undefined) {
+      assert(Number.isFinite(route.quotaModifier) && route.quotaModifier > 0, `${route.templateId} quotaModifier`);
+    }
+  }
+  for (const type of ALL_DISPATCH_NODE_TYPES) {
+    assert(seenTypes.has(type), `missing dispatch node type ${type}`);
+  }
+  for (const lane of [0, 1, 2] as const) {
+    assert(earlyByLane.has(lane), `lane ${lane} needs at least one route with minEdition <= 2`);
+  }
+}
+
+export function validateLoadoutCatalog(loadouts: readonly EnginePressLoadoutDef[]): void {
+  assert(loadouts.length > 0, 'need at least 1 loadout');
+  const seen = new Set<string>();
+  for (const def of loadouts) {
+    assert(typeof def.id === 'string' && def.id.length > 0, 'loadout id');
+    assert(!seen.has(def.id), `duplicate loadout ${def.id}`);
+    seen.add(def.id);
+    assert(typeof def.name === 'string' && def.name.length > 0, `${def.id} name`);
+    assert(typeof def.tagline === 'string' && def.tagline.length > 0, `${def.id} tagline`);
+    assert(typeof def.modifierSummary === 'string' && def.modifierSummary.length > 0, `${def.id} modifierSummary`);
+    assert(
+      Number.isInteger(def.leftFingersLost) && def.leftFingersLost >= 0 && def.leftFingersLost <= 5,
+      `${def.id} leftFingersLost`,
+    );
+    assert(
+      Number.isInteger(def.rightFingersLost) && def.rightFingersLost >= 0 && def.rightFingersLost <= 5,
+      `${def.id} rightFingersLost`,
+    );
+    assert(
+      def.startingFingers === 10 - def.leftFingersLost - def.rightFingersLost,
+      `${def.id} startingFingers mismatch`,
+    );
+    assert(
+      Number.isInteger(def.startingClamps) && def.startingClamps >= 1 && def.startingClamps <= MAX_CLAMPS,
+      `${def.id} startingClamps`,
+    );
+    assert(Number.isFinite(def.startingStampsDelta), `${def.id} startingStampsDelta`);
+    assert(Number.isFinite(def.pressureDelta), `${def.id} pressureDelta`);
+    assert(Number.isFinite(def.redactedWeightDelta), `${def.id} redactedWeightDelta`);
+    assert(def.startingSlugId === null || typeof def.startingSlugId === 'string', `${def.id} startingSlugId`);
+    assert(def.startingDieId === null || typeof def.startingDieId === 'string', `${def.id} startingDieId`);
+    assert(typeof def.unlocked === 'boolean', `${def.id} unlocked`);
+  }
+}
+
 const glyphFile = glyphsJson as GlyphCatalogFile;
 const patternFile = patternsJson as PatternCatalogFile;
 const dieFile = diesJson as unknown as DieCatalogFile;
 const quotaFile = quotasJson as unknown as QuotaCatalogFile;
+const decreeFile = decreesJson as unknown as DecreeCatalogFile;
+const livingSlugFile = slugsJson as unknown as LivingSlugCatalogFile;
+const dispatchFile = dispatchJson as unknown as DispatchCatalogFile;
+const loadoutFile = loadoutsJson as unknown as LoadoutCatalogFile;
 
 validateGlyphCatalog(glyphFile.glyphs);
 validatePatternCatalog(patternFile.patterns);
 validateDieCatalog(dieFile.dies);
 validateQuotaCatalog(quotaFile);
+validateDecreeCatalog(decreeFile.decrees);
+validateLivingSlugCatalog(livingSlugFile.slugs);
+validateDispatchCatalog(dispatchFile.routes);
+validateLoadoutCatalog(loadoutFile.loadouts);
 
 export const GLYPH_LIST: readonly GlyphDef[] = glyphFile.glyphs;
 export const PATTERN_LIST: readonly PatternDef[] = patternFile.patterns;
@@ -251,6 +494,50 @@ export const DIE_CATALOG: Readonly<Record<string, DieDef>> = Object.fromEntries(
   DIE_LIST.map((d) => [d.id, d]),
 );
 export const QUOTAS: QuotaCatalogFile = quotaFile;
+
+export const DECREE_LIST: readonly EngineDecreeDef[] = decreeFile.decrees;
+export const DECREE_CATALOG: Readonly<Record<string, EngineDecreeDef>> = Object.fromEntries(
+  DECREE_LIST.map((d) => [d.id, d]),
+);
+
+export const LIVING_SLUG_LIST: readonly EngineLivingSlugDef[] = livingSlugFile.slugs;
+export const LIVING_SLUG_CATALOG: Readonly<Record<string, EngineLivingSlugDef>> = Object.fromEntries(
+  LIVING_SLUG_LIST.map((s) => [s.id, s]),
+);
+
+export const DISPATCH_ROUTE_LIST: readonly DispatchRouteTemplate[] = dispatchFile.routes;
+
+export const PRESS_LOADOUT_LIST: readonly EnginePressLoadoutDef[] = loadoutFile.loadouts;
+export const PRESS_LOADOUT_CATALOG: Readonly<Record<string, EnginePressLoadoutDef>> = Object.fromEntries(
+  PRESS_LOADOUT_LIST.map((l) => [l.id, l]),
+);
+
+// Cross-catalog reference checks
+for (const slug of LIVING_SLUG_LIST) {
+  assert(Boolean(GLYPH_CATALOG[slug.glyphId]), `slug ${slug.id} references unknown glyph ${slug.glyphId}`);
+}
+for (const route of DISPATCH_ROUTE_LIST) {
+  if (route.grantsLivingSlugId) {
+    assert(
+      Boolean(LIVING_SLUG_CATALOG[route.grantsLivingSlugId]),
+      `route ${route.templateId} references unknown slug ${route.grantsLivingSlugId}`,
+    );
+  }
+}
+for (const loadout of PRESS_LOADOUT_LIST) {
+  if (loadout.startingSlugId) {
+    assert(
+      Boolean(LIVING_SLUG_CATALOG[loadout.startingSlugId]),
+      `loadout ${loadout.id} references unknown slug ${loadout.startingSlugId}`,
+    );
+  }
+  if (loadout.startingDieId) {
+    assert(
+      Boolean(DIE_CATALOG[loadout.startingDieId]),
+      `loadout ${loadout.id} references unknown die ${loadout.startingDieId}`,
+    );
+  }
+}
 
 export interface TickerCatalog {
   run_start: string[];
@@ -277,6 +564,10 @@ export interface TickerCatalog {
   shopBuy: string[];
   overtime: string[];
   jamWin: string[];
+  censor_decree: string[];
+  slug_mutated: string[];
+  dispatch_route: string[];
+  loadout_selected: string[];
 }
 
 export interface CylinderUpgradeDef {

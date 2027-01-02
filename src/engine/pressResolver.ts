@@ -11,6 +11,7 @@ import {
   type GlyphDef,
   type GlyphId,
   type GridCoord,
+  type LivingSlugInstance,
   type PatternDef,
   type PatternId,
   type PressCell,
@@ -20,6 +21,7 @@ import {
   type PressRow,
   type PullResult,
   type ScoringPatternHit,
+  type TriggeredEffectLog,
 } from '../contracts/types';
 import {
   BOLT_GLYPH_ID,
@@ -37,6 +39,17 @@ import {
 import type { SeededRng } from './rng';
 
 export const PRESS_CELL_COUNT = PRESS_COLS * PRESS_ROWS;
+
+export interface PressDecreeModifiers {
+  readonly id: string;
+  readonly title: string;
+  readonly redactedWeightDelta?: number;
+  readonly cleanSheetMult?: number;
+  readonly redactedWarningFlatPenalty?: number;
+  readonly fiveCellPatternMult?: number;
+  readonly fourPlusPatternMult?: number;
+  readonly glyphBaseDelta?: Readonly<Record<string, number>>;
+}
 
 export interface ResolvePressPullOptions {
   rng: SeededRng;
@@ -70,6 +83,8 @@ export interface ResolvePressPullOptions {
   boltPullsGrantedThisCycle?: number;
   boltPullCapPerCycle?: number;
   maxHeldColumns?: number;
+  activeDecree?: PressDecreeModifiers | null;
+  activeSlugs?: readonly LivingSlugInstance[];
 }
 
 export const BOLT_PULL_CAP_PER_CYCLE = 2;
@@ -284,6 +299,7 @@ export function detectPatternHits(
     glyphBaseBonus?: Readonly<Record<string, number>>;
     hazardWildFor?: GlyphId | null;
     fingersRemaining?: number;
+    activeDecree?: PressDecreeModifiers | null;
   },
 ): ScoringPatternHit[] {
   const editionMult = options.editionMult ?? 1;
@@ -295,25 +311,42 @@ export function detectPatternHits(
   const glyphBaseBonus = options.glyphBaseBonus ?? {};
   const hazardWildFor = options.hazardWildFor ?? null;
   const fingersRemaining = options.fingersRemaining ?? 10;
+  const activeDecree = options.activeDecree ?? null;
+  const decreeGlyphDelta = activeDecree?.glyphBaseDelta;
 
   const hits: ScoringPatternHit[] = [];
   let idx = 0;
   for (const pattern of patterns) {
+    const effectivePatternMult = activeDecree
+      ? pattern.multiplier *
+        (pattern.cellCount === 5 ? (activeDecree.fiveCellPatternMult ?? 1) : 1) *
+        (pattern.cellCount >= 4 ? (activeDecree.fourPlusPatternMult ?? 1) : 1)
+      : pattern.multiplier;
     for (const shape of pattern.shapes) {
       const resolved = resolveShapeGlyph(grid, shape, hazardWildFor);
       if (!resolved) continue;
       const target = resolved.glyphId;
       if (!shapeMatchesWild(grid, shape, target, hazardWildFor, resolved.pair)) continue;
       const def = glyphs[target] ?? getGlyph(target);
-      let baseValue = def.baseValue + (glyphBaseBonus[target] ?? 0);
+      let baseValue =
+        def.baseValue + (glyphBaseBonus[target] ?? 0) + (decreeGlyphDelta?.[target] ?? 0);
+      if (decreeGlyphDelta && target !== HAZARD_GLYPH_ID && def.kind !== 'hazard') {
+        baseValue = Math.max(1, baseValue);
+      }
       if (target === MANICULE_GLYPH_ID) {
         baseValue = maniculeScaledValue(baseValue, fingersRemaining);
       }
       if (resolved.pair) {
         const ddag = glyphs[DOUBLE_DAGGER_GLYPH_ID] ?? getGlyph(DOUBLE_DAGGER_GLYPH_ID);
-        baseValue = Math.round(((def.baseValue + ddag.baseValue) / 2) * DAGGER_PAIR_MULT);
+        const dagBase = decreeGlyphDelta
+          ? Math.max(1, def.baseValue + (decreeGlyphDelta[target] ?? 0))
+          : def.baseValue;
+        const ddagBase = decreeGlyphDelta
+          ? Math.max(1, ddag.baseValue + (decreeGlyphDelta[DOUBLE_DAGGER_GLYPH_ID] ?? 0))
+          : ddag.baseValue;
+        baseValue = Math.round(((dagBase + ddagBase) / 2) * DAGGER_PAIR_MULT);
       }
-      const score = Math.round(baseValue * glyphMult * pattern.multiplier * editionMult);
+      const score = Math.round(baseValue * glyphMult * effectivePatternMult * editionMult);
       hits.push({
         hitId: `hit_${options.pullIndex}_${idx}`,
         patternId: pattern.id,
@@ -322,7 +355,7 @@ export function detectPatternHits(
         cells: shape,
         glyphBaseValue: baseValue,
         glyphMult,
-        patternMult: pattern.multiplier,
+        patternMult: effectivePatternMult,
         editionMult,
         score,
       });
@@ -376,6 +409,7 @@ export function scorePressGrid(
     glyphBaseBonus?: Readonly<Record<string, number>>;
     hazardWildFor?: GlyphId | null;
     fingersRemaining?: number;
+    activeDecree?: PressDecreeModifiers | null;
   },
 ): ScoredSheet {
   const patternHits = detectPatternHits(grid, options);
@@ -395,20 +429,36 @@ export function scorePressGrid(
   };
 }
 
+function hitContainsCell(hit: ScoringPatternHit, coord: GridCoord): boolean {
+  return hit.cells.some((c) => c.col === coord.col && c.row === coord.row);
+}
+
 function buildCells(
   grid: PressGrid,
   forced: Set<string>,
   heldColumns: readonly boolean[] = [false, false, false, false, false],
+  activeSlugs?: readonly LivingSlugInstance[],
 ): PressCell[] {
+  const slugByCoord = new Map<string, LivingSlugInstance['slugId']>();
+  if (activeSlugs && activeSlugs.length > 0) {
+    for (const slug of activeSlugs) {
+      if (slug.cell) {
+        slugByCoord.set(`${slug.cell.col},${slug.cell.row}`, slug.slugId);
+      }
+    }
+  }
   const cells: PressCell[] = [];
   for (let col = 0; col < PRESS_COLS; col += 1) {
     for (let row = 0; row < PRESS_ROWS; row += 1) {
+      const key = `${col},${row}`;
+      const livingSlugId = slugByCoord.get(key);
       cells.push({
         col: col as PressCol,
         row: row as PressRow,
         glyphId: grid[col][row],
-        forcedByPressure: forced.has(`${col},${row}`),
+        forcedByPressure: forced.has(key),
         lockedByHold: Boolean(heldColumns[col]),
+        ...(livingSlugId ? { livingSlugId } : {}),
       });
     }
   }
@@ -424,7 +474,10 @@ export function resolvePressPull(options: ResolvePressPullOptions): PullResult {
   const consecutiveHitsBefore = options.consecutiveHits ?? 0;
   const pityValveBonus = computePityBonus(options.consecutiveMisses);
   const pressureApplied = Math.max(0, options.pressure) + pityValveBonus;
-  const redactedWeightBonus = options.redactedWeightBonus ?? 0;
+  const activeDecree = options.activeDecree ?? null;
+  const activeSlugs = options.activeSlugs ?? [];
+  const redactedWeightBonus =
+    (options.redactedWeightBonus ?? 0) + (activeDecree?.redactedWeightDelta ?? 0);
 
   const jamChance = options.leverJamChance ?? 0;
   if (jamChance > 0 && options.rng.next() < jamChance) {
@@ -442,7 +495,7 @@ export function resolvePressPull(options: ResolvePressPullOptions): PullResult {
       pullIndex: options.pullIndex,
       seedStep: options.rng.seedStep,
       grid: jamGrid,
-      cells: buildCells(jamGrid, new Set(), options.heldColumns),
+      cells: buildCells(jamGrid, new Set(), options.heldColumns, activeSlugs),
       pressureApplied: 0,
       pityValveBonus,
       pressureTargetGlyphId: null,
@@ -488,6 +541,19 @@ export function resolvePressPull(options: ResolvePressPullOptions): PullResult {
     forced = applyPressure(cols, pressureApplied, pressureTargetGlyphId, options.rng, heldColumns);
   }
 
+  if (activeSlugs.length > 0) {
+    for (const slug of activeSlugs) {
+      if (
+        slug.slugId === 'slug_blank_lead' &&
+        !slug.angered &&
+        slug.cell &&
+        !heldColumns[slug.cell.col]
+      ) {
+        cols[slug.cell.col][slug.cell.row] = MANICULE_GLYPH_ID;
+      }
+    }
+  }
+
   const grid = toPressGrid(cols);
   const scored = scorePressGrid(grid, {
     pullIndex: options.pullIndex,
@@ -498,24 +564,108 @@ export function resolvePressPull(options: ResolvePressPullOptions): PullResult {
     glyphBaseBonus: options.glyphBaseBonus,
     hazardWildFor: options.hazardWildFor,
     fingersRemaining: options.fingersRemaining,
+    activeDecree,
   });
 
   const bypassed = Boolean(options.blackoutBypassDieId) && scored.triggeredBlackout;
   const wipe = scored.triggeredBlackout && !bypassed;
   const unbanked = options.unbankedImpressions ?? 0;
-  const totalImpressions = wipe ? 0 : scored.rawImpressions;
+
+  let patternHits = scored.patternHits;
+  const triggeredEffects: TriggeredEffectLog[] = [];
+  let flatSlugBonus = 0;
+
+  if (!wipe && activeSlugs.length > 0) {
+    for (const slug of activeSlugs) {
+      const slugCell = slug.cell;
+      if (!slugCell) continue;
+      if (slug.slugId === 'slug_proofreader') {
+        const mult = slug.angered ? 0.8 : 1.25;
+        let affectedCount = 0;
+        patternHits = patternHits.map((hit) => {
+          if (hitContainsCell(hit, slugCell)) {
+            affectedCount += 1;
+            return { ...hit, score: Math.round(hit.score * mult) };
+          }
+          return hit;
+        });
+        if (affectedCount > 0) {
+          triggeredEffects.push({
+            sourceType: 'living_slug',
+            sourceId: slug.slugId,
+            label: slug.def.name,
+            deltaDescription: `x${mult} on ${affectedCount} line(s)`,
+          });
+        }
+      } else if (slug.slugId === 'slug_seditious_amp') {
+        if (!slug.angered && patternHits.some((hit) => hitContainsCell(hit, slugCell))) {
+          flatSlugBonus += 6;
+          triggeredEffects.push({
+            sourceType: 'living_slug',
+            sourceId: slug.slugId,
+            label: slug.def.name,
+            deltaDescription: '+6 IMP',
+          });
+        }
+      } else if (slug.slugId === 'slug_blank_lead') {
+        if (!slug.angered && patternHits.some((hit) => hitContainsCell(hit, slugCell))) {
+          flatSlugBonus += 4;
+          triggeredEffects.push({
+            sourceType: 'living_slug',
+            sourceId: slug.slugId,
+            label: slug.def.name,
+            deltaDescription: '+4 IMP',
+          });
+        }
+      }
+    }
+  }
+
+  let totalImpressions = wipe ? 0 : scored.rawImpressions;
+  if (!wipe && (activeSlugs.length > 0 || activeDecree)) {
+    const adjustedPatternSum =
+      activeSlugs.length > 0
+        ? patternHits.reduce((sum, hit) => sum + hit.score, 0)
+        : scored.rawImpressions;
+    totalImpressions = adjustedPatternSum + flatSlugBonus;
+    if (activeDecree) {
+      const cleanSheetMult = activeDecree.cleanSheetMult ?? 1;
+      if (scored.redactedCount === 0 && cleanSheetMult !== 1 && scored.rawImpressions > 0) {
+        totalImpressions = Math.round(totalImpressions * cleanSheetMult);
+        const pct = Math.round((cleanSheetMult - 1) * 100);
+        triggeredEffects.push({
+          sourceType: 'etching',
+          sourceId: activeDecree.id,
+          label: activeDecree.title,
+          deltaDescription: `${pct >= 0 ? '+' : ''}${pct}% clean sheet`,
+        });
+      }
+      const warnPenalty = activeDecree.redactedWarningFlatPenalty ?? 0;
+      if (scored.redactedWarning && warnPenalty > 0) {
+        totalImpressions = Math.max(0, totalImpressions - warnPenalty);
+        triggeredEffects.push({
+          sourceType: 'etching',
+          sourceId: activeDecree.id,
+          label: activeDecree.title,
+          deltaDescription: `-${warnPenalty} IMP (redacted warning)`,
+        });
+      }
+    }
+    totalImpressions = Math.max(0, totalImpressions);
+  }
+
   const impressionsBurned = wipe ? unbanked + scored.rawImpressions : 0;
   const boltCap = options.boltPullCapPerCycle ?? BOLT_PULL_CAP_PER_CYCLE;
   const boltUsed = options.boltPullsGrantedThisCycle ?? 0;
   const boltInWinningLine =
     !wipe &&
-    scored.patternHits.some((hit) =>
+    patternHits.some((hit) =>
       hit.cells.some((cell) => grid[cell.col][cell.row] === BOLT_GLYPH_ID),
     );
   const boltPull = boltInWinningLine && boltUsed < boltCap ? 1 : 0;
   const bonusPullsGranted = (bypassed ? (options.bonusPullsOnBypass ?? 0) : 0) + boltPull;
 
-  const hit = scored.patternHits.length > 0;
+  const hit = patternHits.length > 0;
   const consecutiveMisses = hit ? 0 : options.consecutiveMisses + 1;
   const consecutiveHits = hit ? consecutiveHitsBefore + 1 : 0;
   const nearMissPatterns = detectNearMisses(grid, patterns);
@@ -526,13 +676,13 @@ export function resolvePressPull(options: ResolvePressPullOptions): PullResult {
     pullIndex: options.pullIndex,
     seedStep: options.rng.seedStep,
     grid,
-    cells: buildCells(grid, forced, heldColumns),
+    cells: buildCells(grid, forced, heldColumns, activeSlugs),
     pressureApplied,
     pityValveBonus,
     pressureTargetGlyphId,
     nearMissPatterns,
     column5SlowRoll,
-    patternHits: scored.patternHits,
+    patternHits,
     totalImpressions,
     redactedCount: scored.redactedCount,
     redactedWarning: scored.redactedWarning,
@@ -544,7 +694,7 @@ export function resolvePressPull(options: ResolvePressPullOptions): PullResult {
     consecutiveMisses,
     consecutiveHits,
     leverJammed: false,
-    triggeredEffects: [],
+    triggeredEffects,
     tickerMessages: [],
   };
 }
