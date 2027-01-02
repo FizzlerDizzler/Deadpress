@@ -1147,7 +1147,11 @@ namespace Deadpress.Tests.EditMode
                     DrivePullsUntilPhaseChanges(controller, 6);
                     if (controller.Phase == RunPhase.CycleSelect && controller.CycleNumber == 2)
                     {
-                        Assert.AreEqual(4, controller.GetSnapshot().BrassStamps);
+                        int expectedStamps = controller.GetSnapshot().ActiveDirective != null
+                            && controller.GetSnapshot().ActiveDirective.ClaimedSide == SubDeskClauseSide.Bureau
+                            ? 6
+                            : 4;
+                        Assert.AreEqual(expectedStamps, controller.GetSnapshot().BrassStamps);
                         foundShortPass = true;
                     }
                 }

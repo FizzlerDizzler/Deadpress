@@ -27,7 +27,11 @@ namespace Deadpress.Presentation
         ShiftLoadoutPlaque = 19,
         EndlessOvertimeLever = 20,
         ColumnBlessingButton = 21,
-        DualGraftTarget = 22
+        DualGraftTarget = 22,
+        IndexingRatchetPin = 23,
+        CrucibleMatrixFile = 24,
+        CrucibleTemperButton = 25,
+        SubDeskWireSlip = 26
     }
 
     /// <summary>
@@ -47,6 +51,7 @@ namespace Deadpress.Presentation
         public int fuseSlotIndex = -1;
         public ShiftLoadoutId loadoutId = ShiftLoadoutId.NightDeskStandard;
         public ColumnBlessingKind blessingKind = ColumnBlessingKind.None;
+        public DrumCellTemperKind temperKind = DrumCellTemperKind.None;
         public string hoverTitle = string.Empty;
         public string hoverDetail = string.Empty;
     }

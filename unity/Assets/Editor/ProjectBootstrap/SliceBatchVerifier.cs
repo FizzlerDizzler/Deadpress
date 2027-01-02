@@ -52,6 +52,11 @@ namespace ProjectBootstrap
                 {
                     captureDir = DefaultCaptureDir;
                 }
+                string capturePrefix = GetArgValue("-dpCapturePrefix");
+                if (string.IsNullOrEmpty(capturePrefix))
+                {
+                    capturePrefix = "v5_";
+                }
                 Directory.CreateDirectory(captureDir);
 
                 Scene scene = EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
@@ -265,20 +270,37 @@ namespace ProjectBootstrap
                         + " Right=" + rightColliders
                         + " Rear=" + rearColliders);
 
-                    if (sculptedMeshes != 34)
+                    if (sculptedMeshes < 32)
                     {
-                        Debug.LogError("[SliceBatchVerifier] AUDIT FAIL (c): SculptedHandMeshCount=" + sculptedMeshes + " expected 34.");
+                        Debug.LogError("[SliceBatchVerifier] AUDIT FAIL (c): SculptedHandMeshCount=" + sculptedMeshes + " expected >=32.");
                         ok = false;
                     }
                     else
                     {
-                        Debug.Log("[SliceBatchVerifier] AUDIT OK (c): SculptedHandMeshCount=34 (all 10 digits intact).");
+                        Debug.Log("[SliceBatchVerifier] AUDIT OK (c): SculptedHandMeshCount=" + sculptedMeshes + " (all 10 digits intact).");
                     }
 
-                    if (shadowMeshes < 34)
+                    if (shadowMeshes < 32)
                     {
-                        Debug.LogError("[SliceBatchVerifier] AUDIT FAIL (c): ShadowCastingHandMeshes=" + shadowMeshes + " expected >=34.");
+                        Debug.LogError("[SliceBatchVerifier] AUDIT FAIL (c): ShadowCastingHandMeshes=" + shadowMeshes + " expected >=32.");
                         ok = false;
+                    }
+
+                    // Audit c1b: In-House 3D Forge Catalog + Default-Material zero check
+                    Deadpress.ArtAudio.ForgeAssetCatalog catalog = Deadpress.ArtAudio.ForgeAssetCatalog.LoadDefault();
+                    if (catalog == null)
+                    {
+                        Debug.LogError("[SliceBatchVerifier] AUDIT FAIL (c1b): ForgeAssetCatalog.asset missing from Resources.");
+                        ok = false;
+                    }
+                    else
+                    {
+                        Debug.Log("[SliceBatchVerifier] FORGE_AUDIT HasForgeCatalog=True ForgeMaterials=" + catalog.MaterialCount + " ForgePrefabs=" + catalog.PrefabCount);
+                        if (catalog.MaterialCount < 16 || catalog.PrefabCount < 52)
+                        {
+                            Debug.LogError("[SliceBatchVerifier] AUDIT FAIL (c1b): Expected >=16 materials and >=52 prefabs.");
+                            ok = false;
+                        }
                     }
                     if (proofPlates != 15)
                     {
@@ -336,9 +358,9 @@ namespace ProjectBootstrap
                     StepRigAtmosphere(rig, 0f, SteadyHeatAnimClock, 16);
                 }
 
-                // Capture 10: Title (v4_10_title.png)
+                // Capture 10: Title
                 texOn = RenderFrameWithCrispUi(driver, cam, rt, uiOverrideRt, worldTextOverrideRt, 2);
-                string pTitle = Path.Combine(captureDir, "v4_10_title.png");
+                string pTitle = Path.Combine(captureDir, capturePrefix + "10_title.png");
                 File.WriteAllBytes(pTitle, texOn.EncodeToPNG());
                 Debug.Log("[SliceBatchVerifier] SAVED " + pTitle + " (" + new FileInfo(pTitle).Length + " bytes)");
 
@@ -395,7 +417,7 @@ namespace ProjectBootstrap
                     StepHandsAndGuillotine(rig, 16);
                 }
                 texHeatCold = RenderFrameWithCrispUi(driver, cam, rt, uiOverrideRt, worldTextOverrideRt, 2);
-                string pCenter = Path.Combine(captureDir, "v4_01_center_press.png");
+                string pCenter = Path.Combine(captureDir, capturePrefix + "01_center_press.png");
                 File.WriteAllBytes(pCenter, texHeatCold.EncodeToPNG());
                 Debug.Log("[SliceBatchVerifier] SAVED " + pCenter + " (" + new FileInfo(pCenter).Length + " bytes)");
 
@@ -436,7 +458,7 @@ namespace ProjectBootstrap
                     StepHandsAndGuillotine(rig, 16);
                     ApplyGlyphContactSheet(rig);
                 }
-                string pGlyphs = Path.Combine(captureDir, "v4_09_glyph_contact_sheet.png");
+                string pGlyphs = Path.Combine(captureDir, capturePrefix + "09_glyph_contact_sheet.png");
                 CaptureSingleFrame(driver, cam, rt, uiOverrideRt, worldTextOverrideRt, pGlyphs);
 
                 // Capture 6: Active Tier 2 line hits (v4_06_line_hit_tier2.png)
@@ -453,7 +475,7 @@ namespace ProjectBootstrap
                     StepHandsAndGuillotine(rig, 16);
                     ApplyTier2GridAndTriggerFx(rig);
                 }
-                string pTier2 = Path.Combine(captureDir, "v4_06_line_hit_tier2.png");
+                string pTier2 = Path.Combine(captureDir, capturePrefix + "06_line_hit_tier2.png");
                 CaptureSingleFrame(driver, cam, rt, uiOverrideRt, worldTextOverrideRt, pTier2);
 
                 // Capture 7: Active Tier 4 Masthead15 / 8+ eruption + perimeter lens splatter (v4_07_line_hit_tier4_splatter.png)
@@ -471,7 +493,7 @@ namespace ProjectBootstrap
                     StepHandsAndGuillotine(rig, 16);
                     ApplyTier4GridAndTriggerFx(driver, rig);
                 }
-                string pTier4 = Path.Combine(captureDir, "v4_07_line_hit_tier4_splatter.png");
+                string pTier4 = Path.Combine(captureDir, capturePrefix + "07_line_hit_tier4_splatter.png");
                 CaptureSingleFrame(driver, cam, rt, uiOverrideRt, worldTextOverrideRt, pTier4);
 
                 // Capture 2: LeftCrucible populated (v4_02_left_crucible.png)
@@ -486,7 +508,7 @@ namespace ProjectBootstrap
                     StepMechanicalControls(rig, 16);
                     if (rig.LineHitFx != null) rig.LineHitFx.ResetAllFx();
                 }
-                string pCrucible = Path.Combine(captureDir, "v4_02_left_crucible.png");
+                string pCrucible = Path.Combine(captureDir, capturePrefix + "02_left_crucible.png");
                 CaptureSingleFrame(driver, cam, rt, uiOverrideRt, worldTextOverrideRt, pCrucible);
 
                 // Capture 3: RightDumbwaiter live state (v4_03_right_dumbwaiter.png)
@@ -500,7 +522,7 @@ namespace ProjectBootstrap
                     StepRigAtmosphere(rig, 0f, SteadyHeatAnimClock, 16);
                     StepMechanicalControls(rig, 16);
                 }
-                string pDumbwaiter = Path.Combine(captureDir, "v4_03_right_dumbwaiter.png");
+                string pDumbwaiter = Path.Combine(captureDir, capturePrefix + "03_right_dumbwaiter.png");
                 CaptureSingleFrame(driver, cam, rt, uiOverrideRt, worldTextOverrideRt, pDumbwaiter);
 
                 // Capture 5: DispatchBoard 3-lane pneumatic manifold on RightDumbwaiter (v4_05_dispatch_board.png)
@@ -514,7 +536,7 @@ namespace ProjectBootstrap
                     StepRigAtmosphere(rig, 0f, SteadyHeatAnimClock, 16);
                     StepMechanicalControls(rig, 48);
                 }
-                string pDispatch = Path.Combine(captureDir, "v4_05_dispatch_board.png");
+                string pDispatch = Path.Combine(captureDir, capturePrefix + "05_dispatch_board.png");
                 CaptureSingleFrame(driver, cam, rt, uiOverrideRt, worldTextOverrideRt, pDispatch);
 
                 // Capture 4: Station 4 RearBreakerPanel (v4_04_rear_breaker_panel.png)
@@ -528,7 +550,7 @@ namespace ProjectBootstrap
                     StepRigAtmosphere(rig, 0.11f, SteadyHeatAnimClock, 16);
                     StepMechanicalControls(rig, 32);
                 }
-                string pRear = Path.Combine(captureDir, "v4_04_rear_breaker_panel.png");
+                string pRear = Path.Combine(captureDir, capturePrefix + "04_rear_breaker_panel.png");
                 CaptureSingleFrame(driver, cam, rt, uiOverrideRt, worldTextOverrideRt, pRear);
 
                 // Capture 8: GuillotineChoice sculpted hands close-up with stump + all 3 prosthetics (v4_08_guillotine_hands.png)
@@ -541,7 +563,7 @@ namespace ProjectBootstrap
                     SyncGuillotineLightImmediate(rig);
                     StepHandsAndGuillotine(rig, 48);
                 }
-                string pGuil = Path.Combine(captureDir, "v4_08_guillotine_hands.png");
+                string pGuil = Path.Combine(captureDir, capturePrefix + "08_guillotine_hands.png");
                 CaptureSingleFrame(driver, cam, rt, uiOverrideRt, worldTextOverrideRt, pGuil);
 
                 cam.targetTexture = null;

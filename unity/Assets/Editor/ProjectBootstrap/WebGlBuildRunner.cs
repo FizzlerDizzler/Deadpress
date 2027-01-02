@@ -72,6 +72,15 @@ namespace ProjectBootstrap
                 enableAlphaClip: true);
 
             CreateOrUpdateKeeper(
+                ShaderKeepersFolder + "/KeepLitFullPbr.mat",
+                litShader,
+                normalMap: flatNormal,
+                enableNormalMap: true,
+                enableEmission: true,
+                enableAlphaClip: false,
+                enableFullPbr: true);
+
+            CreateOrUpdateKeeper(
                 ShaderKeepersFolder + "/KeepUnlit.mat",
                 unlitShader,
                 normalMap: null,
@@ -240,7 +249,8 @@ namespace ProjectBootstrap
             Texture2D normalMap,
             bool enableNormalMap,
             bool enableEmission,
-            bool enableAlphaClip)
+            bool enableAlphaClip,
+            bool enableFullPbr = false)
         {
             Material mat = AssetDatabase.LoadAssetAtPath<Material>(assetPath);
             bool isNew = mat == null;
@@ -282,6 +292,23 @@ namespace ProjectBootstrap
                 mat.SetColor(PropEmissionColor, Color.black);
                 mat.DisableKeyword("_EMISSION");
                 mat.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+            }
+
+            if (enableFullPbr)
+            {
+                Texture2D msSample = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Art/Generated/Textures/PittedIron_MetallicSmoothness.png");
+                Texture2D aoSample = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Art/Generated/Textures/PittedIron_AO.png");
+                if (msSample != null) mat.SetTexture("_MetallicGlossMap", msSample);
+                if (aoSample != null) mat.SetTexture("_OcclusionMap", aoSample);
+                mat.SetFloat("_Smoothness", 1f);
+                mat.SetFloat("_OcclusionStrength", 0.72f);
+                mat.EnableKeyword("_METALLICSPECGLOSSMAP");
+                mat.EnableKeyword("_OCCLUSIONMAP");
+            }
+            else
+            {
+                mat.DisableKeyword("_METALLICSPECGLOSSMAP");
+                mat.DisableKeyword("_OCCLUSIONMAP");
             }
 
             if (enableAlphaClip)

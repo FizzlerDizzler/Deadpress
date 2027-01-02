@@ -1,3 +1,4 @@
+using System.IO;
 using Deadpress.ArtAudio;
 using Deadpress.Core;
 using Deadpress.Rendering;
@@ -26,6 +27,7 @@ namespace Deadpress.Presentation
         private bool _isPaused;
         private bool _chopInFlight;
         private bool _isMuted;
+        private bool _useFixedSeed;
         private float _savedMusicVol = 0.55f;
         private float _savedSfxVol = 0.85f;
         private float _effectiveHeat01;
@@ -320,6 +322,7 @@ namespace Deadpress.Presentation
 
             _textures = new ProceduralNoirTextures((int)defaultSeed);
             _controller = new VerticalSliceRunController();
+            LoadOperatorMemorialFromDisk();
 
             if (bunkerAudio != null)
             {
@@ -372,6 +375,10 @@ namespace Deadpress.Presentation
                 _controller.DispatchRouteChosen += OnDispatchRouteChosen;
                 _controller.LivingSlugAcquired += OnLivingSlugAcquired;
                 _controller.BreakerFuseSlotted += OnBreakerFuseSlotted;
+                _controller.BreakerShortCircuited += OnBreakerShortCircuited;
+                _controller.IndexingRatchetNudged += OnIndexingRatchetNudged;
+                _controller.WireDirectiveFulfilled += OnWireDirectiveFulfilled;
+                _controller.OperatorMemorialRecorded += OnOperatorMemorialRecorded;
                 _controller.TrueEndingTriggered += OnTrueEndingTriggered;
             }
 
@@ -407,6 +414,7 @@ namespace Deadpress.Presentation
                 hud.LoadoutSelected += OnLoadoutSelected;
                 hud.EndlessOvertimeClicked += OnEndlessOvertimeClicked;
                 hud.SundryClicked += OnSundryClicked;
+                hud.SeedModeToggled += OnSeedModeToggled;
             }
         }
 
@@ -428,6 +436,10 @@ namespace Deadpress.Presentation
                 _controller.DispatchRouteChosen -= OnDispatchRouteChosen;
                 _controller.LivingSlugAcquired -= OnLivingSlugAcquired;
                 _controller.BreakerFuseSlotted -= OnBreakerFuseSlotted;
+                _controller.BreakerShortCircuited -= OnBreakerShortCircuited;
+                _controller.IndexingRatchetNudged -= OnIndexingRatchetNudged;
+                _controller.WireDirectiveFulfilled -= OnWireDirectiveFulfilled;
+                _controller.OperatorMemorialRecorded -= OnOperatorMemorialRecorded;
                 _controller.TrueEndingTriggered -= OnTrueEndingTriggered;
             }
 
@@ -463,6 +475,7 @@ namespace Deadpress.Presentation
                 hud.LoadoutSelected -= OnLoadoutSelected;
                 hud.EndlessOvertimeClicked -= OnEndlessOvertimeClicked;
                 hud.SundryClicked -= OnSundryClicked;
+                hud.SeedModeToggled -= OnSeedModeToggled;
             }
         }
 
@@ -523,7 +536,71 @@ namespace Deadpress.Presentation
 
         private void OnBeginShiftClicked()
         {
-            StartRunImmediate(defaultSeed);
+            StartRunImmediate(_useFixedSeed ? defaultSeed : GenerateFreshRunSeed());
+        }
+
+        private void OnSeedModeToggled()
+        {
+            _useFixedSeed = !_useFixedSeed;
+            if (bunkerAudio != null)
+            {
+                bunkerAudio.PlayClampClick(_useFixedSeed);
+            }
+            if (hud != null)
+            {
+                hud.SetSeedToggleState(_useFixedSeed, defaultSeed);
+            }
+        }
+
+        private static uint GenerateFreshRunSeed()
+        {
+            long ticks = System.DateTime.UtcNow.Ticks;
+            uint raw = unchecked((uint)(ticks ^ (ticks >> 32) ^ (uint)System.Guid.NewGuid().GetHashCode()));
+            return raw == 0u ? 1924u : raw;
+        }
+
+        private static string GetMemorialPath()
+        {
+            return Path.Combine(Application.persistentDataPath, "deadpress_prior_operator.txt");
+        }
+
+        private static void LoadOperatorMemorialFromDisk()
+        {
+            try
+            {
+                string path = GetMemorialPath();
+                if (!File.Exists(path)) return;
+                string line = File.ReadAllText(path);
+                if (OperatorMemorialStore.TryParseTabLine(line, out OperatorMemorialRecord rec))
+                {
+                    OperatorMemorialStore.CurrentUnclaimed = rec;
+                }
+            }
+            catch
+            {
+                // Non-fatal on restricted WebGL/batchmode file systems.
+            }
+        }
+
+        private static void SaveOperatorMemorialToDisk()
+        {
+            try
+            {
+                string path = GetMemorialPath();
+                string line = OperatorMemorialStore.SerializeToTabLine(OperatorMemorialStore.CurrentUnclaimed);
+                if (string.IsNullOrEmpty(line))
+                {
+                    if (File.Exists(path)) File.Delete(path);
+                }
+                else
+                {
+                    File.WriteAllText(path, line);
+                }
+            }
+            catch
+            {
+                // Non-fatal on restricted WebGL/batchmode file systems.
+            }
         }
 
         private void OnMuteClicked()
@@ -667,7 +744,7 @@ namespace Deadpress.Presentation
             }
             if (_controller.Phase == RunPhase.Title)
             {
-                StartRunImmediate(defaultSeed);
+                StartRunImmediate(_useFixedSeed ? defaultSeed : GenerateFreshRunSeed());
                 return;
             }
             if (_controller.Phase == RunPhase.EditionCleared)
@@ -926,6 +1003,31 @@ namespace Deadpress.Presentation
 
                 case InteractableKind.DualGraftTarget:
                     TryDualGraftOnColumn(marker.columnIndex);
+                    break;
+
+                case InteractableKind.IndexingRatchetPin:
+                    _controller.NudgeColumnIndex(marker.columnIndex);
+                    break;
+
+                case InteractableKind.CrucibleMatrixFile:
+                    if (_controller.ShaveDrumMatrix(_selectedCrucibleColumn) && bunkerAudio != null)
+                    {
+                        bunkerAudio.PlayMatrixFileScrape();
+                    }
+                    break;
+
+                case InteractableKind.CrucibleTemperButton:
+                    if (_controller.TemperDrumCell(_selectedCrucibleColumn, marker.temperKind) && bunkerAudio != null)
+                    {
+                        bunkerAudio.PlayTemperSizzle();
+                    }
+                    break;
+
+                case InteractableKind.SubDeskWireSlip:
+                    if (bunkerAudio != null)
+                    {
+                        bunkerAudio.PlayStampConfirm();
+                    }
                     break;
             }
         }
@@ -1357,10 +1459,52 @@ namespace Deadpress.Presentation
 
         private void OnDispatchRouteChosen(DispatchNodeOffer offer)
         {
+            if (offer != null && offer.MemorialHeirloom != null)
+            {
+                SaveOperatorMemorialToDisk();
+            }
             if (bunkerAudio != null)
             {
                 bunkerAudio.PlayDispatchVacuumWhoosh();
             }
+        }
+
+        private void OnBreakerShortCircuited()
+        {
+            BunkerDitherRendererFeature.RedFlash = Mathf.Max(BunkerDitherRendererFeature.RedFlash, 0.72f);
+            if (rig != null)
+            {
+                rig.AddShake(0.08f);
+            }
+            if (bunkerAudio != null)
+            {
+                bunkerAudio.PlayBreakerShortCircuitSpark();
+            }
+        }
+
+        private void OnIndexingRatchetNudged(int col, int gained)
+        {
+            if (rig != null)
+            {
+                rig.AddShake(0.025f);
+            }
+            if (bunkerAudio != null)
+            {
+                bunkerAudio.PlayIndexingRatchetClick();
+            }
+        }
+
+        private void OnWireDirectiveFulfilled(SubDeskClauseSide side)
+        {
+            if (bunkerAudio != null)
+            {
+                bunkerAudio.PlayWireDirectiveStamp(side == SubDeskClauseSide.Underground);
+            }
+        }
+
+        private void OnOperatorMemorialRecorded(OperatorMemorialRecord rec)
+        {
+            SaveOperatorMemorialToDisk();
         }
 
         private void OnLivingSlugAcquired(LivingSlugInstance slug)

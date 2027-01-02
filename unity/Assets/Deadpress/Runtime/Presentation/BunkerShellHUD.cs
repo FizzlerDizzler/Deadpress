@@ -67,6 +67,7 @@ namespace Deadpress.Presentation
 
         // Title controls
         private TextMeshProUGUI _titleMuteLabel;
+        private TextMeshProUGUI _titleSeedLabel;
         private Button[] _titleLoadoutButtons;
         private Image[] _titleLoadoutFills;
         private TextMeshProUGUI[] _titleLoadoutLabels;
@@ -126,6 +127,7 @@ namespace Deadpress.Presentation
 
         public event Action BeginShiftClicked;
         public event Action MuteClicked;
+        public event Action SeedModeToggled;
         public event Action PauseClicked;
         public event Action ResumeClicked;
         public event Action RestartClicked;
@@ -525,6 +527,14 @@ namespace Deadpress.Presentation
             }
         }
 
+        public void SetSeedToggleState(bool fixedSeed, uint defaultSeed)
+        {
+            if (_titleSeedLabel != null)
+            {
+                _titleSeedLabel.text = fixedSeed ? ("SEED: #" + defaultSeed) : "SEED: RANDOM";
+            }
+        }
+
         public void SetAudioSliderValues(float musicVol, float sfxVol)
         {
             if (_musicSlider != null)
@@ -755,12 +765,22 @@ namespace Deadpress.Presentation
 
                 int fRecEnd = snap.BreakerState != null ? snap.BreakerState.FusesRecovered : 0;
                 int slugCount = snap.ActiveSlugs != null ? snap.ActiveSlugs.Count : 0;
+                RunLedgerSummary l = snap.RunLedger;
+                int dieBonus = l != null ? l.DieAndTemperBonusImpressions : 0;
+                int boBurned = l != null ? l.ImpressionsBurnedByBlackouts : 0;
+                int jams = l != null ? l.PullsLostToJams : 0;
+                int nudges = l != null ? l.IndexingNudgesUsed : 0;
+                int shaves = l != null ? l.MatrixShavesApplied : 0;
+                int tempers = l != null ? l.CellsTempered : 0;
+                int dirs = l != null ? (l.BureauDirectivesClaimed + l.UndergroundDirectivesClaimed) : 0;
+                string topContrib = l != null ? l.TopContributorSummary : "Standard Press Lines";
                 _endedStatsText.text =
-                    "ACT / EDITION:  ACT " + snap.ActNumber + "  |  ED " + snap.EditionNumber + " / " + snap.TotalEditions + "\n"
-                    + "FUSES / SLUGS:  " + fRecEnd + "/3  |  " + slugCount + " LIVING SLUGS\n"
-                    + "IMPRESSIONS:    " + snap.TotalCurrentImpressions + "  (BEST PULL " + snap.BestPullScore + ")\n"
-                    + "FINGERS LOST:   " + snap.TotalSeveredDigits + " / " + PressConstants.TotalDigits + "\n"
-                    + "PEAK BLOOD-INK: x" + snap.BloodInkMult.ToString("0.00");
+                    "SEED #" + snap.Seed + "  |  ACT " + snap.ActNumber + "  |  ED " + snap.EditionNumber + "/" + snap.TotalEditions + "  |  FUSES " + fRecEnd + "/3\n"
+                    + "IMPRESSIONS: " + snap.TotalCurrentImpressions + "  (BEST " + snap.BestPullScore + ", DIE/TEMP +" + dieBonus + ")\n"
+                    + "HAZARDS: " + boBurned + " BURNED  |  " + jams + " JAMS  |  " + nudges + " RATCHETS\n"
+                    + "CRAFT: " + shaves + " SHAVES  |  " + tempers + " TEMPERS  |  " + dirs + " WIRES  |  " + slugCount + " SLUGS\n"
+                    + "FLESH: " + snap.TotalSeveredDigits + "/" + PressConstants.TotalDigits + " LOST  |  PEAK BI x" + snap.BloodInkMult.ToString("0.00") + "\n"
+                    + "TOP HIT: " + topContrib.ToUpperInvariant();
 
                 if (_endlessOvertimeButton != null)
                 {
@@ -769,8 +789,8 @@ namespace Deadpress.Presentation
                 if (_playAgainButton != null)
                 {
                     RectTransform paRt = _playAgainButton.GetComponent<RectTransform>();
-                    paRt.anchoredPosition = victory ? new Vector2(-148f, -142f) : new Vector2(0f, -142f);
-                    paRt.sizeDelta = victory ? new Vector2(268f, 58f) : new Vector2(360f, 58f);
+                    paRt.anchoredPosition = victory ? new Vector2(-148f, -176f) : new Vector2(0f, -176f);
+                    paRt.sizeDelta = victory ? new Vector2(268f, 56f) : new Vector2(360f, 56f);
                 }
             }
         }
@@ -1083,21 +1103,35 @@ namespace Deadpress.Presentation
                 "BeginShiftButton",
                 "BEGIN SHIFT",
                 28f,
-                new Vector2(-115f, -6f),
-                new Vector2(360f, 52f),
+                new Vector2(-205f, -6f),
+                new Vector2(310f, 52f),
                 DeadpressPalette.DarkBrass,
                 DeadpressPalette.LampHot,
                 DeadpressPalette.TarnishedBrass,
                 4f);
             beginBtn.onClick.AddListener(() => { BeginShiftClicked?.Invoke(); });
 
+            Button seedBtn = CreateStyledButton(
+                bottomBand,
+                "TitleSeedButton",
+                "SEED: RANDOM",
+                20f,
+                new Vector2(68f, -6f),
+                new Vector2(204f, 52f),
+                DeadpressPalette.PittedIron,
+                DeadpressPalette.AgedNewsprint,
+                DeadpressPalette.TarnishedBrass,
+                4f,
+                out _titleSeedLabel);
+            seedBtn.onClick.AddListener(() => { SeedModeToggled?.Invoke(); });
+
             Button muteBtn = CreateStyledButton(
                 bottomBand,
                 "TitleMuteButton",
                 "SOUND: ON",
-                22f,
-                new Vector2(215f, -6f),
-                new Vector2(200f, 52f),
+                20f,
+                new Vector2(288f, -6f),
+                new Vector2(196f, 52f),
                 DeadpressPalette.PittedIron,
                 DeadpressPalette.AgedNewsprint,
                 DeadpressPalette.TarnishedBrass,
@@ -1481,22 +1515,22 @@ namespace Deadpress.Presentation
                 new Vector2(0.5f, 0.5f),
                 new Vector2(0.5f, 0.5f),
                 Vector2.zero,
-                new Vector2(680f, 420f),
+                new Vector2(780f, 480f),
                 DeadpressPalette.CharcoalIron,
                 DeadpressPalette.TarnishedBrass,
                 4f);
 
-            _endedHeaderText = AddText(panel, "EndedHeader", "FINAL PROOF CLEARED", 38f, FontStyles.Bold, DeadpressPalette.LampHot, TextAlignmentOptions.Center, new Vector2(0f, 148f), new Vector2(620f, 52f));
-            AddBar(panel, "EndedRule", new Vector2(0.5f, 0.5f), new Vector2(0f, 108f), new Vector2(460f, 4f), DeadpressPalette.CensorRed);
-            _endedStatsText = AddText(panel, "EndedStats", "", 24f, FontStyles.Bold, DeadpressPalette.AgedNewsprint, TextAlignmentOptions.Center, new Vector2(0f, -6f), new Vector2(580f, 200f));
+            _endedHeaderText = AddText(panel, "EndedHeader", "GALLEY PROOF LEDGER", 36f, FontStyles.Bold, DeadpressPalette.LampHot, TextAlignmentOptions.Center, new Vector2(0f, 182f), new Vector2(720f, 50f));
+            AddBar(panel, "EndedRule", new Vector2(0.5f, 0.5f), new Vector2(0f, 146f), new Vector2(560f, 4f), DeadpressPalette.CensorRed);
+            _endedStatsText = AddText(panel, "EndedStats", "", 21f, FontStyles.Bold, DeadpressPalette.AgedNewsprint, TextAlignmentOptions.Center, new Vector2(0f, 0f), new Vector2(720f, 260f));
 
             _playAgainButton = CreateStyledButton(
                 panel,
                 "PlayAgainButton",
                 "PLAY AGAIN",
                 24f,
-                new Vector2(0f, -142f),
-                new Vector2(360f, 58f),
+                new Vector2(0f, -176f),
+                new Vector2(360f, 56f),
                 DeadpressPalette.DarkBrass,
                 DeadpressPalette.LampHot,
                 DeadpressPalette.TarnishedBrass,
@@ -1508,8 +1542,8 @@ namespace Deadpress.Presentation
                 "EndlessOvertimeButton",
                 "ENDLESS OVERTIME",
                 22f,
-                new Vector2(148f, -142f),
-                new Vector2(288f, 58f),
+                new Vector2(148f, -176f),
+                new Vector2(288f, 56f),
                 DeadpressPalette.CensorRed,
                 DeadpressPalette.LampHot,
                 DeadpressPalette.TungstenAmber,

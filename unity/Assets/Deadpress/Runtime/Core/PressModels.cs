@@ -36,6 +36,16 @@ namespace Deadpress.Core
         public const float ProofCheckCycle3Ratio = 1.00f;
         public const float EndlessQuotaGrowthFactor = 1.48f;
         public const int TotalEditions = 8;
+        public const int MaxUnassignedDieSlots = 6;
+        public const int MaxMatrixShavesPerCol = 3;
+        public const float MatrixShaveFleuronDelta = 4.5f;
+        public const float MatrixShaveSectionDelta = 2.5f;
+        public const float MinShavedGlyphWeight = 1.5f;
+        public const float IndexingNudgeLatentJamHeat = 0.14f;
+        public const float BreakerShortCircuitRedactedPenalty = 0.75f;
+        public const int GildedFoilCooldownPulls = 2;
+        public const float AcidEtchPatternMultiplier = 1.80f;
+        public const float AcidEtchCorrosionRedactedPenalty = 0.30f;
     }
 
     public enum GlyphId
@@ -211,7 +221,311 @@ namespace Deadpress.Core
         BoilerSupplyDrop = 2,
         BureauAuditOffice = 3,
         ArchiveSubVault = 4,
-        PressmansCache = 5
+        PressmansCache = 5,
+        RecoveredOperatorParcel = 6
+    }
+
+    public enum DrumCellTemperKind
+    {
+        None = 0,
+        WetProof = 1,
+        GildedFoil = 2,
+        AcidEtch = 3
+    }
+
+    public enum SubDeskClauseSide
+    {
+        None = 0,
+        Bureau = 1,
+        Underground = 2
+    }
+
+    public enum SubDeskPredicateKind
+    {
+        CleanVerticalCol3 = 0,
+        UnclampedFourPlusLine = 1,
+        RedactedTwoPatternDefiance = 2,
+        BloodInkMultiHit = 3
+    }
+
+    [Serializable]
+    public sealed class TemperedDrumSlot
+    {
+        public int Col { get; }
+        public int DrumSlot { get; }
+        public DrumCellTemperKind Kind { get; }
+        public int CooldownPullsRemaining { get; }
+
+        public bool IsReady
+        {
+            get { return Kind != DrumCellTemperKind.None && CooldownPullsRemaining <= 0; }
+        }
+
+        public TemperedDrumSlot(int col, int drumSlot, DrumCellTemperKind kind, int cooldownPullsRemaining = 0)
+        {
+            Col = col;
+            DrumSlot = drumSlot;
+            Kind = kind;
+            CooldownPullsRemaining = Math.Max(0, cooldownPullsRemaining);
+        }
+    }
+
+    [Serializable]
+    public sealed class SubDeskDirectiveDef
+    {
+        public int EditionNumber { get; }
+        public string BureauTitle { get; }
+        public string BureauRule { get; }
+        public string BureauRewardText { get; }
+        public SubDeskPredicateKind BureauPredicate { get; }
+        public string UndergroundTitle { get; }
+        public string UndergroundRule { get; }
+        public string UndergroundRewardText { get; }
+        public SubDeskPredicateKind UndergroundPredicate { get; }
+        public SubDeskClauseSide ClaimedSide { get; }
+
+        public SubDeskDirectiveDef(
+            int editionNumber,
+            string bureauTitle,
+            string bureauRule,
+            string bureauRewardText,
+            SubDeskPredicateKind bureauPredicate,
+            string undergroundTitle,
+            string undergroundRule,
+            string undergroundRewardText,
+            SubDeskPredicateKind undergroundPredicate,
+            SubDeskClauseSide claimedSide = SubDeskClauseSide.None)
+        {
+            EditionNumber = editionNumber;
+            BureauTitle = bureauTitle ?? string.Empty;
+            BureauRule = bureauRule ?? string.Empty;
+            BureauRewardText = bureauRewardText ?? string.Empty;
+            BureauPredicate = bureauPredicate;
+            UndergroundTitle = undergroundTitle ?? string.Empty;
+            UndergroundRule = undergroundRule ?? string.Empty;
+            UndergroundRewardText = undergroundRewardText ?? string.Empty;
+            UndergroundPredicate = undergroundPredicate;
+            ClaimedSide = claimedSide;
+        }
+
+        public SubDeskDirectiveDef WithClaimed(SubDeskClauseSide side)
+        {
+            return new SubDeskDirectiveDef(
+                EditionNumber,
+                BureauTitle,
+                BureauRule,
+                BureauRewardText,
+                BureauPredicate,
+                UndergroundTitle,
+                UndergroundRule,
+                UndergroundRewardText,
+                UndergroundPredicate,
+                side);
+        }
+    }
+
+    [Serializable]
+    public sealed class OperatorMemorialRecord
+    {
+        public string OperatorSerial { get; }
+        public int FallenEdition { get; }
+        public int SeveredDigits { get; }
+        public string PrimaryDieId { get; }
+        public string PrimaryDieName { get; }
+        public TypeDieArchetype Archetype { get; }
+        public TypeDieEffectKind PrimaryEffect { get; }
+        public TypeDieEffectKind? SecondaryEffect { get; }
+        public string SecondaryDieName { get; }
+        public string EpitaphLine { get; }
+        public bool Claimed { get; }
+
+        public OperatorMemorialRecord(
+            string operatorSerial,
+            int fallenEdition,
+            int severedDigits,
+            string primaryDieId,
+            string primaryDieName,
+            TypeDieArchetype archetype,
+            TypeDieEffectKind primaryEffect,
+            TypeDieEffectKind? secondaryEffect,
+            string secondaryDieName,
+            string epitaphLine,
+            bool claimed = false)
+        {
+            OperatorSerial = operatorSerial ?? "OP-0000";
+            FallenEdition = Math.Max(1, fallenEdition);
+            SeveredDigits = Math.Max(0, severedDigits);
+            PrimaryDieId = primaryDieId ?? string.Empty;
+            PrimaryDieName = primaryDieName ?? "Tarnished Die";
+            Archetype = archetype;
+            PrimaryEffect = primaryEffect;
+            SecondaryEffect = secondaryEffect;
+            SecondaryDieName = secondaryDieName ?? string.Empty;
+            EpitaphLine = epitaphLine ?? string.Empty;
+            Claimed = claimed;
+        }
+
+        public OperatorMemorialRecord WithClaimed()
+        {
+            return new OperatorMemorialRecord(
+                OperatorSerial,
+                FallenEdition,
+                SeveredDigits,
+                PrimaryDieId,
+                PrimaryDieName,
+                Archetype,
+                PrimaryEffect,
+                SecondaryEffect,
+                SecondaryDieName,
+                EpitaphLine,
+                true);
+        }
+    }
+
+    public static class OperatorMemorialStore
+    {
+        public static OperatorMemorialRecord CurrentUnclaimed { get; set; }
+
+        public static void Clear()
+        {
+            CurrentUnclaimed = null;
+        }
+
+        public static void MarkClaimed()
+        {
+            if (CurrentUnclaimed != null)
+            {
+                CurrentUnclaimed = CurrentUnclaimed.WithClaimed();
+                CurrentUnclaimed = null;
+            }
+        }
+
+        public static string SerializeToTabLine(OperatorMemorialRecord rec)
+        {
+            if (rec == null || rec.Claimed)
+            {
+                return string.Empty;
+            }
+            string secEff = rec.SecondaryEffect.HasValue ? ((int)rec.SecondaryEffect.Value).ToString() : "-1";
+            return string.Join("\t", new[]
+            {
+                Sanitize(rec.OperatorSerial),
+                rec.FallenEdition.ToString(),
+                rec.SeveredDigits.ToString(),
+                Sanitize(rec.PrimaryDieId),
+                Sanitize(rec.PrimaryDieName),
+                ((int)rec.Archetype).ToString(),
+                ((int)rec.PrimaryEffect).ToString(),
+                secEff,
+                Sanitize(rec.SecondaryDieName),
+                Sanitize(rec.EpitaphLine)
+            });
+        }
+
+        public static bool TryParseTabLine(string line, out OperatorMemorialRecord rec)
+        {
+            rec = null;
+            if (string.IsNullOrWhiteSpace(line))
+            {
+                return false;
+            }
+            string[] parts = line.Trim().Split('\t');
+            if (parts.Length < 10)
+            {
+                return false;
+            }
+            int fallenEd;
+            int severed;
+            int archInt;
+            int primInt;
+            int secInt;
+            if (!int.TryParse(parts[1], out fallenEd)
+                || !int.TryParse(parts[2], out severed)
+                || !int.TryParse(parts[5], out archInt)
+                || !int.TryParse(parts[6], out primInt)
+                || !int.TryParse(parts[7], out secInt))
+            {
+                return false;
+            }
+            if (string.IsNullOrEmpty(parts[3]))
+            {
+                return false;
+            }
+            TypeDieEffectKind? secEff = secInt >= 0 ? (TypeDieEffectKind?)secInt : null;
+            rec = new OperatorMemorialRecord(
+                parts[0],
+                fallenEd,
+                severed,
+                parts[3],
+                parts[4],
+                (TypeDieArchetype)archInt,
+                (TypeDieEffectKind)primInt,
+                secEff,
+                parts[8],
+                parts[9],
+                false);
+            return true;
+        }
+
+        private static string Sanitize(string s)
+        {
+            if (string.IsNullOrEmpty(s))
+            {
+                return string.Empty;
+            }
+            return s.Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ');
+        }
+    }
+
+    [Serializable]
+    public sealed class RunLedgerSummary
+    {
+        public int TotalImpressionsEarned { get; }
+        public int DieAndTemperBonusImpressions { get; }
+        public int ImpressionsBurnedByBlackouts { get; }
+        public int PullsLostToJams { get; }
+        public int StampsEarned { get; }
+        public int StampsSpent { get; }
+        public int IndexingNudgesUsed { get; }
+        public int MatrixShavesApplied { get; }
+        public int CellsTempered { get; }
+        public int BureauDirectivesClaimed { get; }
+        public int UndergroundDirectivesClaimed { get; }
+        public int BreakerShortCircuits { get; }
+        public float NextPullBlackoutChance { get; }
+        public string TopContributorSummary { get; }
+
+        public RunLedgerSummary(
+            int totalImpressionsEarned,
+            int dieAndTemperBonusImpressions,
+            int impressionsBurnedByBlackouts,
+            int pullsLostToJams,
+            int stampsEarned,
+            int stampsSpent,
+            int indexingNudgesUsed,
+            int matrixShavesApplied,
+            int cellsTempered,
+            int bureauDirectivesClaimed,
+            int undergroundDirectivesClaimed,
+            int breakerShortCircuits,
+            float nextPullBlackoutChance,
+            string topContributorSummary)
+        {
+            TotalImpressionsEarned = totalImpressionsEarned;
+            DieAndTemperBonusImpressions = dieAndTemperBonusImpressions;
+            ImpressionsBurnedByBlackouts = impressionsBurnedByBlackouts;
+            PullsLostToJams = pullsLostToJams;
+            StampsEarned = stampsEarned;
+            StampsSpent = stampsSpent;
+            IndexingNudgesUsed = indexingNudgesUsed;
+            MatrixShavesApplied = matrixShavesApplied;
+            CellsTempered = cellsTempered;
+            BureauDirectivesClaimed = bureauDirectivesClaimed;
+            UndergroundDirectivesClaimed = undergroundDirectivesClaimed;
+            BreakerShortCircuits = breakerShortCircuits;
+            NextPullBlackoutChance = nextPullBlackoutChance;
+            TopContributorSummary = topContributorSummary ?? "Standard Press Lines";
+        }
     }
 
     public enum ShiftLoadoutId
@@ -591,6 +905,7 @@ namespace Deadpress.Core
         public bool GrantsLivingSlug { get; }
         public SundryId? GrantedSundry { get; }
         public string FlavorText { get; }
+        public OperatorMemorialRecord MemorialHeirloom { get; }
 
         public DispatchNodeOffer(
             string nodeId,
@@ -605,7 +920,8 @@ namespace Deadpress.Core
             bool grantsArchiveFuse,
             bool grantsLivingSlug,
             SundryId? grantedSundry,
-            string flavorText)
+            string flavorText,
+            OperatorMemorialRecord memorialHeirloom = null)
         {
             NodeId = nodeId;
             Kind = kind;
@@ -620,6 +936,7 @@ namespace Deadpress.Core
             GrantsLivingSlug = grantsLivingSlug;
             GrantedSundry = grantedSundry;
             FlavorText = flavorText ?? string.Empty;
+            MemorialHeirloom = memorialHeirloom;
         }
     }
 
@@ -857,6 +1174,10 @@ namespace Deadpress.Core
         public bool BlackoutCondenserTriggered { get; }
         public int BonusStampsEarned { get; }
         public bool ProofreaderTriggered { get; }
+        public int WetProofBonusImpressions { get; }
+        public int GildedFoilStampsMinted { get; }
+        public int AcidEtchTriggeredCount { get; }
+        public IReadOnlyList<GridCoord> CorrodedTemperSlots { get; }
 
         public PullResult(
             int pullIndex,
@@ -908,7 +1229,11 @@ namespace Deadpress.Core
             bool widowTriggered = false,
             bool blackoutCondenserTriggered = false,
             int bonusStampsEarned = 0,
-            bool proofreaderTriggered = false)
+            bool proofreaderTriggered = false,
+            int wetProofBonusImpressions = 0,
+            int gildedFoilStampsMinted = 0,
+            int acidEtchTriggeredCount = 0,
+            IReadOnlyList<GridCoord> corrodedTemperSlots = null)
         {
             if (grid == null || grid.Length != PressConstants.CellCount)
             {
@@ -984,6 +1309,10 @@ namespace Deadpress.Core
             BlackoutCondenserTriggered = blackoutCondenserTriggered;
             BonusStampsEarned = bonusStampsEarned;
             ProofreaderTriggered = proofreaderTriggered;
+            WetProofBonusImpressions = wetProofBonusImpressions;
+            GildedFoilStampsMinted = gildedFoilStampsMinted;
+            AcidEtchTriggeredCount = acidEtchTriggeredCount;
+            CorrodedTemperSlots = corrodedTemperSlots ?? Array.Empty<GridCoord>();
         }
 
         public GlyphId GetCell(int col, int row)
@@ -1334,6 +1663,15 @@ namespace Deadpress.Core
         public bool RosinChalkActive { get; }
         public int BloodTallowPullsRemaining { get; }
         public bool KeroseneArmed { get; }
+        public IReadOnlyList<int> ColumnShaveStacks { get; }
+        public IReadOnlyList<TemperedDrumSlot> TemperedSlots { get; }
+        public IReadOnlyList<bool> SightGlassHotColumns { get; }
+        public bool CanUseIndexingRatchet { get; }
+        public float LatentRatchetJamHeat { get; }
+        public SubDeskDirectiveDef ActiveDirective { get; }
+        public RunLedgerSummary RunLedger { get; }
+        public int MaxActiveUnassignedDieSlots { get; }
+        public bool HasUnclaimedPriorOperatorParcel { get; }
 
         public SliceSnapshot(
             RunPhase phase,
@@ -1410,7 +1748,16 @@ namespace Deadpress.Core
             bool burnisherArmed = false,
             bool rosinChalkActive = false,
             int bloodTallowPullsRemaining = 0,
-            bool keroseneArmed = false)
+            bool keroseneArmed = false,
+            IReadOnlyList<int> columnShaveStacks = null,
+            IReadOnlyList<TemperedDrumSlot> temperedSlots = null,
+            IReadOnlyList<bool> sightGlassHotColumns = null,
+            bool canUseIndexingRatchet = false,
+            float latentRatchetJamHeat = 0f,
+            SubDeskDirectiveDef activeDirective = null,
+            RunLedgerSummary runLedger = null,
+            int maxActiveUnassignedDieSlots = PressConstants.MaxUnassignedDieSlots,
+            bool hasUnclaimedPriorOperatorParcel = false)
         {
             Phase = phase;
             Seed = seed;
@@ -1490,6 +1837,15 @@ namespace Deadpress.Core
             RosinChalkActive = rosinChalkActive;
             BloodTallowPullsRemaining = bloodTallowPullsRemaining;
             KeroseneArmed = keroseneArmed;
+            ColumnShaveStacks = columnShaveStacks ?? Array.AsReadOnly(new int[PressConstants.Cols]);
+            TemperedSlots = temperedSlots ?? Array.Empty<TemperedDrumSlot>();
+            SightGlassHotColumns = sightGlassHotColumns ?? Array.AsReadOnly(new bool[PressConstants.Cols]);
+            CanUseIndexingRatchet = canUseIndexingRatchet;
+            LatentRatchetJamHeat = latentRatchetJamHeat;
+            ActiveDirective = activeDirective;
+            RunLedger = runLedger;
+            MaxActiveUnassignedDieSlots = maxActiveUnassignedDieSlots;
+            HasUnclaimedPriorOperatorParcel = hasUnclaimedPriorOperatorParcel;
         }
 
         public string GetVisibleSlotDieId(int col, int row)
@@ -1551,5 +1907,8 @@ namespace Deadpress.Core
         public IReadOnlyList<LivingSlugInstance> ActiveSlugs { get; set; }
         public IReadOnlyList<ColumnBlessingKind> ColumnBlessings { get; set; }
         public IReadOnlyList<int> BreakerExpectedSequence { get; set; }
+        public int[] ColumnShaveStacks { get; set; }
+        public TemperedDrumSlot[] TemperedSlots { get; set; }
+        public float LatentRatchetJamHeat { get; set; }
     }
 }

@@ -532,11 +532,79 @@ namespace Deadpress.Core
             rng.Shuffle(chosen);
 
             DispatchNodeOffer[] offers = new DispatchNodeOffer[chosen.Count];
+            OperatorMemorialRecord memorial = OperatorMemorialStore.CurrentUnclaimed;
+            bool injectMemorial = memorial != null && !memorial.Claimed && clearedEditionNumber >= 2;
+            int memorialLane = injectMemorial ? Math.Min(chosen.Count - 1, Math.Max(0, rng.NextInt(chosen.Count))) : -1;
+            if (injectMemorial && forceFuseLane && chosen[memorialLane] == DispatchRouteKind.ArchiveSubVault)
+            {
+                memorialLane = (memorialLane + 1) % chosen.Count;
+            }
+
             for (int i = 0; i < chosen.Count; i++)
             {
-                offers[i] = BuildDispatchOffer(chosen[i], clearedEditionNumber, i, rng, ownedSlugCount);
+                if (i == memorialLane)
+                {
+                    string nodeId = "ed" + clearedEditionNumber + "_lane" + i + "_operator_parcel";
+                    string dieLabel = memorial.SecondaryEffect.HasValue
+                        ? (memorial.PrimaryDieName + " [2/2]")
+                        : memorial.PrimaryDieName;
+                    offers[i] = new DispatchNodeOffer(
+                        nodeId,
+                        DispatchRouteKind.RecoveredOperatorParcel,
+                        "PARCEL: " + memorial.OperatorSerial,
+                        "+1 Brass Stamp & Heirloom " + dieLabel + ".",
+                        1,
+                        0,
+                        0f,
+                        0f,
+                        false,
+                        false,
+                        false,
+                        null,
+                        "Salvaged brass galley tag from fallen shift.",
+                        memorial);
+                }
+                else
+                {
+                    offers[i] = BuildDispatchOffer(chosen[i], clearedEditionNumber, i, rng, ownedSlugCount);
+                }
             }
             return offers;
+        }
+
+        public static SubDeskDirectiveDef RollSubDeskDirective(uint seed, int editionNumber)
+        {
+            uint hash = unchecked(seed ^ (0x9E3779B9u * (uint)Math.Max(1, editionNumber)) ^ 0x7F4A7C15u);
+            SeededRng rng = new SeededRng(hash);
+
+            bool cleanCol3 = rng.NextInt(2) == 0;
+            bool defiance = rng.NextInt(2) == 0;
+
+            string bureauTitle = cleanCol3 ? "COPY DESK COLUMN" : "NO-CLAMP PROOF";
+            string bureauRule = cleanCol3 ? "HIT COL_3 WITH 0 REDACTED" : "HIT ROW_4+ WITH 0 CLAMPS";
+            string bureauReward = "+2 ST & -0.35 RED WT";
+            SubDeskPredicateKind bureauPred = cleanCol3
+                ? SubDeskPredicateKind.CleanVerticalCol3
+                : SubDeskPredicateKind.UnclampedFourPlusLine;
+
+            string ugTitle = defiance ? "SLIP-PROOF DEFIANCE" : "BLEED THE GALLEY";
+            string ugRule = defiance ? "2+ HITS WITH 2 REDACTED" : "3+ HITS ON <=8 DIGITS";
+            string ugReward = "FREE CRUCIBLE +0.15x";
+            SubDeskPredicateKind ugPred = defiance
+                ? SubDeskPredicateKind.RedactedTwoPatternDefiance
+                : SubDeskPredicateKind.BloodInkMultiHit;
+
+            return new SubDeskDirectiveDef(
+                editionNumber,
+                bureauTitle,
+                bureauRule,
+                bureauReward,
+                bureauPred,
+                ugTitle,
+                ugRule,
+                ugReward,
+                ugPred,
+                SubDeskClauseSide.None);
         }
 
         private static DispatchNodeOffer BuildDispatchOffer(

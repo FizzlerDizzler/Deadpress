@@ -22,6 +22,10 @@ namespace Deadpress.Core
         public int MoleConvertedCount { get; }
         public bool SeditiousAmpTriggered { get; }
         public bool BlackoutCondenserTriggered { get; }
+        public int WetProofBonusImpressions { get; }
+        public int GildedFoilStampsMinted { get; }
+        public int AcidEtchTriggeredCount { get; }
+        public IReadOnlyList<GridCoord> CorrodedTemperSlots { get; }
 
         public ScoredSheet(
             IReadOnlyList<PatternHit> patternHits,
@@ -40,7 +44,11 @@ namespace Deadpress.Core
             bool burnisherRetriggered = false,
             int moleConvertedCount = 0,
             bool seditiousAmpTriggered = false,
-            bool blackoutCondenserTriggered = false)
+            bool blackoutCondenserTriggered = false,
+            int wetProofBonusImpressions = 0,
+            int gildedFoilStampsMinted = 0,
+            int acidEtchTriggeredCount = 0,
+            IReadOnlyList<GridCoord> corrodedTemperSlots = null)
         {
             PatternHits = patternHits ?? Array.Empty<PatternHit>();
             RawImpressions = rawImpressions;
@@ -59,6 +67,10 @@ namespace Deadpress.Core
             MoleConvertedCount = moleConvertedCount;
             SeditiousAmpTriggered = seditiousAmpTriggered;
             BlackoutCondenserTriggered = blackoutCondenserTriggered;
+            WetProofBonusImpressions = wetProofBonusImpressions;
+            GildedFoilStampsMinted = gildedFoilStampsMinted;
+            AcidEtchTriggeredCount = acidEtchTriggeredCount;
+            CorrodedTemperSlots = corrodedTemperSlots ?? Array.Empty<GridCoord>();
         }
     }
 
@@ -266,7 +278,8 @@ namespace Deadpress.Core
             CensorDecreeDef activeDecree = null,
             float adjacencyJamReduction = 0f,
             IReadOnlyList<ColumnBlessingKind> columnBlessings = null,
-            bool keroseneArmed = false)
+            bool keroseneArmed = false,
+            float latentRatchetJamHeat = 0f)
         {
             int clampedOwned = clampsOwned;
             if (clampedOwned < 0)
@@ -309,6 +322,11 @@ namespace Deadpress.Core
                 }
             }
 
+            if (latentRatchetJamHeat > 0f)
+            {
+                jamChance += latentRatchetJamHeat;
+            }
+
             if (adjacencyJamReduction > 0f)
             {
                 jamChance -= adjacencyJamReduction;
@@ -330,7 +348,7 @@ namespace Deadpress.Core
             return new ClampJamState(clampedOwned, heldCount, jamChance, isJammed, desc);
         }
 
-        public static GlyphId PickWeightedGlyph(SeededRng rng, float redactedWeightBonus = 0f)
+        public static GlyphId PickWeightedGlyph(SeededRng rng, float redactedWeightBonus = 0f, int columnShaveStacks = 0)
         {
             if (rng == null)
             {
@@ -339,11 +357,233 @@ namespace Deadpress.Core
             IReadOnlyList<GlyphDef> glyphs = StarterCatalog.Glyphs;
             GlyphDef picked = rng.PickWeighted(glyphs, def =>
             {
-                float bonus = def.Kind == GlyphKind.Hazard ? redactedWeightBonus : 0f;
-                float weight = def.BaseWeight + bonus;
+                float weight = ComputeEffectiveGlyphWeight(def, redactedWeightBonus, columnShaveStacks);
                 return weight > 0f ? weight : 0f;
             });
             return picked.Id;
+        }
+
+        public static float ComputeEffectiveGlyphWeight(GlyphDef def, float redactedWeightBonus = 0f, int columnShaveStacks = 0)
+        {
+            if (def == null)
+            {
+                return 0f;
+            }
+            float weight = def.BaseWeight;
+            if (def.Kind == GlyphKind.Hazard)
+            {
+                weight += redactedWeightBonus;
+            }
+            else if (columnShaveStacks > 0)
+            {
+                if (def.Id == GlyphId.Fleuron)
+                {
+                    weight = Math.Max(PressConstants.MinShavedGlyphWeight, weight - columnShaveStacks * PressConstants.MatrixShaveFleuronDelta);
+                }
+                else if (def.Id == GlyphId.SectionMark)
+                {
+                    weight = Math.Max(PressConstants.MinShavedGlyphWeight, weight - columnShaveStacks * PressConstants.MatrixShaveSectionDelta);
+                }
+            }
+            return weight > 0f ? weight : 0f;
+        }
+
+        public static DrumCellTemperKind[] BuildVisibleTemperMap(
+            IReadOnlyList<TemperedDrumSlot> temperedSlots,
+            int[] drumStopOffsets)
+        {
+            DrumCellTemperKind[] visible = new DrumCellTemperKind[PressConstants.CellCount];
+            if (temperedSlots == null || temperedSlots.Count == 0)
+            {
+                return visible;
+            }
+
+            DrumCellTemperKind[,] matrix = new DrumCellTemperKind[PressConstants.Cols, PressConstants.DrumSlotCount];
+            for (int i = 0; i < temperedSlots.Count; i++)
+            {
+                TemperedDrumSlot ts = temperedSlots[i];
+                if (ts == null || !ts.IsReady)
+                {
+                    continue;
+                }
+                if (ts.Col >= 0 && ts.Col < PressConstants.Cols
+                    && ts.DrumSlot >= 0 && ts.DrumSlot < PressConstants.DrumSlotCount)
+                {
+                    matrix[ts.Col, ts.DrumSlot] = ts.Kind;
+                }
+            }
+
+            for (int col = 0; col < PressConstants.Cols; col++)
+            {
+                int offset = drumStopOffsets != null && col < drumStopOffsets.Length
+                    ? NormalizeDrumOffset(drumStopOffsets[col])
+                    : 0;
+                for (int row = 0; row < PressConstants.Rows; row++)
+                {
+                    int drumSlot = (offset + row) % PressConstants.DrumSlotCount;
+                    visible[col * PressConstants.Rows + row] = matrix[col, drumSlot];
+                }
+            }
+            return visible;
+        }
+
+        public static bool[] ComputeSightGlassHotColumns(
+            IReadOnlyList<GraftedDieSlot> graftedDies,
+            IReadOnlyList<TemperedDrumSlot> temperedSlots,
+            IReadOnlyList<int> drumStopOffsets)
+        {
+            bool[] hot = new bool[PressConstants.Cols];
+            for (int col = 0; col < PressConstants.Cols; col++)
+            {
+                int offset = drumStopOffsets != null && col < drumStopOffsets.Count
+                    ? NormalizeDrumOffset(drumStopOffsets[col])
+                    : 0;
+                int before = (offset + PressConstants.DrumSlotCount - 1) % PressConstants.DrumSlotCount;
+                int after = (offset + PressConstants.Rows) % PressConstants.DrumSlotCount;
+
+                if (graftedDies != null)
+                {
+                    for (int i = 0; i < graftedDies.Count; i++)
+                    {
+                        GraftedDieSlot gd = graftedDies[i];
+                        if (gd != null && gd.Col == col && (gd.DrumSlot == before || gd.DrumSlot == after))
+                        {
+                            hot[col] = true;
+                            break;
+                        }
+                    }
+                }
+                if (!hot[col] && temperedSlots != null)
+                {
+                    for (int i = 0; i < temperedSlots.Count; i++)
+                    {
+                        TemperedDrumSlot ts = temperedSlots[i];
+                        if (ts != null && ts.IsReady && ts.Col == col && (ts.DrumSlot == before || ts.DrumSlot == after))
+                        {
+                            hot[col] = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            return hot;
+        }
+
+        public static float EstimateNextPullBlackoutChance(
+            bool[] heldColumns,
+            GlyphId[] previousGrid,
+            float redactedWeightBonus,
+            IReadOnlyList<int> columnShaveStacks,
+            CensorDecreeDef activeDecree,
+            bool bloodNibThresholdRaiseAvailable)
+        {
+            int threshold = bloodNibThresholdRaiseAvailable
+                ? PressConstants.BloodNibBlackoutThreshold
+                : PressConstants.BlackoutThreshold;
+            bool outerTax = activeDecree != null && activeDecree.Id == CensorDecreeId.OuterDrumCensorshipTax;
+            bool blackoutTax = activeDecree != null && activeDecree.Id == CensorDecreeId.BlackoutQuotaTax;
+            bool gagOrder = activeDecree != null && activeDecree.Id == CensorDecreeId.GagOrderHeldManiculeRedacts;
+            float baseRedBonus = redactedWeightBonus + (blackoutTax ? 1.5f : 0f);
+
+            int guaranteed = 0;
+            double[] dist = new double[PressConstants.CellCount + 1];
+            dist[0] = 1.0;
+
+            for (int col = 0; col < PressConstants.Cols; col++)
+            {
+                bool held = heldColumns != null && col < heldColumns.Length && heldColumns[col]
+                    && previousGrid != null && previousGrid.Length == PressConstants.CellCount;
+                if (held)
+                {
+                    for (int row = 0; row < PressConstants.Rows; row++)
+                    {
+                        GlyphId g = previousGrid[col * PressConstants.Rows + row];
+                        if (g == GlyphId.RedactedBar || (gagOrder && g == GlyphId.Manicule))
+                        {
+                            guaranteed += 1;
+                        }
+                    }
+                    continue;
+                }
+
+                float colRedBonus = baseRedBonus + (outerTax && (col == 0 || col == PressConstants.Cols - 1) ? 2.0f : 0f);
+                int shaves = (columnShaveStacks != null && col < columnShaveStacks.Count) ? columnShaveStacks[col] : 0;
+                double totalW = 0.0;
+                double redW = 0.0;
+                IReadOnlyList<GlyphDef> glyphs = StarterCatalog.Glyphs;
+                for (int i = 0; i < glyphs.Count; i++)
+                {
+                    double w = ComputeEffectiveGlyphWeight(glyphs[i], colRedBonus, shaves);
+                    totalW += w;
+                    if (glyphs[i].Kind == GlyphKind.Hazard)
+                    {
+                        redW += w;
+                    }
+                }
+                double p = totalW > 0.0 ? Math.Min(1.0, Math.Max(0.0, redW / totalW)) : 0.0;
+                for (int r = 0; r < PressConstants.Rows; r++)
+                {
+                    for (int k = PressConstants.CellCount; k >= 1; k--)
+                    {
+                        dist[k] = dist[k] * (1.0 - p) + dist[k - 1] * p;
+                    }
+                    dist[0] *= (1.0 - p);
+                }
+            }
+
+            if (guaranteed >= threshold)
+            {
+                return 1f;
+            }
+            int need = threshold - guaranteed;
+            double prob = 0.0;
+            for (int k = need; k <= PressConstants.CellCount; k++)
+            {
+                prob += dist[k];
+            }
+            return (float)Math.Min(1.0, Math.Max(0.0, prob));
+        }
+
+        public static bool EvaluateSubDeskPredicate(
+            SubDeskPredicateKind predicate,
+            PullResult pull,
+            int functionalDigitsRemaining)
+        {
+            if (pull == null || pull.LeverJammed || (pull.TriggeredBlackout && !pull.BlackoutBypassed))
+            {
+                return false;
+            }
+            int heldCount = 0;
+            for (int c = 0; c < PressConstants.Cols; c++)
+            {
+                if (pull.IsColHeld(c)) heldCount += 1;
+            }
+
+            switch (predicate)
+            {
+                case SubDeskPredicateKind.CleanVerticalCol3:
+                    if (pull.RedactedCount != 0) return false;
+                    for (int i = 0; i < pull.PatternHits.Count; i++)
+                    {
+                        if (pull.PatternHits[i].PatternId == PatternId.Col3) return true;
+                    }
+                    return false;
+                case SubDeskPredicateKind.UnclampedFourPlusLine:
+                    if (heldCount != 0) return false;
+                    for (int i = 0; i < pull.PatternHits.Count; i++)
+                    {
+                        PatternDef def = StarterCatalog.GetPattern(pull.PatternHits[i].PatternId);
+                        if (def.CellCount >= 4) return true;
+                    }
+                    return false;
+                case SubDeskPredicateKind.RedactedTwoPatternDefiance:
+                    return pull.RedactedCount == 2 && pull.PatternHits.Count >= 2;
+                case SubDeskPredicateKind.BloodInkMultiHit:
+                    return functionalDigitsRemaining <= PressConstants.BloodInkOverdriveFingerThreshold
+                        && pull.PatternHits.Count >= 3;
+                default:
+                    return false;
+            }
         }
 
         public static PullResult ResolvePull(PressPullRequest request)
@@ -378,7 +618,8 @@ namespace Deadpress.Core
                 request.ActiveDecree,
                 adjJamReduction,
                 request.ColumnBlessings,
-                request.KeroseneArmed);
+                request.KeroseneArmed,
+                request.LatentRatchetJamHeat);
             float extraJam = request.ExtraLeverJamChance > 0f ? request.ExtraLeverJamChance : 0f;
             float totalJamChance = Math.Min(0.985f, clampJam.JamChance + extraJam);
 
@@ -542,7 +783,10 @@ namespace Deadpress.Core
                     }
                     else
                     {
-                        grid[idx] = PickWeightedGlyph(request.Rng, colRedactedBonus);
+                        int colShaves = (request.ColumnShaveStacks != null && col < request.ColumnShaveStacks.Length)
+                            ? request.ColumnShaveStacks[col]
+                            : 0;
+                        grid[idx] = PickWeightedGlyph(request.Rng, colRedactedBonus, colShaves);
                     }
                 }
             }
@@ -574,6 +818,8 @@ namespace Deadpress.Core
                 ? PressConstants.BloodNibBlackoutThreshold
                 : PressConstants.BlackoutThreshold;
 
+            DrumCellTemperKind[] visibleTempers = BuildVisibleTemperMap(request.TemperedSlots, drumStopOffsets);
+
             ScoredSheet scored = ScoreGrid(
                 grid,
                 bloodInkMult,
@@ -593,7 +839,8 @@ namespace Deadpress.Core
                 request.IsBloodInkOverdrive,
                 request.BlackoutCondenserAvailable,
                 hasSeditiousAmp,
-                hasCensorsMole);
+                hasCensorsMole,
+                visibleTempers);
 
             bool bloodNibThresholdConsumed = request.BloodNibThresholdRaiseAvailable
                 && scored.RedactedCount >= PressConstants.BlackoutThreshold
@@ -615,7 +862,8 @@ namespace Deadpress.Core
             int nextHits = hadHit ? request.ConsecutiveHits + 1 : 0;
 
             bool widowTriggered = hasWidow && !wipe && scored.PatternHits.Count == 0;
-            int bonusStampsEarned = (widowTriggered ? 1 : 0) + (scored.BlackoutCondenserTriggered ? 1 : 0);
+            int gildedStamps = wipe ? 0 : scored.GildedFoilStampsMinted;
+            int bonusStampsEarned = (widowTriggered ? 1 : 0) + (scored.BlackoutCondenserTriggered ? 1 : 0) + gildedStamps;
 
             bool row2Activity = false;
             if (hasProofreader)
@@ -731,7 +979,11 @@ namespace Deadpress.Core
                 widowTriggered,
                 scored.BlackoutCondenserTriggered,
                 bonusStampsEarned,
-                proofreaderTriggered);
+                proofreaderTriggered,
+                wipe ? 0 : scored.WetProofBonusImpressions,
+                gildedStamps,
+                wipe ? 0 : scored.AcidEtchTriggeredCount,
+                wipe ? Array.Empty<GridCoord>() : scored.CorrodedTemperSlots);
         }
 
         public static ScoredSheet ScoreGrid(
@@ -753,7 +1005,8 @@ namespace Deadpress.Core
             bool isBloodInkOverdrive = false,
             bool blackoutCondenserAvailable = false,
             bool seditiousAmpActive = false,
-            bool censorsMoleActive = false)
+            bool censorsMoleActive = false,
+            DrumCellTemperKind[] visibleTempers = null)
         {
             if (grid == null || grid.Length != PressConstants.CellCount)
             {
@@ -908,6 +1161,13 @@ namespace Deadpress.Core
             }
 
             bool seditiousAmpTriggered = false;
+            int wetProofBonus = 0;
+            int gildedFoilStamps = 0;
+            int acidEtchTriggers = 0;
+            HashSet<GridCoord> corrodedSet = new HashSet<GridCoord>();
+            HashSet<GridCoord> gildedUsedSet = new HashSet<GridCoord>();
+            bool hasTempers = visibleTempers != null && visibleTempers.Length == PressConstants.CellCount;
+
             List<PatternHit> rawHits = new List<PatternHit>(pendingHits.Count);
             for (int i = 0; i < pendingHits.Count; i++)
             {
@@ -930,6 +1190,39 @@ namespace Deadpress.Core
                 {
                     rawScore *= 1.75;
                     seditiousAmpTriggered = true;
+                }
+                if (hasTempers && !blackout)
+                {
+                    bool hitAcid = false;
+                    for (int c = 0; c < ph.Cells.Count; c++)
+                    {
+                        GridCoord gc = ph.Cells[c];
+                        DrumCellTemperKind t = visibleTempers[gc.FlatIndex];
+                        if (t == DrumCellTemperKind.AcidEtch)
+                        {
+                            hitAcid = true;
+                            corrodedSet.Add(gc);
+                        }
+                        else if (t == DrumCellTemperKind.GildedFoil && ph.Pattern.CellCount >= 4 && gildedUsedSet.Add(gc))
+                        {
+                            gildedFoilStamps += 1;
+                            corrodedSet.Add(gc);
+                        }
+                        if (gc.Row > 0)
+                        {
+                            int aboveIdx = gc.Col * PressConstants.Rows + (gc.Row - 1);
+                            if (visibleTempers[aboveIdx] == DrumCellTemperKind.WetProof)
+                            {
+                                int aboveVal = StarterCatalog.GetGlyph(grid[aboveIdx]).BaseValue;
+                                wetProofBonus += Math.Max(2, (int)Math.Ceiling(aboveVal * 0.5f));
+                            }
+                        }
+                    }
+                    if (hitAcid)
+                    {
+                        rawScore *= PressConstants.AcidEtchPatternMultiplier;
+                        acidEtchTriggers += 1;
+                    }
                 }
                 int score = (int)Math.Round(rawScore, MidpointRounding.AwayFromZero);
                 if (score < 0)
@@ -1080,11 +1373,12 @@ namespace Deadpress.Core
                     moleConverted = Math.Min(2, redactedCount);
                     flatDieBonus += moleConverted * 18;
                 }
-                totalRaw += flatDieBonus + bloodNibBonus;
+                totalRaw += flatDieBonus + bloodNibBonus + wetProofBonus;
             }
 
             int comboTier = ComputeComboTier(indexedHits, blackout);
             int totalCellsScored = CountDistinctCellsScored(indexedHits);
+            List<GridCoord> corrodedList = corrodedSet.Count > 0 ? new List<GridCoord>(corrodedSet) : null;
 
             return new ScoredSheet(
                 indexedHits.AsReadOnly(),
@@ -1103,7 +1397,11 @@ namespace Deadpress.Core
                 burnisherRetriggered,
                 moleConverted,
                 seditiousAmpTriggered,
-                blackoutCondenserTriggered);
+                blackoutCondenserTriggered,
+                wetProofBonus,
+                gildedFoilStamps,
+                acidEtchTriggers,
+                corrodedList != null ? corrodedList.AsReadOnly() : (IReadOnlyList<GridCoord>)Array.Empty<GridCoord>());
         }
 
         /// <summary>

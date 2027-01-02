@@ -404,6 +404,35 @@ namespace Deadpress.ArtAudio
             PlayClip(_columnBlessingChime, 0.90f, 1.0f);
         }
 
+        public void PlayIndexingRatchetClick()
+        {
+            PlayClip(_reelTick, 0.92f, 1.28f);
+            PlayClip(_clampEngaged, 0.45f, 1.35f);
+        }
+
+        public void PlayMatrixFileScrape()
+        {
+            PlayClip(_sundryClothScrub, 0.92f, 1.26f);
+        }
+
+        public void PlayTemperSizzle()
+        {
+            PlayClip(_moltenHiss, 0.85f, 1.18f);
+            PlayClip(_columnBlessingChime, 0.50f, 1.32f);
+        }
+
+        public void PlayWireDirectiveStamp(bool isUnderground)
+        {
+            PlayClip(_stampConfirm, 0.92f, isUnderground ? 0.84f : 1.12f);
+            PlayClip(_tickerTapeBurst, 0.55f, isUnderground ? 0.90f : 1.18f);
+        }
+
+        public void PlayBreakerShortCircuitSpark()
+        {
+            PlayClip(_redactedBlackout, 0.90f, 1.36f);
+            PlayClip(_breakerFuseThrow, 0.80f, 0.68f);
+        }
+
         public void SetConduitHeatHum(float heat01)
         {
             EnsureInitialized();

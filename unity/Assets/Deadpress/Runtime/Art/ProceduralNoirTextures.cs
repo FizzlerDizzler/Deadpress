@@ -111,6 +111,7 @@ namespace Deadpress.ArtAudio
         private readonly Shader _urpLitAlphaClipShader;
         private readonly Shader _urpUnlitShader;
         private readonly WoodcutPrintArt _woodcutArt;
+        private readonly ForgeAssetCatalog _forgeCatalog;
 
         private readonly List<Texture2D> _ownedTextures = new List<Texture2D>(48);
         private readonly List<Sprite> _ownedSprites = new List<Sprite>(20);
@@ -144,6 +145,8 @@ namespace Deadpress.ArtAudio
         public Sprite GuillotineBladeCutoutSprite { get; private set; }
 
         public WoodcutPrintArt WoodcutArt { get { return _woodcutArt; } }
+        public ForgeAssetCatalog ForgeCatalog { get { return _forgeCatalog; } }
+        public bool HasForgeCatalog { get { return _forgeCatalog != null; } }
 
         public Sprite WoodcutLeftPalmSprite { get { return _woodcutArt.WoodcutLeftPalmSprite; } }
         public Sprite WoodcutRightPalmSprite { get { return _woodcutArt.WoodcutRightPalmSprite; } }
@@ -230,6 +233,7 @@ namespace Deadpress.ArtAudio
             }
 
             RegisterGlyphAliases();
+            _forgeCatalog = ForgeAssetCatalog.LoadDefault();
             BuildPbrMaterials();
             BuildGlyphSpritesAndMaterials();
             BuildForegroundSprites();
@@ -499,16 +503,28 @@ namespace Deadpress.ArtAudio
 
         private void BuildPbrMaterials()
         {
-            StainedOakMaterial = RegisterMaterial(KeyStainedOak, BuildStainedOak());
-            PittedIronMaterial = RegisterMaterial(KeyPittedIron, BuildPittedIron());
-            CharcoalIronMaterial = RegisterMaterial(KeyCharcoalIron, BuildCharcoalIron());
-            TarnishedBrassMaterial = RegisterMaterial(KeyTarnishedBrass, BuildBrass(false));
-            DarkBrassMaterial = RegisterMaterial(KeyDarkBrass, BuildBrass(true));
-            AgedNewsprintMaterial = RegisterMaterial(KeyAgedNewsprint, BuildAgedNewsprint());
-            CensorRedMaterial = RegisterMaterial(KeyCensorRed, BuildCensorRed());
-            BloodInkMaterial = RegisterMaterial(KeyBloodInk, BuildBloodInk());
+            StainedOakMaterial = RegisterMaterialOrForge(KeyStainedOak, BuildStainedOak);
+            PittedIronMaterial = RegisterMaterialOrForge(KeyPittedIron, BuildPittedIron);
+            CharcoalIronMaterial = RegisterMaterialOrForge(KeyCharcoalIron, BuildCharcoalIron);
+            TarnishedBrassMaterial = RegisterMaterialOrForge(KeyTarnishedBrass, () => BuildBrass(false));
+            DarkBrassMaterial = RegisterMaterialOrForge(KeyDarkBrass, () => BuildBrass(true));
+            AgedNewsprintMaterial = RegisterMaterialOrForge(KeyAgedNewsprint, BuildAgedNewsprint);
+            CensorRedMaterial = RegisterMaterialOrForge(KeyCensorRed, BuildCensorRed);
+            BloodInkMaterial = RegisterMaterialOrForge(KeyBloodInk, BuildBloodInk);
             MoltenLeadEmissiveMaterial = RegisterMaterial(KeyMoltenLeadEmissive, BuildMoltenLead());
-            GuillotineSteelMaterial = RegisterMaterial(KeyGuillotineSteel, BuildGuillotineSteel());
+            GuillotineSteelMaterial = RegisterMaterialOrForge(KeyGuillotineSteel, BuildGuillotineSteel);
+        }
+
+        private Material RegisterMaterialOrForge(string key, Func<Material> fallbackBuilder)
+        {
+            Material forged;
+            if (_forgeCatalog != null && _forgeCatalog.TryGetMaterial(key, out forged) && forged != null)
+            {
+                // Asset-backed catalog material: register for lookup without adding to _ownedMaterials so Dispose() never destroys the asset.
+                _materials[key] = forged;
+                return forged;
+            }
+            return RegisterMaterial(key, fallbackBuilder());
         }
 
         private Material RegisterMaterial(string key, Material mat)
