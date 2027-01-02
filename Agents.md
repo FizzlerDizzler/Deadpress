@@ -25,6 +25,12 @@ Read `DEADPRESS_GDD.md` before writing code. Never reuse casino/fruit slot, cabi
 3. All communication between `src/ui/` and `src/engine/` MUST use the types in `src/contracts/types.ts` (including `HandState` and finger-penalty hooks).
 4. Never hardcode Glyph values, Die effects, Finger penalties, or Quota numbers in UI components; read everything from engine state and `src/data/*.json`.
 
+## Playtest link
+- Live combined playtest: https://fizzlerdizzler.github.io/Deadpress/
+- A push to `feat/**` runs `.github/workflows/playtest.yml`, merges the newest `feat/ag-*` tip with the newest `feat/gb-*` tip, and records that merge on the `playtest` branch.
+- The page stamp reads `BUILD MM-DD HH:MM · ag:<sha> + gb:<sha>`. A merge conflict or a failed typecheck, test, or build leaves the last good Pages deploy in place.
+- If `main` already contains commits that the agent-tip merge does not, the workflow keeps the current Pages release instead of replacing it with an older combined build.
+
 ## Branching & Verification Commands
 - Antigravity branch prefix: `feat/ag-*` or `fix/ag-*`
 - Grok Build branch prefix: `feat/gb-*` or `fix/gb-*`
