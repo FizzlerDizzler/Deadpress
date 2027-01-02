@@ -68,7 +68,6 @@ export class BunkerStage {
 
   private currentState: GameState;
   private onWallChange?: (wall: BunkerWall) => void;
-  private readonly jamMode: boolean;
   private resizeObserver: ResizeObserver | null = null;
   private width = 1280;
   private height = 720;
@@ -89,9 +88,6 @@ export class BunkerStage {
     this.audio = audio;
     this.onWallChange = onWallChange;
     this.currentState = engine.getState();
-    this.jamMode = Boolean(
-      engine.getJamSnapshot?.().jamRuleset ?? this.currentState.jamRuleset,
-    );
 
     const juice: StageJuiceHooks = {
       audio: this.audio,
@@ -118,7 +114,7 @@ export class BunkerStage {
   }
 
   public isJamMode(): boolean {
-    return this.jamMode;
+    return Boolean(this.engine.getJamSnapshot?.().jamRuleset ?? this.currentState.jamRuleset);
   }
 
   public isPressBusy(): boolean {
@@ -184,7 +180,7 @@ export class BunkerStage {
     try {
       this.bunkerFilter = new PrintBunkerFilter();
       this.bunkerFilter.applySettings(this.currentState.settings);
-      this.bunkerFilter.spotlight = this.jamMode || this.activeWall === 'press';
+      this.bunkerFilter.spotlight = this.isJamMode() || this.activeWall === 'press';
       this.syncFilters();
     } catch {
       this.bunkerFilter = null;
@@ -261,6 +257,7 @@ export class BunkerStage {
     this.currentState = state;
     if (this.bunkerFilter) {
       this.bunkerFilter.applySettings(state.settings);
+      this.bunkerFilter.spotlight = this.isJamMode() || this.activeWall === 'press';
       this.syncFilters();
     }
     if (!this.app.renderer) {
@@ -302,7 +299,7 @@ export class BunkerStage {
     this.activeWall = target;
     this.transitionDirection = direction;
     if (this.bunkerFilter) {
-      this.bunkerFilter.spotlight = this.jamMode || target === 'press';
+      this.bunkerFilter.spotlight = this.isJamMode() || target === 'press';
       this.syncFilters();
     }
 

@@ -408,6 +408,7 @@ export class HudOverlay {
     const isJam = Boolean(
       this.engine.getJamSnapshot?.().jamRuleset ?? state.jamRuleset ?? this.jamMode,
     );
+    this.root.dataset.jamDark = isJam ? 'true' : 'false';
     const breakerBtn = this.wallButtons.get('breaker');
     if (breakerBtn) {
       breakerBtn.hidden = !wall4Open;
