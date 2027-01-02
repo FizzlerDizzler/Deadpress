@@ -325,6 +325,18 @@ namespace ProjectBootstrap
             else
                 Debug.LogWarning("[UrpPipelineConfigurator] Could not find m_SoftShadowsSupported on UniversalRenderPipelineAsset.");
 
+            SerializedProperty addLightsModeProp = serializedUrp.FindProperty("m_AdditionalLightsRenderingMode");
+            if (addLightsModeProp != null)
+                addLightsModeProp.intValue = (int)LightRenderingMode.PerPixel;
+            else
+                Debug.LogWarning("[UrpPipelineConfigurator] Could not find m_AdditionalLightsRenderingMode on UniversalRenderPipelineAsset.");
+
+            SerializedProperty addLightsCountProp = serializedUrp.FindProperty("m_AdditionalLightsPerObjectLimit");
+            if (addLightsCountProp != null)
+                addLightsCountProp.intValue = 8;
+            else
+                Debug.LogWarning("[UrpPipelineConfigurator] Could not find m_AdditionalLightsPerObjectLimit on UniversalRenderPipelineAsset.");
+
             SerializedProperty rendererListProp = serializedUrp.FindProperty("m_RendererDataList");
             if (rendererListProp != null && rendererListProp.arraySize > 0)
                 rendererListProp.GetArrayElementAtIndex(0).objectReferenceValue = rendererData;
@@ -341,9 +353,10 @@ namespace ProjectBootstrap
                 {
                     QualitySettings.SetQualityLevel(i, false);
                     QualitySettings.renderPipeline = urpAsset;
+                    QualitySettings.vSyncCount = 0;
                 }
                 QualitySettings.SetQualityLevel(qualityNames.Length - 1, true);
-                Debug.Log($"[UrpPipelineConfigurator] Assigned DeadpressURP to all {qualityNames.Length} quality levels; active = {qualityNames[qualityNames.Length - 1]}.");
+                Debug.Log($"[UrpPipelineConfigurator] Assigned DeadpressURP + vSyncCount=0 to all {qualityNames.Length} quality levels; active = {qualityNames[qualityNames.Length - 1]}.");
             }
 
             return urpAsset;

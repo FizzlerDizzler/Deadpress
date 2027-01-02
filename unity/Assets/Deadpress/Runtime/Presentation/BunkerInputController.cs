@@ -2,6 +2,7 @@ using System;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.UI;
 
 namespace Deadpress.Presentation
 {
@@ -15,6 +16,9 @@ namespace Deadpress.Presentation
     {
         private InputActionAsset _actionAsset;
         private InputActionMap _gameplayMap;
+        private InputActionAsset _uiActionAsset;
+        private InputActionMap _uiMap;
+        private InputActionReference[] _uiActionRefs;
 
         private InputAction _pullAction;
         private InputAction[] _clampActions;
@@ -42,6 +46,7 @@ namespace Deadpress.Presentation
         private void Awake()
         {
             EnsureActionsBuilt();
+            EnsureUiInputModuleConfigured();
         }
 
         private void OnEnable()
@@ -66,18 +71,120 @@ namespace Deadpress.Presentation
             UnsubscribeCallbacks();
             if (_actionAsset != null)
             {
-                if (Application.isPlaying)
-                {
-                    Destroy(_actionAsset);
-                }
-                else
-                {
-                    DestroyImmediate(_actionAsset);
-                }
+                SafeDestroy(_actionAsset);
                 _actionAsset = null;
+            }
+            if (_uiMap != null)
+            {
+                _uiMap.Disable();
+                _uiMap = null;
+            }
+            if (_uiActionRefs != null)
+            {
+                for (int i = 0; i < _uiActionRefs.Length; i++)
+                {
+                    if (_uiActionRefs[i] != null)
+                    {
+                        SafeDestroy(_uiActionRefs[i]);
+                    }
+                }
+                _uiActionRefs = null;
+            }
+            if (_uiActionAsset != null)
+            {
+                SafeDestroy(_uiActionAsset);
+                _uiActionAsset = null;
             }
             _gameplayMap = null;
             _clampActions = null;
+        }
+
+        private static void SafeDestroy(UnityEngine.Object obj)
+        {
+            if (obj == null)
+            {
+                return;
+            }
+            if (Application.isPlaying)
+            {
+                Destroy(obj);
+            }
+            else
+            {
+                DestroyImmediate(obj);
+            }
+        }
+
+        private void EnsureUiInputModuleConfigured()
+        {
+            if (_uiActionAsset != null)
+            {
+                return;
+            }
+
+            InputSystemUIInputModule uiModule = FindObjectOfType<InputSystemUIInputModule>(true);
+            if (uiModule == null && EventSystem.current != null)
+            {
+                uiModule = EventSystem.current.GetComponent<InputSystemUIInputModule>();
+            }
+            if (uiModule == null)
+            {
+                return;
+            }
+
+            _uiActionAsset = ScriptableObject.CreateInstance<InputActionAsset>();
+            _uiActionAsset.name = "DeadpressBunkerUIActions";
+            _uiMap = _uiActionAsset.AddActionMap("BunkerUI");
+
+            InputAction point = _uiMap.AddAction("Point", InputActionType.PassThrough);
+            point.expectedControlType = "Vector2";
+            point.AddBinding("<Pointer>/position");
+
+            InputAction leftClick = _uiMap.AddAction("LeftClick", InputActionType.PassThrough);
+            leftClick.expectedControlType = "Button";
+            leftClick.AddBinding("<Pointer>/press");
+
+            InputAction middleClick = _uiMap.AddAction("MiddleClick", InputActionType.PassThrough);
+            middleClick.expectedControlType = "Button";
+            middleClick.AddBinding("<Mouse>/middleButton");
+
+            InputAction rightClick = _uiMap.AddAction("RightClick", InputActionType.PassThrough);
+            rightClick.expectedControlType = "Button";
+            rightClick.AddBinding("<Mouse>/rightButton");
+
+            InputAction scrollWheel = _uiMap.AddAction("ScrollWheel", InputActionType.PassThrough);
+            scrollWheel.expectedControlType = "Vector2";
+            scrollWheel.AddBinding("<Mouse>/scroll");
+
+            InputAction submit = _uiMap.AddAction("Submit", InputActionType.Button);
+            submit.AddBinding("<Keyboard>/enter");
+
+            InputAction cancel = _uiMap.AddAction("Cancel", InputActionType.Button);
+            cancel.AddBinding("<Keyboard>/escape");
+
+            _uiActionRefs = new InputActionReference[7];
+            _uiActionRefs[0] = InputActionReference.Create(point);
+            _uiActionRefs[1] = InputActionReference.Create(leftClick);
+            _uiActionRefs[2] = InputActionReference.Create(middleClick);
+            _uiActionRefs[3] = InputActionReference.Create(rightClick);
+            _uiActionRefs[4] = InputActionReference.Create(scrollWheel);
+            _uiActionRefs[5] = InputActionReference.Create(submit);
+            _uiActionRefs[6] = InputActionReference.Create(cancel);
+
+            uiModule.actionsAsset = _uiActionAsset;
+            uiModule.point = _uiActionRefs[0];
+            uiModule.leftClick = _uiActionRefs[1];
+            uiModule.middleClick = _uiActionRefs[2];
+            uiModule.rightClick = _uiActionRefs[3];
+            uiModule.scrollWheel = _uiActionRefs[4];
+            uiModule.submit = _uiActionRefs[5];
+            uiModule.cancel = _uiActionRefs[6];
+            uiModule.move = null;
+            uiModule.trackedDevicePosition = null;
+            uiModule.trackedDeviceOrientation = null;
+
+            _uiMap.Enable();
+            uiModule.enabled = true;
         }
 
         private void Update()

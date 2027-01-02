@@ -12,11 +12,11 @@ namespace ProjectBootstrap
 
         private static readonly string[] PackagesToAdd =
         {
-            "com.unity.render-pipelines.universal",
-            "com.unity.textmeshpro",
-            "com.unity.ugui",
-            "com.unity.inputsystem",
-            "com.unity.test-framework"
+            "com.unity.render-pipelines.universal@14.0.8",
+            "com.unity.textmeshpro@3.0.9",
+            "com.unity.ugui@1.0.0",
+            "com.unity.inputsystem@1.7.0",
+            "com.unity.test-framework@1.4.6"
         };
 
         private static AddAndRemoveRequest _request;
@@ -67,7 +67,7 @@ namespace ProjectBootstrap
                 Debug.Log("[PackageInstaller] UPM AddAndRemove succeeded.");
                 foreach (var package in _request.Result)
                 {
-                    if (Array.IndexOf(PackagesToAdd, package.name) >= 0)
+                    if (IsRequestedPackage(package.name))
                     {
                         Debug.Log($"[PackageInstaller] Installed {package.name}@{package.version}");
                     }
@@ -83,6 +83,20 @@ namespace ProjectBootstrap
                 Debug.LogError("[PackageInstaller] UPM AddAndRemove failed: " + err);
                 EditorApplication.Exit(1);
             }
+        }
+        private static bool IsRequestedPackage(string packageName)
+        {
+            for (int i = 0; i < PackagesToAdd.Length; i++)
+            {
+                string spec = PackagesToAdd[i];
+                int at = spec.IndexOf('@');
+                string name = at >= 0 ? spec.Substring(0, at) : spec;
+                if (string.Equals(name, packageName, StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+            return false;
         }
     }
 }

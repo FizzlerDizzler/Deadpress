@@ -60,10 +60,23 @@ namespace Deadpress.Editor
             camData.renderShadows = true;
             camGo.AddComponent<AudioListener>();
 
-            // EventSystem using the Input System UI module
+            // EventSystem using the Input System UI module; keep disabled and clear all
+            // Reset() default action references so DefaultInputActions is not serialized.
             GameObject esGo = new GameObject("EventSystem");
             esGo.AddComponent<EventSystem>();
-            esGo.AddComponent<InputSystemUIInputModule>();
+            InputSystemUIInputModule uiModule = esGo.AddComponent<InputSystemUIInputModule>();
+            uiModule.enabled = false;
+            uiModule.actionsAsset = null;
+            uiModule.point = null;
+            uiModule.move = null;
+            uiModule.submit = null;
+            uiModule.cancel = null;
+            uiModule.leftClick = null;
+            uiModule.middleClick = null;
+            uiModule.rightClick = null;
+            uiModule.scrollWheel = null;
+            uiModule.trackedDevicePosition = null;
+            uiModule.trackedDeviceOrientation = null;
 
             // Root coordinator
             GameObject rootGo = new GameObject("DeadpressRoot");

@@ -108,6 +108,7 @@ namespace Deadpress.Presentation
             if (bunkerAudio != null)
             {
                 bunkerAudio.SetPausedDuck(false);
+                bunkerAudio.SetAmbientPlaying(true);
                 bunkerAudio.PlayStampConfirm();
             }
 
@@ -386,7 +387,24 @@ namespace Deadpress.Presentation
         private void OnQuitRequested()
         {
             Time.timeScale = 1f;
+            BunkerDitherRendererFeature.RedFlash = 0f;
+            if (bunkerAudio != null)
+            {
+                bunkerAudio.SetPausedDuck(false);
+            }
+#if UNITY_WEBGL
+            int idx = SceneManager.GetActiveScene().buildIndex;
+            if (idx >= 0)
+            {
+                SceneManager.LoadScene(idx);
+            }
+            else
+            {
+                SceneManager.LoadScene("PrintBunkerSlice");
+            }
+#else
             Application.Quit();
+#endif
         }
 
         private void OnPullRequested()

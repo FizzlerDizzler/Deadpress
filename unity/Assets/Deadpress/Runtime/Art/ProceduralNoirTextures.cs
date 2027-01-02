@@ -153,7 +153,25 @@ namespace Deadpress.ArtAudio
         {
             _seed = seed == 0 ? 1924 : seed;
             _urpLitShader = Shader.Find("Universal Render Pipeline/Lit");
+            if (_urpLitShader == null)
+            {
+                Material keepLit = Resources.Load<Material>("ShaderKeepers/KeepLitNormal");
+                if (keepLit != null)
+                {
+                    _urpLitShader = keepLit.shader;
+                }
+            }
+
             _urpUnlitShader = Shader.Find("Universal Render Pipeline/Unlit");
+            if (_urpUnlitShader == null)
+            {
+                Material keepUnlit = Resources.Load<Material>("ShaderKeepers/KeepUnlit");
+                if (keepUnlit != null)
+                {
+                    _urpUnlitShader = keepUnlit.shader;
+                }
+            }
+
             if (_urpLitShader == null)
             {
                 Debug.LogError("[DEADPRESS] Shader 'Universal Render Pipeline/Lit' not found; falling back to Unlit.");

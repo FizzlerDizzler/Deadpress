@@ -53,14 +53,6 @@ Shader "Deadpress/BunkerPost"
                 half4 _FlashColor;
             CBUFFER_END
 
-            static const float kBayer4x4[16] =
-            {
-                 0.0 / 16.0,  8.0 / 16.0,  2.0 / 16.0, 10.0 / 16.0,
-                12.0 / 16.0,  4.0 / 16.0, 14.0 / 16.0,  6.0 / 16.0,
-                 3.0 / 16.0, 11.0 / 16.0,  1.0 / 16.0,  9.0 / 16.0,
-                15.0 / 16.0,  7.0 / 16.0, 13.0 / 16.0,  5.0 / 16.0
-            };
-
             struct Attributes
             {
                 float4 positionOS : POSITION;
@@ -85,11 +77,16 @@ Shader "Deadpress/BunkerPost"
 
             float Bayer4x4(int2 pixelPos)
             {
-                int x = pixelPos.x - (pixelPos.x / 4) * 4;
-                int y = pixelPos.y - (pixelPos.y / 4) * 4;
-                if (x < 0) x += 4;
-                if (y < 0) y += 4;
-                return kBayer4x4[y * 4 + x] - 0.5;
+                float x = (float)((uint)pixelPos.x & 3u);
+                float y = (float)((uint)pixelPos.y & 3u);
+
+                float4 colMask = saturate(1.0 - abs(float4(0.0, 1.0, 2.0, 3.0) - x));
+                float4 rowMask = saturate(1.0 - abs(float4(0.0, 1.0, 2.0, 3.0) - y));
+                float4 row = float4( 0.0,  8.0,  2.0, 10.0) * rowMask.x
+                           + float4(12.0,  4.0, 14.0,  6.0) * rowMask.y
+                           + float4( 3.0, 11.0,  1.0,  9.0) * rowMask.z
+                           + float4(15.0,  7.0, 13.0,  5.0) * rowMask.w;
+                return dot(row, colMask) / 16.0 - 0.5;
             }
 
             float Hash12(float2 p)
