@@ -18,8 +18,8 @@ namespace Deadpress.Rendering
         [Range(0f, 1f)] public float ditherStrength = 0.72f;
         [Range(4f, 64f)] public float colorLevels = 32f;
         [Range(0f, 1f)] public float scanlineStrength = 0.08f;
-        [Range(0f, 1.5f)] public float vignetteStrength = 0.58f;
-        [Range(0f, 0.5f)] public float grainStrength = 0.055f;
+        [Range(0f, 1.5f)] public float vignetteStrength = 0.28f;
+        [Range(0f, 0.5f)] public float grainStrength = 0.045f;
 
         private Material _material;
         private BunkerDitherPass _pass;

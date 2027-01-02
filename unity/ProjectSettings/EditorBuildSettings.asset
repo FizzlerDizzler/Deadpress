@@ -4,5 +4,8 @@
 EditorBuildSettings:
   m_ObjectHideFlags: 0
   serializedVersion: 2
-  m_Scenes: []
+  m_Scenes:
+  - enabled: 1
+    path: Assets/Deadpress/Scenes/PrintBunkerSlice.unity
+    guid: be88a79b656030d468d06ea08d4d77ab
   m_configObjects: {}

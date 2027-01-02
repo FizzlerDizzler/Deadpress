@@ -1,0 +1,788 @@
+using System;
+using System.Collections.Generic;
+
+namespace Deadpress.Core
+{
+    public static class PressConstants
+    {
+        public const int Cols = 5;
+        public const int Rows = 3;
+        public const int CellCount = Cols * Rows;
+        public const int MinClamps = 2;
+        public const int MaxClamps = 5;
+        public const int BlackoutThreshold = 3;
+        public const int DefaultPressure = 3;
+        public const int OvertimePulls = 4;
+        public const int Cycle3MissFingers = 2;
+        public const int MaxDigitsPerHand = 5;
+        public const int TotalDigits = MaxDigitsPerHand * 2;
+        public const float BloodInkPerSeveredDigit = 0.15f;
+        public const float DaggerPairMultiplier = 1.6f;
+        public const float Col5NearMissSlowRollThreshold = 0.65f;
+        public const float ProofCheckCycle1Ratio = 0.25f;
+        public const float ProofCheckCycle2Ratio = 0.60f;
+        public const float ProofCheckCycle3Ratio = 1.00f;
+        public const int TotalEditions = 3;
+    }
+
+    public enum GlyphId
+    {
+        Fleuron = 0,
+        SectionMark = 1,
+        Ampersand = 2,
+        Dagger = 3,
+        DoubleDagger = 4,
+        WireBolt = 5,
+        Manicule = 6,
+        Sunburst = 7,
+        Asterism = 8,
+        RedactedBar = 9
+    }
+
+    public enum GlyphKind
+    {
+        Standard = 0,
+        Hazard = 1
+    }
+
+    public enum PatternId
+    {
+        Row3 = 0,
+        Col3 = 1,
+        Diag3 = 2,
+        Row4 = 3,
+        Corner4 = 4,
+        Row5 = 5,
+        Cross5 = 6,
+        Zig5 = 7,
+        X5 = 8,
+        Frame10 = 9,
+        Masthead15 = 10
+    }
+
+    public enum CycleMode
+    {
+        FullPress = 0,
+        ShortEdition = 1
+    }
+
+    public enum RunPhase
+    {
+        Title = 0,
+        CycleSelect = 1,
+        ReadyToPull = 2,
+        Rolling = 3,
+        Resolving = 4,
+        GuillotineChoice = 5,
+        Overtime = 6,
+        EditionCleared = 7,
+        Victory = 8,
+        GameOver = 9
+    }
+
+    public enum HandSide
+    {
+        Left = 0,
+        Right = 1
+    }
+
+    public enum DigitStatus
+    {
+        Intact = 0,
+        BandagedStub = 1,
+        BrassSplint = 2
+    }
+
+    public enum HandPenaltyKind
+    {
+        None = 0,
+        StiffLever = 1,
+        SlipperyHold = 2,
+        StickyClamp = 3,
+        Unusable = 4,
+        DeadTrigger = 5
+    }
+
+    public enum UpgradeKind
+    {
+        PressureRing = 0,
+        InkRail = 1,
+        BrassClamp = 2,
+        ExtraPulls = 3,
+        BypassFuse = 4
+    }
+
+    [Serializable]
+    public readonly struct GridCoord : IEquatable<GridCoord>
+    {
+        public readonly int Col;
+        public readonly int Row;
+
+        public GridCoord(int col, int row)
+        {
+            Col = col;
+            Row = row;
+        }
+
+        public int FlatIndex
+        {
+            get { return Col * PressConstants.Rows + Row; }
+        }
+
+        public bool Equals(GridCoord other)
+        {
+            return Col == other.Col && Row == other.Row;
+        }
+
+        public override bool Equals(object obj)
+        {
+            return obj is GridCoord other && Equals(other);
+        }
+
+        public override int GetHashCode()
+        {
+            return (Col * 397) ^ Row;
+        }
+
+        public override string ToString()
+        {
+            return "(" + Col + "," + Row + ")";
+        }
+    }
+
+    [Serializable]
+    public sealed class GlyphDef
+    {
+        public GlyphId Id { get; }
+        public string Key { get; }
+        public string Name { get; }
+        public string AsciiToken { get; }
+        public int BaseValue { get; }
+        public float BaseWeight { get; }
+        public GlyphKind Kind { get; }
+        public bool IsWild { get; }
+        public string VisualMotif { get; }
+
+        public GlyphDef(
+            GlyphId id,
+            string key,
+            string name,
+            string asciiToken,
+            int baseValue,
+            float baseWeight,
+            GlyphKind kind,
+            bool isWild,
+            string visualMotif)
+        {
+            Id = id;
+            Key = key;
+            Name = name;
+            AsciiToken = asciiToken;
+            BaseValue = baseValue;
+            BaseWeight = baseWeight;
+            Kind = kind;
+            IsWild = isWild;
+            VisualMotif = visualMotif;
+        }
+    }
+
+    [Serializable]
+    public sealed class PatternDef
+    {
+        public PatternId Id { get; }
+        public string Key { get; }
+        public string Name { get; }
+        public string Description { get; }
+        public float Multiplier { get; }
+        public int CellCount { get; }
+        public int CascadeOrder { get; }
+        public IReadOnlyList<IReadOnlyList<GridCoord>> Shapes { get; }
+
+        public PatternDef(
+            PatternId id,
+            string key,
+            string name,
+            string description,
+            float multiplier,
+            int cellCount,
+            int cascadeOrder,
+            IReadOnlyList<IReadOnlyList<GridCoord>> shapes)
+        {
+            Id = id;
+            Key = key;
+            Name = name;
+            Description = description;
+            Multiplier = multiplier;
+            CellCount = cellCount;
+            CascadeOrder = cascadeOrder;
+            Shapes = shapes;
+        }
+    }
+
+    [Serializable]
+    public sealed class CycleModeConfig
+    {
+        public CycleMode Mode { get; }
+        public string Label { get; }
+        public int Pulls { get; }
+        public int StampReward { get; }
+        public string Description { get; }
+
+        public CycleModeConfig(CycleMode mode, string label, int pulls, int stampReward, string description)
+        {
+            Mode = mode;
+            Label = label;
+            Pulls = pulls;
+            StampReward = stampReward;
+            Description = description;
+        }
+    }
+
+    [Serializable]
+    public readonly struct ClampJamState
+    {
+        public readonly int ClampsOwned;
+        public readonly int HeldCount;
+        public readonly float JamChance;
+        public readonly bool IsJammed;
+        public readonly string Description;
+
+        public ClampJamState(int clampsOwned, int heldCount, float jamChance, bool isJammed, string description)
+        {
+            ClampsOwned = clampsOwned;
+            HeldCount = heldCount;
+            JamChance = jamChance;
+            IsJammed = isJammed;
+            Description = description;
+        }
+    }
+
+    [Serializable]
+    public sealed class PatternHit
+    {
+        public PatternId PatternId { get; }
+        public string PatternKey { get; }
+        public string PatternName { get; }
+        public GlyphId GlyphId { get; }
+        public IReadOnlyList<GridCoord> Cells { get; }
+        public int GlyphBaseValue { get; }
+        public float PatternMult { get; }
+        public float BloodInkMult { get; }
+        public float EditionMult { get; }
+        public int Score { get; }
+        public int CascadeIndex { get; }
+
+        public PatternHit(
+            PatternId patternId,
+            string patternKey,
+            string patternName,
+            GlyphId glyphId,
+            IReadOnlyList<GridCoord> cells,
+            int glyphBaseValue,
+            float patternMult,
+            float bloodInkMult,
+            float editionMult,
+            int score,
+            int cascadeIndex)
+        {
+            PatternId = patternId;
+            PatternKey = patternKey;
+            PatternName = patternName;
+            GlyphId = glyphId;
+            Cells = cells;
+            GlyphBaseValue = glyphBaseValue;
+            PatternMult = patternMult;
+            BloodInkMult = bloodInkMult;
+            EditionMult = editionMult;
+            Score = score;
+            CascadeIndex = cascadeIndex;
+        }
+    }
+
+    [Serializable]
+    public sealed class PullResult
+    {
+        private readonly GlyphId[] _grid;
+        private readonly bool[] _heldColumns;
+        private readonly bool[] _forcedCells;
+
+        public int PullIndex { get; }
+        public int SeedStep { get; }
+        public int PressureApplied { get; }
+        public int PityValveBonus { get; }
+        public GlyphId? PressureTarget { get; }
+        public IReadOnlyList<PatternHit> PatternHits { get; }
+        public IReadOnlyList<PatternId> NearMissPatterns { get; }
+        public bool IsCol5NearMiss { get; }
+        public int RedactedCount { get; }
+        public bool RedactedWarning { get; }
+        public bool TriggeredBlackout { get; }
+        public bool BlackoutBypassed { get; }
+        public int RawImpressions { get; }
+        public int ImpressionsEarned { get; }
+        public int ImpressionsBurned { get; }
+        public int BonusPullsGranted { get; }
+        public bool LeverJammed { get; }
+        public ClampJamState ClampJam { get; }
+        public float BloodInkMult { get; }
+        public float EditionMult { get; }
+        public int ConsecutiveMisses { get; }
+        public int ConsecutiveHits { get; }
+
+        public PullResult(
+            int pullIndex,
+            int seedStep,
+            GlyphId[] grid,
+            bool[] heldColumns,
+            bool[] forcedCells,
+            int pressureApplied,
+            int pityValveBonus,
+            GlyphId? pressureTarget,
+            IReadOnlyList<PatternHit> patternHits,
+            IReadOnlyList<PatternId> nearMissPatterns,
+            bool isCol5NearMiss,
+            int redactedCount,
+            bool redactedWarning,
+            bool triggeredBlackout,
+            bool blackoutBypassed,
+            int rawImpressions,
+            int impressionsEarned,
+            int impressionsBurned,
+            int bonusPullsGranted,
+            bool leverJammed,
+            ClampJamState clampJam,
+            float bloodInkMult,
+            float editionMult,
+            int consecutiveMisses,
+            int consecutiveHits)
+        {
+            if (grid == null || grid.Length != PressConstants.CellCount)
+            {
+                throw new ArgumentException("Grid must contain exactly 15 cells.", nameof(grid));
+            }
+            _grid = (GlyphId[])grid.Clone();
+            _heldColumns = heldColumns != null && heldColumns.Length == PressConstants.Cols
+                ? (bool[])heldColumns.Clone()
+                : new bool[PressConstants.Cols];
+            _forcedCells = forcedCells != null && forcedCells.Length == PressConstants.CellCount
+                ? (bool[])forcedCells.Clone()
+                : new bool[PressConstants.CellCount];
+
+            PullIndex = pullIndex;
+            SeedStep = seedStep;
+            PressureApplied = pressureApplied;
+            PityValveBonus = pityValveBonus;
+            PressureTarget = pressureTarget;
+            PatternHits = patternHits ?? Array.Empty<PatternHit>();
+            NearMissPatterns = nearMissPatterns ?? Array.Empty<PatternId>();
+            IsCol5NearMiss = isCol5NearMiss;
+            RedactedCount = redactedCount;
+            RedactedWarning = redactedWarning;
+            TriggeredBlackout = triggeredBlackout;
+            BlackoutBypassed = blackoutBypassed;
+            RawImpressions = rawImpressions;
+            ImpressionsEarned = impressionsEarned;
+            ImpressionsBurned = impressionsBurned;
+            BonusPullsGranted = bonusPullsGranted;
+            LeverJammed = leverJammed;
+            ClampJam = clampJam;
+            BloodInkMult = bloodInkMult;
+            EditionMult = editionMult;
+            ConsecutiveMisses = consecutiveMisses;
+            ConsecutiveHits = consecutiveHits;
+        }
+
+        public GlyphId GetCell(int col, int row)
+        {
+            ValidateCoord(col, row);
+            return _grid[col * PressConstants.Rows + row];
+        }
+
+        public bool IsCellForced(int col, int row)
+        {
+            ValidateCoord(col, row);
+            return _forcedCells[col * PressConstants.Rows + row];
+        }
+
+        public bool IsColHeld(int col)
+        {
+            if (col < 0 || col >= PressConstants.Cols)
+            {
+                throw new ArgumentOutOfRangeException(nameof(col));
+            }
+            return _heldColumns[col];
+        }
+
+        public GlyphId[] ToFlatGridCopy()
+        {
+            return (GlyphId[])_grid.Clone();
+        }
+
+        public bool[] ToHeldColumnsCopy()
+        {
+            return (bool[])_heldColumns.Clone();
+        }
+
+        private static void ValidateCoord(int col, int row)
+        {
+            if (col < 0 || col >= PressConstants.Cols)
+            {
+                throw new ArgumentOutOfRangeException(nameof(col));
+            }
+            if (row < 0 || row >= PressConstants.Rows)
+            {
+                throw new ArgumentOutOfRangeException(nameof(row));
+            }
+        }
+    }
+
+    [Serializable]
+    public readonly struct DigitState
+    {
+        public readonly HandSide Side;
+        public readonly int Index;
+        public readonly DigitStatus Status;
+        public readonly int SeveredAtEdition;
+        public readonly int SeveredAtCycle;
+
+        public DigitState(HandSide side, int index, DigitStatus status, int severedAtEdition, int severedAtCycle)
+        {
+            Side = side;
+            Index = index;
+            Status = status;
+            SeveredAtEdition = severedAtEdition;
+            SeveredAtCycle = severedAtCycle;
+        }
+
+        public bool IsFunctional
+        {
+            get { return Status == DigitStatus.Intact || Status == DigitStatus.BrassSplint; }
+        }
+
+        public bool IsSevered
+        {
+            get { return Status != DigitStatus.Intact; }
+        }
+    }
+
+    [Serializable]
+    public readonly struct SeverPenaltySummary
+    {
+        public readonly HandSide Side;
+        public readonly int DigitIndex;
+        public readonly HandPenaltyKind HandPenalty;
+        public readonly float BloodInkMult;
+        public readonly int RemainingFunctionalOnHand;
+        public readonly int TotalRemainingFunctional;
+        public readonly bool IsGameOver;
+        public readonly string Description;
+
+        public SeverPenaltySummary(
+            HandSide side,
+            int digitIndex,
+            HandPenaltyKind handPenalty,
+            float bloodInkMult,
+            int remainingFunctionalOnHand,
+            int totalRemainingFunctional,
+            bool isGameOver,
+            string description)
+        {
+            Side = side;
+            DigitIndex = digitIndex;
+            HandPenalty = handPenalty;
+            BloodInkMult = bloodInkMult;
+            RemainingFunctionalOnHand = remainingFunctionalOnHand;
+            TotalRemainingFunctional = totalRemainingFunctional;
+            IsGameOver = isGameOver;
+            Description = description;
+        }
+    }
+
+    [Serializable]
+    public sealed class HandPenaltyState
+    {
+        public HandPenaltyKind RightPenalty { get; }
+        public HandPenaltyKind LeftPenalty { get; }
+        public float LeverDragFactor { get; }
+        public bool ColumnHoldDisabled { get; }
+        public float LeverJamChance { get; }
+        public int? MaxPullsPerCycleCap { get; }
+        public bool RightHandUnusable { get; }
+        public int LockedUpgradeSlots { get; }
+        public int StampFumble { get; }
+        public bool CrucibleDisabled { get; }
+        public bool ShopDisabled { get; }
+        public IReadOnlyList<HandPenaltyKind> ActivePenalties { get; }
+        public string SummaryText { get; }
+
+        public HandPenaltyState(
+            HandPenaltyKind rightPenalty,
+            HandPenaltyKind leftPenalty,
+            float leverDragFactor,
+            bool columnHoldDisabled,
+            float leverJamChance,
+            int? maxPullsPerCycleCap,
+            bool rightHandUnusable,
+            int lockedUpgradeSlots,
+            int stampFumble,
+            bool crucibleDisabled,
+            bool shopDisabled,
+            IReadOnlyList<HandPenaltyKind> activePenalties,
+            string summaryText)
+        {
+            RightPenalty = rightPenalty;
+            LeftPenalty = leftPenalty;
+            LeverDragFactor = leverDragFactor;
+            ColumnHoldDisabled = columnHoldDisabled;
+            LeverJamChance = leverJamChance;
+            MaxPullsPerCycleCap = maxPullsPerCycleCap;
+            RightHandUnusable = rightHandUnusable;
+            LockedUpgradeSlots = lockedUpgradeSlots;
+            StampFumble = stampFumble;
+            CrucibleDisabled = crucibleDisabled;
+            ShopDisabled = shopDisabled;
+            ActivePenalties = activePenalties ?? Array.Empty<HandPenaltyKind>();
+            SummaryText = summaryText ?? string.Empty;
+        }
+    }
+
+    [Serializable]
+    public sealed class EditionQuota
+    {
+        public int EditionNumber { get; }
+        public string Title { get; }
+        public int FinalQuota { get; }
+        public int Cycle1Target { get; }
+        public int Cycle2Target { get; }
+        public int Cycle3Target { get; }
+        public float Cycle1Ratio { get; }
+        public float Cycle2Ratio { get; }
+        public float Cycle3Ratio { get; }
+        public int Cycle3MissPenaltyFingers { get; }
+        public int OvertimePulls { get; }
+
+        public EditionQuota(
+            int editionNumber,
+            string title,
+            int finalQuota,
+            float cycle1Ratio = PressConstants.ProofCheckCycle1Ratio,
+            float cycle2Ratio = PressConstants.ProofCheckCycle2Ratio,
+            float cycle3Ratio = PressConstants.ProofCheckCycle3Ratio,
+            int cycle3MissPenaltyFingers = PressConstants.Cycle3MissFingers,
+            int overtimePulls = PressConstants.OvertimePulls)
+        {
+            EditionNumber = editionNumber;
+            Title = title;
+            FinalQuota = finalQuota;
+            Cycle1Ratio = cycle1Ratio;
+            Cycle2Ratio = cycle2Ratio;
+            Cycle3Ratio = cycle3Ratio;
+            Cycle1Target = (int)Math.Round(finalQuota * cycle1Ratio, MidpointRounding.AwayFromZero);
+            Cycle2Target = (int)Math.Round(finalQuota * cycle2Ratio, MidpointRounding.AwayFromZero);
+            Cycle3Target = (int)Math.Round(finalQuota * cycle3Ratio, MidpointRounding.AwayFromZero);
+            Cycle3MissPenaltyFingers = cycle3MissPenaltyFingers;
+            OvertimePulls = overtimePulls;
+        }
+
+        public int GetTargetForCycle(int cycleNumber)
+        {
+            if (cycleNumber <= 1)
+            {
+                return Cycle1Target;
+            }
+            if (cycleNumber == 2)
+            {
+                return Cycle2Target;
+            }
+            return Cycle3Target;
+        }
+    }
+
+    [Serializable]
+    public sealed class UpgradeOffer
+    {
+        public string Id { get; }
+        public UpgradeKind Kind { get; }
+        public string Name { get; }
+        public string Description { get; }
+        public int StampCost { get; }
+        public bool Purchased { get; }
+        public bool Available { get; }
+        public bool CanAfford { get; }
+
+        public UpgradeOffer(
+            string id,
+            UpgradeKind kind,
+            string name,
+            string description,
+            int stampCost,
+            bool purchased,
+            bool available,
+            bool canAfford)
+        {
+            Id = id;
+            Kind = kind;
+            Name = name;
+            Description = description;
+            StampCost = stampCost;
+            Purchased = purchased;
+            Available = available;
+            CanAfford = canAfford;
+        }
+    }
+
+    [Serializable]
+    public sealed class SliceSnapshot
+    {
+        public RunPhase Phase { get; }
+        public uint Seed { get; }
+        public int EditionNumber { get; }
+        public int TotalEditions { get; }
+        public int CycleNumber { get; }
+        public bool IsOvertime { get; }
+        public CycleMode SelectedMode { get; }
+        public EditionQuota Quota { get; }
+        public int CurrentCheckpointTarget { get; }
+        public int PullsTotal { get; }
+        public int PullsRemaining { get; }
+        public int PullsUsed { get; }
+        public int UnbankedImpressions { get; }
+        public int BankedImpressions { get; }
+        public int TotalCurrentImpressions { get; }
+        public int BrassStamps { get; }
+        public int Pressure { get; }
+        public int PityValveBonus { get; }
+        public float EditionMult { get; }
+        public float BloodInkMult { get; }
+        public int ClampsOwned { get; }
+        public IReadOnlyList<bool> HeldColumns { get; }
+        public float CurrentJamChance { get; }
+        public float RedactedWeightBonus { get; }
+        public bool BypassFuseArmed { get; }
+        public int PendingGuillotineChops { get; }
+        public int LeftFunctionalDigits { get; }
+        public int RightFunctionalDigits { get; }
+        public int TotalFunctionalDigits { get; }
+        public int TotalSeveredDigits { get; }
+        public IReadOnlyList<DigitState> Digits { get; }
+        public HandPenaltyState HandPenalties { get; }
+        public PullResult LastPull { get; }
+        public IReadOnlyList<UpgradeOffer> Upgrades { get; }
+        public string LastStatusMessage { get; }
+        public bool CanPull { get; }
+        public bool CanToggleClamp { get; }
+        public int ConsecutiveMisses { get; }
+        public int ConsecutiveHits { get; }
+        public int TotalPullsThisRun { get; }
+        public int EditionsCleared { get; }
+        public int BestPullScore { get; }
+
+        public SliceSnapshot(
+            RunPhase phase,
+            uint seed,
+            int editionNumber,
+            int totalEditions,
+            int cycleNumber,
+            bool isOvertime,
+            CycleMode selectedMode,
+            EditionQuota quota,
+            int currentCheckpointTarget,
+            int pullsTotal,
+            int pullsRemaining,
+            int pullsUsed,
+            int unbankedImpressions,
+            int bankedImpressions,
+            int brassStamps,
+            int pressure,
+            int pityValveBonus,
+            float editionMult,
+            float bloodInkMult,
+            int clampsOwned,
+            IReadOnlyList<bool> heldColumns,
+            float currentJamChance,
+            float redactedWeightBonus,
+            bool bypassFuseArmed,
+            int pendingGuillotineChops,
+            int leftFunctionalDigits,
+            int rightFunctionalDigits,
+            int totalFunctionalDigits,
+            int totalSeveredDigits,
+            IReadOnlyList<DigitState> digits,
+            HandPenaltyState handPenalties,
+            PullResult lastPull,
+            IReadOnlyList<UpgradeOffer> upgrades,
+            string lastStatusMessage,
+            bool canPull,
+            bool canToggleClamp,
+            int consecutiveMisses,
+            int consecutiveHits,
+            int totalPullsThisRun,
+            int editionsCleared,
+            int bestPullScore)
+        {
+            Phase = phase;
+            Seed = seed;
+            EditionNumber = editionNumber;
+            TotalEditions = totalEditions;
+            CycleNumber = cycleNumber;
+            IsOvertime = isOvertime;
+            SelectedMode = selectedMode;
+            Quota = quota;
+            CurrentCheckpointTarget = currentCheckpointTarget;
+            PullsTotal = pullsTotal;
+            PullsRemaining = pullsRemaining;
+            PullsUsed = pullsUsed;
+            UnbankedImpressions = unbankedImpressions;
+            BankedImpressions = bankedImpressions;
+            TotalCurrentImpressions = bankedImpressions + unbankedImpressions;
+            BrassStamps = brassStamps;
+            Pressure = pressure;
+            PityValveBonus = pityValveBonus;
+            EditionMult = editionMult;
+            BloodInkMult = bloodInkMult;
+            ClampsOwned = clampsOwned;
+            HeldColumns = heldColumns;
+            CurrentJamChance = currentJamChance;
+            RedactedWeightBonus = redactedWeightBonus;
+            BypassFuseArmed = bypassFuseArmed;
+            PendingGuillotineChops = pendingGuillotineChops;
+            LeftFunctionalDigits = leftFunctionalDigits;
+            RightFunctionalDigits = rightFunctionalDigits;
+            TotalFunctionalDigits = totalFunctionalDigits;
+            TotalSeveredDigits = totalSeveredDigits;
+            Digits = digits;
+            HandPenalties = handPenalties;
+            LastPull = lastPull;
+            Upgrades = upgrades;
+            LastStatusMessage = lastStatusMessage ?? string.Empty;
+            CanPull = canPull;
+            CanToggleClamp = canToggleClamp;
+            ConsecutiveMisses = consecutiveMisses;
+            ConsecutiveHits = consecutiveHits;
+            TotalPullsThisRun = totalPullsThisRun;
+            EditionsCleared = editionsCleared;
+            BestPullScore = bestPullScore;
+        }
+    }
+
+    public sealed class PressPullRequest
+    {
+        public SeededRng Rng { get; set; }
+        public int PullIndex { get; set; }
+        public int Pressure { get; set; } = PressConstants.DefaultPressure;
+        public int ConsecutiveMisses { get; set; }
+        public int ConsecutiveHits { get; set; }
+        public float BloodInkMult { get; set; } = 1.0f;
+        public float EditionMult { get; set; } = 1.0f;
+        public int UnbankedImpressions { get; set; }
+        public int ClampsOwned { get; set; } = PressConstants.MinClamps;
+        public bool[] HeldColumns { get; set; }
+        public GlyphId[] PreviousGrid { get; set; }
+        public float RedactedWeightBonus { get; set; }
+        public float ExtraLeverJamChance { get; set; }
+        public bool BlackoutBypassArmed { get; set; }
+        public int BonusPullsOnBypass { get; set; } = 2;
+        public int FunctionalFingersRemaining { get; set; } = PressConstants.TotalDigits;
+        public bool SkipJamCheck { get; set; }
+    }
+}

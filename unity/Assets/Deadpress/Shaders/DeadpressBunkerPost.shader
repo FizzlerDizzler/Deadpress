@@ -7,8 +7,8 @@ Shader "Deadpress/BunkerPost"
         _DitherStrength ("Dither Strength", Range(0, 1)) = 0.72
         _ColorLevels ("Color Levels", Range(4, 64)) = 32
         _ScanlineStrength ("Scanline Strength", Range(0, 1)) = 0.08
-        _VignetteStrength ("Vignette Strength", Range(0, 1.5)) = 0.58
-        _GrainStrength ("Grain Strength", Range(0, 0.5)) = 0.055
+        _VignetteStrength ("Vignette Strength", Range(0, 1.5)) = 0.28
+        _GrainStrength ("Grain Strength", Range(0, 0.5)) = 0.045
         _RedFlash ("Red Flash", Range(0, 1)) = 0.0
         _VoidColor ("Void Color", Color) = (0.03137, 0.02745, 0.02745, 1.0)
         _FlashColor ("Flash Color", Color) = (0.75686, 0.07059, 0.12157, 1.0)
@@ -129,7 +129,7 @@ Shader "Deadpress/BunkerPost"
                 half3 dithered = saturate(col + (half)(dither * stepSize * 1.45));
                 half3 quantized = floor(dithered * (half)(levels - 1.0) + 0.5h) * (half)stepSize;
 
-                float voidMask = smoothstep(0.0, 0.14, luma + dither * 0.09);
+                float voidMask = smoothstep(0.0, 0.035, luma + dither * 0.09);
                 col = lerp(voidCol, quantized, (half)voidMask);
 
                 // Subtle horizontal CRT / halftone print-line modulation on virtual rows.
@@ -143,10 +143,10 @@ Shader "Deadpress/BunkerPost"
                 float grainMask = lerp(1.0, 0.45, smoothstep(0.15, 0.9, luma));
                 col = saturate(col + (half)(grain * grainMask));
 
-                // Heavy elliptical dark vignette anchoring the room into BunkerVoid.
+                // Soft elliptical edge vignette anchoring the extreme perimeter into BunkerVoid.
                 float2 centered = (snappedUV - 0.5) * float2(1.18, 1.05);
                 float distSq = dot(centered, centered);
-                float vignette = smoothstep(0.18, 0.72, distSq) * _VignetteStrength;
+                float vignette = smoothstep(0.52, 1.38, distSq) * _VignetteStrength;
                 col = lerp(col, voidCol, (half)saturate(vignette));
 
                 // Guillotine chop shock flash driven by BunkerDitherRendererFeature.RedFlash.

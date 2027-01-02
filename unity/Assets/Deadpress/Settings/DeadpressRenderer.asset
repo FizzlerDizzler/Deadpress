@@ -19,8 +19,8 @@ MonoBehaviour:
   ditherStrength: 0.72
   colorLevels: 32
   scanlineStrength: 0.08
-  vignetteStrength: 0.58
-  grainStrength: 0.055
+  vignetteStrength: 0.28
+  grainStrength: 0.045
 --- !u!114 &11400000
 MonoBehaviour:
   m_ObjectHideFlags: 0

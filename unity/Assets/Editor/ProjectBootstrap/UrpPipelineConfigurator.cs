@@ -372,7 +372,7 @@ namespace ProjectBootstrap
             colorAdjustments.saturation.Override(-10f);
 
             var vignette = AddOverride<Vignette>(profile);
-            vignette.intensity.Override(0.46f);
+            vignette.intensity.Override(0.18f);
             vignette.smoothness.Override(0.34f);
             vignette.color.Override(DeadpressPalette.BunkerVoid);
 
