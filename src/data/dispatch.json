@@ -1,0 +1,103 @@
+{
+  "routes": [
+    {
+      "templateId": "route_standard_desk",
+      "lane": 0,
+      "type": "standard_press",
+      "minEdition": 1,
+      "title": "CITY DESK TUBE",
+      "description": "Routine pneumatic canister down the main chute. Balanced quotas and steady cylinders.",
+      "rewardSummary": "Baseline quota, standard Redacted weight",
+      "riskSummary": "No bonus Brass Stamps",
+      "stampBonus": 0,
+      "redactedWeightDelta": 0,
+      "grantsCrucibleVisit": false,
+      "quotaModifier": 1
+    },
+    {
+      "templateId": "route_smelter_foundry",
+      "lane": 0,
+      "type": "smelter_crucible",
+      "minEdition": 2,
+      "title": "SLAG FURNACE RUN",
+      "description": "Diverts warm lead canisters through Wall 2. Opens an extra Lead Crucible pass for the Edition.",
+      "rewardSummary": "Grants Lead Crucible visit",
+      "riskSummary": "+3% Edition quota target",
+      "stampBonus": 0,
+      "redactedWeightDelta": 0,
+      "grantsCrucibleVisit": true,
+      "quotaModifier": 1.03
+    },
+    {
+      "templateId": "route_supply_drop",
+      "lane": 1,
+      "type": "supply_cache",
+      "minEdition": 2,
+      "title": "COURIER STASH CHUTE",
+      "description": "A misrouted night-shift satchel clipped to the Brass Stamp rail.",
+      "rewardSummary": "+2 Brass Stamps on arrival",
+      "riskSummary": "+2% Edition quota target",
+      "stampBonus": 2,
+      "redactedWeightDelta": 0,
+      "grantsCrucibleVisit": false,
+      "quotaModifier": 1.02
+    },
+    {
+      "templateId": "route_final_override",
+      "lane": 1,
+      "type": "final_override",
+      "minEdition": 4,
+      "title": "OVERRIDE TRUNK LINE",
+      "description": "Direct armored tube under the Censor Bureau desk. High stakes, fat Brass Stamp payout.",
+      "rewardSummary": "+3 Brass Stamps on arrival",
+      "riskSummary": "+1 Redacted weight, +8% quota target",
+      "stampBonus": 3,
+      "redactedWeightDelta": 1,
+      "grantsCrucibleVisit": false,
+      "quotaModifier": 1.08
+    },
+    {
+      "templateId": "route_shady_slug",
+      "lane": 2,
+      "type": "shady_slug",
+      "minEdition": 2,
+      "title": "CONTRABAND LEAD DROP",
+      "description": "An uncatalogued wooden case wrapped in soaked newsprint and twine.",
+      "rewardSummary": "Recruits Seditious Ampersand slug",
+      "riskSummary": "+1 Redacted Bar weight",
+      "stampBonus": 0,
+      "redactedWeightDelta": 1,
+      "grantsCrucibleVisit": false,
+      "grantsLivingSlugId": "slug_seditious_amp",
+      "quotaModifier": 1
+    },
+    {
+      "templateId": "route_editor_directive",
+      "lane": 2,
+      "type": "editor_directive",
+      "minEdition": 2,
+      "title": "CHIEF EDITOR MEMO",
+      "description": "Lowered sheet target clipped to an urgent red censor slip.",
+      "rewardSummary": "+1 Brass Stamp, -4% quota target",
+      "riskSummary": "+1 Redacted Bar weight",
+      "stampBonus": 1,
+      "redactedWeightDelta": 1,
+      "grantsCrucibleVisit": false,
+      "quotaModifier": 0.96
+    },
+    {
+      "templateId": "route_overtime_gauntlet",
+      "lane": 2,
+      "type": "overtime_gauntlet",
+      "minEdition": 3,
+      "title": "MIDNIGHT WIRE GAUNTLET",
+      "description": "Double-rate telegraph wire feeding straight onto hot brass rollers.",
+      "rewardSummary": "+3 Brass Stamps on arrival",
+      "riskSummary": "+1 Redacted weight, +10% quota target",
+      "stampBonus": 3,
+      "redactedWeightDelta": 1,
+      "grantsCrucibleVisit": false,
+      "quotaModifier": 1.1
+    }
+  ]
+}

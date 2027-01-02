@@ -1,0 +1,41 @@
+{
+  "offerCount": 3,
+  "restockInkCost": 15,
+  "cylinderUpgrades": [
+    {
+      "id": "cyl_pressure_ring",
+      "name": "Pressure Ring",
+      "description": "+1 Pressure for the rest of the run.",
+      "stampCost": 2,
+      "effectKey": "add_pressure",
+      "amount": 1
+    },
+    {
+      "id": "cyl_ink_rail",
+      "name": "Ink Rail",
+      "description": "+0.1 Edition Mult for the rest of the run.",
+      "stampCost": 2,
+      "effectKey": "add_edition_mult",
+      "amount": 0.1
+    }
+  ],
+  "bypassFuse": {
+    "id": "bypass_fuse",
+    "name": "Bypass Fuse",
+    "description": "Absorbs 1 Censor Blackout this Edition and grants +3 Pulls.",
+    "stampCost": 3
+  },
+  "brassClamp": {
+    "id": "brass_clamp",
+    "name": "Brass Clamp",
+    "description": "+1 column clamp, up to 5. Each held column adds jam heat.",
+    "quotaFraction": 0.02
+  },
+  "extraPulls": {
+    "id": "extra_pulls_pack",
+    "name": "Emergency Ink Ration",
+    "description": "+2 extra Pulls on this or next Cycle. Paid in banked Impressions.",
+    "inkCost": 22,
+    "bonusPulls": 2
+  }
+}
