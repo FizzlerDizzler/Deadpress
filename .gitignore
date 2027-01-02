@@ -7,3 +7,17 @@ coverage/
 Thumbs.db
 *.zip
 release/
+
+# Unity
+unity/[Ll]ibrary/
+unity/[Tt]emp/
+unity/[Oo]bj/
+unity/[Bb]uild*/
+unity/[Ll]ogs/
+unity/[Uu]ser[Ss]ettings/
+unity/[Cc]aptures/
+unity/*.csproj
+unity/*.sln
+unity/*.user
+unity/.vs/
+unity/.idea/

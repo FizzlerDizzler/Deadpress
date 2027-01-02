@@ -1,0 +1,17 @@
+{
+    "name": "Deadpress.ArtAudio",
+    "rootNamespace": "Deadpress.ArtAudio",
+    "references": [
+        "Deadpress.Rendering",
+        "Unity.RenderPipelines.Universal.Runtime"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

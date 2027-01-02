@@ -1,0 +1,204 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 231a0bae39f9af94dba7143713a91475, type: 3}
+  m_Name: ForgeAssetCatalog
+  m_EditorClassIdentifier: 
+  materials:
+  - key: AgedNewsprint
+    material: {fileID: 2100000, guid: 707e4c2e28eef6540a6fe475af139a08, type: 2}
+  - key: BloodInk
+    material: {fileID: 2100000, guid: 7a8c625c780c00b45bb1bdf31a1b9b5f, type: 2}
+  - key: BunkerVoid
+    material: {fileID: 2100000, guid: 597c35e3ed419a94c93fd2440e35816c, type: 2}
+  - key: CensorRed
+    material: {fileID: 2100000, guid: 88958cbb6554db8499c30dfb18e08879, type: 2}
+  - key: CharcoalIron
+    material: {fileID: 2100000, guid: 638e70d824fd04449a3308833d8d348e, type: 2}
+  - key: DarkBrass
+    material: {fileID: 2100000, guid: ad1527c7d61af084bba630dd4c8a00bb, type: 2}
+  - key: GlassAmber
+    material: {fileID: 2100000, guid: d3134c96727f18e45b93ea71c8d706f8, type: 2}
+  - key: GuillotineSteel
+    material: {fileID: 2100000, guid: 82f3ebf8ac5b03949bd586060db427b2, type: 2}
+  - key: LampHot
+    material: {fileID: 2100000, guid: cca857508d481144698bf95f7903161f, type: 2}
+  - key: PittedIron
+    material: {fileID: 2100000, guid: a5962991a5d3862439bb970921dab6d9, type: 2}
+  - key: PressCrestMedallion
+    material: {fileID: 2100000, guid: 353c8c5ff97a5be4c905ddd93d365034, type: 2}
+  - key: StainedOak
+    material: {fileID: 2100000, guid: 549ea1b53f525c142b7b1f34d06b9f0a, type: 2}
+  - key: TarnishedBrass
+    material: {fileID: 2100000, guid: 788ff50f54c5d5c44bd747f65eff5887, type: 2}
+  - key: TungstenAmber
+    material: {fileID: 2100000, guid: 329dba76e14d8694db409d1ead3b105e, type: 2}
+  - key: TweedWool
+    material: {fileID: 2100000, guid: c46e98f46dcbcfe46a03555bfc0ed527, type: 2}
+  - key: WoodcutSkin
+    material: {fileID: 2100000, guid: 3de5130c468793949b701ae6531ded7f, type: 2}
+  prefabs:
+  - key: ArchiveFuseCartridge
+    prefab: {fileID: 2864137154611667979, guid: 650eb0f820273c6429332b8d0e0b43af, type: 3}
+    primaryMesh: {fileID: 5902777144835073708, guid: 882313022a27f7d4aad3ff6cde0e67c9, type: 3}
+  - key: BrassIndicatorLens
+    prefab: {fileID: 4654871548536840517, guid: be38f4d1b7fdb14439366ff1037327dd, type: 3}
+    primaryMesh: {fileID: 2257021597474064562, guid: b006a126fdea5a746890c183a768b965, type: 3}
+  - key: BulkheadCageLamp
+    prefab: {fileID: 1377685217649189581, guid: 1c8ef4b3abb4c9549adc464aad600bad, type: 3}
+    primaryMesh: {fileID: -8773176409307591126, guid: a27f54fac586b2e40bb827896907b4a8, type: 3}
+  - key: ClampSwitchBase
+    prefab: {fileID: 6279565206606879005, guid: 94c3eae0515895949b2bc599be60833a, type: 3}
+    primaryMesh: {fileID: -2222272857055113580, guid: 6e1a0297b6bf4d449beb3fe9dd71603a, type: 3}
+  - key: ClampSwitchToggle
+    prefab: {fileID: 899549989761497236, guid: e5ac76ad3e5ab064786c5616dd87c81a, type: 3}
+    primaryMesh: {fileID: 3576867066944048883, guid: 54c99ba198103c14c8f1146a740c095b, type: 3}
+  - key: CycleGearArm
+    prefab: {fileID: 4185708714608648806, guid: 8b39de521ba14bd4b8abc254df61e3d6, type: 3}
+    primaryMesh: {fileID: -5444135897297271655, guid: af387c7e3d0fd74429ecb0bee44df835, type: 3}
+  - key: CycleGearBase
+    prefab: {fileID: 4272643188916956097, guid: 4e3504b6ace050b49aa1c0275f33a1a1, type: 3}
+    primaryMesh: {fileID: -6534627252407020948, guid: 1a6726fbb8ed15d4a89cd7138f6b55a1, type: 3}
+  - key: DigitBloodNib
+    prefab: {fileID: 6287530746883200793, guid: ef0bfa240e5669e43a01a2b6c7a90418, type: 3}
+    primaryMesh: {fileID: -774513479285961631, guid: 1ceeb05100bf87e41843ebd1876e92b1, type: 3}
+  - key: DigitBrassThimble
+    prefab: {fileID: 6695003776557298621, guid: 3a1c22ac95419774f8b2c8634d8ea5f7, type: 3}
+    primaryMesh: {fileID: -7342631794951414689, guid: a634e500e55925e4e9498858b8652051, type: 3}
+  - key: DigitGauzeStump
+    prefab: {fileID: 6577685218887712764, guid: 9dd532332c8bf9346bf3226541a7ea89, type: 3}
+    primaryMesh: {fileID: 8149850790594262482, guid: f8a6dfdf76673b34f917d0fc5b71ac61, type: 3}
+  - key: DigitIronSplint
+    prefab: {fileID: 4260614724921180736, guid: c12be0d2d5267ce4eaae31365ea61faf, type: 3}
+    primaryMesh: {fileID: -4490993414088246822, guid: 86a7f5b36e8191345867eb13f6f981ba, type: 3}
+  - key: DispatchCallBell
+    prefab: {fileID: 6061675404829483851, guid: eb57ec636a3379746bcc9c896441a32f, type: 3}
+    primaryMesh: {fileID: 3326143219829710790, guid: 7c4aca42b5ee5d84cb4b0b726bb44025, type: 3}
+  - key: DispatchPlungerBase
+    prefab: {fileID: 2942904579942607348, guid: 80f22a8c114ae5e4bb91f2682fd59cc7, type: 3}
+    primaryMesh: {fileID: 3089354663837069558, guid: e63760e66495d5c44a37dab0f456b144, type: 3}
+  - key: DispatchPlungerCap
+    prefab: {fileID: 2380743423108061664, guid: d28483f19478c1943ba1a5899d3f1fcc, type: 3}
+    primaryMesh: {fileID: -8312534456224893112, guid: 2ac91bf1e94411543ab779309cb76994, type: 3}
+  - key: DrumColletSocket
+    prefab: {fileID: 5289879039828867275, guid: e10decf87621e934192850999bc2aabb, type: 3}
+    primaryMesh: {fileID: -6078690448198781325, guid: c0f07e94bba9a8a49b6047d978f924fc, type: 3}
+  - key: FingerDistal
+    prefab: {fileID: 5311421508112549274, guid: 2d5098313f08e424fb6237a3924af910, type: 3}
+    primaryMesh: {fileID: -631230008909339268, guid: 53cded0d4b8d96e468cc0c8e1f707945, type: 3}
+  - key: FingerMiddle
+    prefab: {fileID: 7939826325984489065, guid: 9d1b33047ccc59f4e9c7125e03d3eb0b, type: 3}
+    primaryMesh: {fileID: 8319297052964577043, guid: c5492a906b490a347b0bd0f2d79a5d4d, type: 3}
+  - key: FingerProximal
+    prefab: {fileID: 6060197714945737237, guid: 8b485af5469b3c043b7b9ddcabba518d, type: 3}
+    primaryMesh: {fileID: -889301708770293965, guid: 8f10c4d90bbab3541b7a4f7c060bfc73, type: 3}
+  - key: FuseCradleSocket
+    prefab: {fileID: 4107443514615571510, guid: 768055b546b55b549997d309572abe6d, type: 3}
+    primaryMesh: {fileID: 6179548060135462918, guid: b09ea9c120d6c83499a4d7163bc16b6d, type: 3}
+  - key: GuillotineBlade
+    prefab: {fileID: 4124174027492649728, guid: 9623418a3235e6842bc6fedfb2c6ebaa, type: 3}
+    primaryMesh: {fileID: 7930370190903989069, guid: 86ba749cf78cf2244bbbb1fe97cd3557, type: 3}
+  - key: GuillotineBlock
+    prefab: {fileID: 887049306639987930, guid: d64e9e6d32a27cb4388d6114acb19785, type: 3}
+    primaryMesh: {fileID: -6634177353576694306, guid: 8bb7b1c5364fa0c42a103ab9b5e45887, type: 3}
+  - key: GuillotineFrame
+    prefab: {fileID: 1277041287205277221, guid: d8f0ad33258f5154f8ca65e14a358194, type: 3}
+    primaryMesh: {fileID: 4899620817305343425, guid: eccd3cf4659834245aa34222af54f0af, type: 3}
+  - key: HandForearmCuff_L
+    prefab: {fileID: 3748739895568432481, guid: c8509428413c1244fa0c07d9ec5029f2, type: 3}
+    primaryMesh: {fileID: -4406895368064866332, guid: d92cf0cefc8cd3a479d07fd80a921103, type: 3}
+  - key: HandForearmCuff_R
+    prefab: {fileID: 4178063462657746866, guid: 7dd8fbdec4fbd4b4887460d08f1f40b1, type: 3}
+    primaryMesh: {fileID: -4910111631947351558, guid: 997ee31a189bb9a48b576edd25e070ae, type: 3}
+  - key: HandPalm_L
+    prefab: {fileID: 2494527932292073942, guid: 3e646945d9c1f5f4a855a8258b68e23d, type: 3}
+    primaryMesh: {fileID: 75998840617744810, guid: f986c184d7a37ed45b194d4ee5cfd4d6, type: 3}
+  - key: HandPalm_R
+    prefab: {fileID: 8520775769197951544, guid: 7de0be924794686479a857b609458cd3, type: 3}
+    primaryMesh: {fileID: -1523593645366958809, guid: 82a54ad023060034ab8b8204bbafaeed, type: 3}
+  - key: InkVatGauge
+    prefab: {fileID: 7414585412649697773, guid: 672102c36bf724343b3d5ede0d759f23, type: 3}
+    primaryMesh: {fileID: -5440252387581199812, guid: ea65268e938f7724e83604401dafc6e9, type: 3}
+  - key: MasterKnifeSwitchArm
+    prefab: {fileID: 3361933598624806921, guid: 1aa8c93a0bad38d40a80d44fdf202bce, type: 3}
+    primaryMesh: {fileID: -1724974308378098428, guid: 2f491c990571cb547994a7ae2a2a0d71, type: 3}
+  - key: MasterKnifeSwitchBase
+    prefab: {fileID: 4573380853149284784, guid: 93bd4a594630d454598e5b0f14cb5daf, type: 3}
+    primaryMesh: {fileID: -5637422738783020492, guid: f7fd20b042b2e534ebfbe892de42bd93, type: 3}
+  - key: MoldStandBloodNib
+    prefab: {fileID: 8913940907065997677, guid: 28729d0f1cb12ad46bb92a9288dc06cf, type: 3}
+    primaryMesh: {fileID: -9017935890181166134, guid: 044835dbc7b21b84ebe9e4fd2ac97ee6, type: 3}
+  - key: MoldStandBrassThimble
+    prefab: {fileID: 723857469889809548, guid: dc67827e810f4a6428e4922d02e9b53a, type: 3}
+    primaryMesh: {fileID: -2565244918581091798, guid: c13804413b01aee49b48bfefbceb3113, type: 3}
+  - key: MoldStandIronSplint
+    prefab: {fileID: 9117841357316445590, guid: f3c97d1ee8893134ebca45e2aa3902f3, type: 3}
+    primaryMesh: {fileID: -2827039374625157849, guid: e56792f53b6f5dd4aaeb9b279103b189, type: 3}
+  - key: MoltenCruciblePot
+    prefab: {fileID: 3026506691957463785, guid: c76aeb0e2ff48484fa22156503b2866d, type: 3}
+    primaryMesh: {fileID: -4329194101576003948, guid: 11605e7f45fa39e40bdbb6a505d972b1, type: 3}
+  - key: OverheadCageLamp
+    prefab: {fileID: 4863666720445773656, guid: c6e3327ec1ac3574e83654cebe3b8e09, type: 3}
+    primaryMesh: {fileID: -1742686612089606221, guid: 0ffadb2cc51397f4b973f7db5971164c, type: 3}
+  - key: PneumaticCanister
+    prefab: {fileID: 8652495074132801118, guid: 5b80443dc49dfff4590d9f514f08a9a3, type: 3}
+    primaryMesh: {fileID: 2550774455390214767, guid: 8e08eac8c34781c42a8b440805bab804, type: 3}
+  - key: PressChassisCheek_L
+    prefab: {fileID: 2382056013435541314, guid: 9e74bd57cf6560c4f845e6c1be1cf873, type: 3}
+    primaryMesh: {fileID: -4434531865899739318, guid: b13574bf70fb3914989c95fe6780b2fc, type: 3}
+  - key: PressChassisCheek_R
+    prefab: {fileID: 5081407467124092285, guid: ddc7df09ee9ba8f40aef943fde9b1ad4, type: 3}
+    primaryMesh: {fileID: 8881146922942888760, guid: c7576b4243973494a844f0b40215fac9, type: 3}
+  - key: PressCrestMedallion
+    prefab: {fileID: 2148511296527767555, guid: a1df98797e0ee7d4482ad4882ece0cd3, type: 3}
+    primaryMesh: {fileID: 8949622755346154823, guid: aa2afc540ecd5c34dbe749a26357b679, type: 3}
+  - key: PressCrownCornice
+    prefab: {fileID: 3810930259536422088, guid: 9b4170e281c96fb40a95dff1300d8779, type: 3}
+    primaryMesh: {fileID: 5272299861491911352, guid: c891323529a229345ab1e41124694891, type: 3}
+  - key: SundryBenzineRag
+    prefab: {fileID: 7927077736205821474, guid: 83fa03ff452a2e3479521c60c18c4838, type: 3}
+    primaryMesh: {fileID: 4052658105698247878, guid: 269784e2ed32c8745865dcab15c05edd, type: 3}
+  - key: SundryBloodTaper
+    prefab: {fileID: 7815323495122232731, guid: ed2df530bc76f1e4389550aeb1543bd8, type: 3}
+    primaryMesh: {fileID: -6086277532820195248, guid: 1b23c466585a6504881538c1d88e4d1e, type: 3}
+  - key: SundryBoneBurnisher
+    prefab: {fileID: 6424399218023806402, guid: 1741eff0e434f9f4dbf7b5d83af26f50, type: 3}
+    primaryMesh: {fileID: -7123418641441629095, guid: 51c08ec5f843eb94494a060b3c776c50, type: 3}
+  - key: SundryKeroseneFlask
+    prefab: {fileID: 8487281868189223618, guid: b9286e7c11d17eb4c97cef2cdeac3116, type: 3}
+    primaryMesh: {fileID: -4874629525393114875, guid: 3e594dc199b3f5c4dac6a8d37b434cd5, type: 3}
+  - key: SundryLeadRation
+    prefab: {fileID: 2642940761287763607, guid: 645107a5315649e4ca4d0bf9c0088843, type: 3}
+    primaryMesh: {fileID: -1239124424876555059, guid: 277153ffcc0972341bacb140736bcfbc, type: 3}
+  - key: SundryPneumaticBribe
+    prefab: {fileID: 6206565438761826873, guid: 963b72014ce67f64a871228035d1c5c0, type: 3}
+    primaryMesh: {fileID: -6424839719850307168, guid: b7d5e4520f943dd4f9097f44849edde4, type: 3}
+  - key: SundryRagPaper
+    prefab: {fileID: 5161923082681554894, guid: e98a5df2774057748a7bf9e070ef9224, type: 3}
+    primaryMesh: {fileID: 5418521625009275801, guid: 201d37b96bcf02f4cbc162488e71a0d5, type: 3}
+  - key: SundryRosinChalk
+    prefab: {fileID: 7847747567524954318, guid: 069560102817f304cbf0fe44f9485624, type: 3}
+    primaryMesh: {fileID: -2346570406836094608, guid: 3d6f233ba793e224bbd400dc6b074c28, type: 3}
+  - key: ThrowLeverArm
+    prefab: {fileID: 9057602930127465813, guid: e155e6cddfef6d544a61d416b9c0d873, type: 3}
+    primaryMesh: {fileID: 8673786540184245983, guid: 310498dffd8b83d4b9b41d611e57f0da, type: 3}
+  - key: ThrowLeverBase
+    prefab: {fileID: 1032991378065340912, guid: 964e2faa722987e45a77324eb8e71818, type: 3}
+    primaryMesh: {fileID: 7392180651089584886, guid: db8536c8804b6794ba7b1477ced4243c, type: 3}
+  - key: ThumbBase
+    prefab: {fileID: 7991194042779979395, guid: a7a9a2ced1298204680a3a96e27dac1a, type: 3}
+    primaryMesh: {fileID: -560086744109267256, guid: a7fe4a8d7b92a8d46a9975bc9f2f56cd, type: 3}
+  - key: ThumbTip
+    prefab: {fileID: 4263772657010065119, guid: 230077f21919d184aa8aba2a9b423651, type: 3}
+    primaryMesh: {fileID: 7158771478886302154, guid: 2eb74ec8c8e69fa4d875af1a567dac9b, type: 3}
+  - key: TickerTapeUnit
+    prefab: {fileID: 491548262399022977, guid: 01d05639c5bbb354abbad9fc1851eb20, type: 3}
+    primaryMesh: {fileID: 3553005640480336806, guid: 42c86df1b73a1eb46bdd1dc9652ca97f, type: 3}
