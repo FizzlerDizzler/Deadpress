@@ -61,6 +61,7 @@ import type {
   JamRunSnapshot,
   QuotaRevealEvent,
 } from './jamTypes';
+import { toContractEditorTrigger } from './jamTypes';
 import type { TickerMessage, TickerSpeaker } from '../contracts/types';
 import {
   applyBloodInkRate,
@@ -313,11 +314,13 @@ export function createRunManager(initialSeed = 192401): RunManager {
   let lastHoldRefusal: string | null = null;
   let lastQuotaReveal: QuotaRevealEvent | null = null;
   let lastSurplusScrip = 0;
+  let lastProofCheckPassed: boolean | null = null;
   let boltPullsThisCycle = 0;
   let timesFulfilled = 0;
   let state: GameState = createInitialState(seed);
   const listeners = new Set<EngineEvents>();
   const jamListeners = new Set<JamEngineEvents>();
+  type JamAwareEvents = EngineEvents & JamEngineEvents;
   const jamRuleset = QUOTAS.jamRuleset !== false;
 
   function emit(): void {
@@ -359,6 +362,8 @@ export function createRunManager(initialSeed = 192401): RunManager {
     return {
       seed: runSeed,
       phase: 'cycle_select',
+      jamRuleset: true,
+      lastHeadline: null,
       runId: `run-${runSeed}`,
       editionNumber: 1,
       totalEditions: QUOTAS.totalEditions,
@@ -398,7 +403,7 @@ export function createRunManager(initialSeed = 192401): RunManager {
         ),
       ],
       settings: DEFAULT_SETTINGS,
-    };
+    } as GameState;
   }
 
   function pushTicker(
@@ -428,9 +433,9 @@ export function createRunManager(initialSeed = 192401): RunManager {
     pushTicker('chief_editor', 'CHIEF EDITOR', trigger, tone);
     const text = state.tickerLog[state.tickerLog.length - 1]?.text ?? '';
     void before;
-    for (const listener of jamListeners) {
-      listener.onEditorLine?.({ trigger, text, tone });
-    }
+    const line = { trigger: toContractEditorTrigger(trigger), text, tone };
+    for (const listener of jamListeners) listener.onEditorLine?.(line);
+    for (const listener of listeners) (listener as JamAwareEvents).onEditorLine?.(line);
   }
 
   function revealHeadline(): void {
@@ -445,7 +450,9 @@ export function createRunManager(initialSeed = 192401): RunManager {
       ],
     };
     tickerSeq += 1;
+    state = { ...state, lastHeadline } as GameState;
     for (const listener of jamListeners) listener.onHeadlineReveal?.(lastHeadline);
+    for (const listener of listeners) (listener as JamAwareEvents).onHeadlineReveal?.(lastHeadline);
   }
 
   function openShop(): void {
@@ -631,6 +638,7 @@ export function createRunManager(initialSeed = 192401): RunManager {
       const remaining = Math.max(0, banked - target);
       const scrip = editionClear ? surplusScrip(remaining, quotaCurve().surplusScripDivisor) : 0;
       lastSurplusScrip = scrip;
+      lastProofCheckPassed = true;
       state = {
         ...state,
         phase: editionClear ? 'cycle_select' : 'between_cycles',
@@ -670,6 +678,7 @@ export function createRunManager(initialSeed = 192401): RunManager {
 
     const penalty =
       cycleNumber >= 3 ? state.quota.cycle3MissPenaltyFingers : 1;
+    lastProofCheckPassed = false;
     state = {
       ...state,
       phase: 'guillotine_choice',
@@ -686,13 +695,13 @@ export function createRunManager(initialSeed = 192401): RunManager {
       },
     };
     pushTicker('chief_editor', 'CHIEF EDITOR', 'proofFail', 'danger', { target });
-    for (const listener of jamListeners) {
-      listener.onHandChoiceRequired?.({
-        pendingChops: penalty,
-        leftFingers: state.hands.effectiveLeftFingers,
-        rightFingers: state.hands.effectiveRightFingers,
-      });
-    }
+    const handChoice = {
+      pendingChops: penalty,
+      leftFingers: state.hands.effectiveLeftFingers,
+      rightFingers: state.hands.effectiveRightFingers,
+    };
+    for (const listener of jamListeners) listener.onHandChoiceRequired?.(handChoice);
+    for (const listener of listeners) (listener as JamAwareEvents).onHandChoiceRequired?.(handChoice);
   }
 
   function advanceEdition(): void {
@@ -750,6 +759,7 @@ export function createRunManager(initialSeed = 192401): RunManager {
       jump: reveal.jump,
     });
     for (const listener of jamListeners) listener.onQuotaReveal?.(reveal);
+    for (const listener of listeners) (listener as JamAwareEvents).onQuotaReveal?.(reveal);
     pushTicker('chief_editor', 'CHIEF EDITOR', 'editionStart', 'warning', {
       edition: nextEdition,
       quota: quota.finalQuota,
@@ -794,12 +804,15 @@ export function createRunManager(initialSeed = 192401): RunManager {
       pushTicker('chief_editor', 'CHIEF EDITOR', 'overtime', 'danger');
       return;
     }
+    // A missed check must not reopen as between_cycles: the clipboard treats
+    // that phase as PROOF CHECK PASSED. cycle_select keeps the miss visible.
     state = {
       ...state,
-      phase: 'between_cycles',
+      phase: lastProofCheckPassed === false ? 'cycle_select' : 'between_cycles',
       cycle: {
         ...state.cycle,
         cycleNumber: (state.cycle.cycleNumber + 1) as 1 | 2 | 3 | 4,
+        currentCheckpointPassed: lastProofCheckPassed === true,
         roomSwivelUnlocked: true,
         guillotineArmed: false,
       },
@@ -848,6 +861,7 @@ export function createRunManager(initialSeed = 192401): RunManager {
         holdJamChance: currentHoldJam(held),
         clampPrice: clampPriceForQuota(state.quota.finalQuota),
         clampReadout: clampReadout(clampsOwned, held, currentHoldJam(held)),
+        lastProofCheckPassed,
       };
     },
 
@@ -1357,6 +1371,7 @@ export function createRunManager(initialSeed = 192401): RunManager {
       lastHoldRefusal = null;
       lastQuotaReveal = null;
       lastSurplusScrip = 0;
+      lastProofCheckPassed = null;
       boltPullsThisCycle = 0;
       timesFulfilled = 0;
       state = createInitialState(seed);

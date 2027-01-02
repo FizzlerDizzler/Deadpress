@@ -1,0 +1,174 @@
+name: Playtest deploy
+
+on:
+  push:
+    branches:
+      - "feat/**"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      stamp: ${{ steps.stamp.outputs.stamp }}
+      deploy: ${{ steps.guard.outputs.deploy }}
+    steps:
+      - name: Checkout triggering commit
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Fetch every branch
+        run: git fetch --prune origin "+refs/heads/*:refs/remotes/origin/*"
+
+      - name: Pick newest feat/ag and feat/gb tips
+        id: tips
+        run: |
+          set -euo pipefail
+          pick_tip() {
+            local pattern="$1"
+            git for-each-ref --format='%(committerdate:unix) %(objectname) %(refname:short)' "refs/remotes/origin/${pattern}" \
+              | sort -n \
+              | tail -n 1
+          }
+          AG_LINE="$(pick_tip 'feat/ag-*')"
+          GB_LINE="$(pick_tip 'feat/gb-*')"
+          if [ -z "$AG_LINE" ] || [ -z "$GB_LINE" ]; then
+            echo "Need at least one feat/ag-* branch and one feat/gb-* branch."
+            exit 1
+          fi
+          AG_SHA="$(printf '%s\n' "$AG_LINE" | awk '{print $2}')"
+          AG_REF="$(printf '%s\n' "$AG_LINE" | awk '{print $3}')"
+          GB_SHA="$(printf '%s\n' "$GB_LINE" | awk '{print $2}')"
+          GB_REF="$(printf '%s\n' "$GB_LINE" | awk '{print $3}')"
+          echo "ag_sha=$AG_SHA" >> "$GITHUB_OUTPUT"
+          echo "ag_ref=$AG_REF" >> "$GITHUB_OUTPUT"
+          echo "gb_sha=$GB_SHA" >> "$GITHUB_OUTPUT"
+          echo "gb_ref=$GB_REF" >> "$GITHUB_OUTPUT"
+          echo "Antigravity tip: $AG_REF $AG_SHA"
+          echo "Grok Build tip: $GB_REF $GB_SHA"
+
+      - name: Merge Grok Build tip onto Antigravity tip
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout --detach "${{ steps.tips.outputs.ag_sha }}"
+          if ! git merge --no-edit "${{ steps.tips.outputs.gb_sha }}"; then
+            echo "Merge conflict. Leaving the last good Pages deploy in place."
+            git merge --abort || true
+            exit 1
+          fi
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Test
+        run: npm run test
+
+      - name: Build stamp
+        id: stamp
+        run: |
+          set -euo pipefail
+          AG_SHORT="$(printf '%s' "${{ steps.tips.outputs.ag_sha }}" | cut -c1-6)"
+          GB_SHORT="$(printf '%s' "${{ steps.tips.outputs.gb_sha }}" | cut -c1-6)"
+          STAMP="BUILD $(date -u +'%m-%d %H:%M') · ag:${AG_SHORT} + gb:${GB_SHORT}"
+          echo "stamp=$STAMP" >> "$GITHUB_OUTPUT"
+          echo "$STAMP"
+
+      - name: Build production bundle
+        env:
+          VITE_BASE_PATH: /Deadpress/
+          VITE_BUILD_STAMP: ${{ steps.stamp.outputs.stamp }}
+        run: npx vite build --base /Deadpress/
+
+      - name: Inject visible build stamp
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          stamp = os.environ["VITE_BUILD_STAMP"]
+          path = Path("dist/index.html")
+          html = path.read_text()
+          badge = (
+              '<div id="deadpress-build-stamp" style="position:fixed;left:8px;bottom:8px;'
+              'z-index:9999;padding:4px 8px;background:#161618;color:#e09f3e;'
+              'font:12px/1.3 Courier New,monospace;border:1px solid #b08d57;">'
+              + stamp
+              + "</div>"
+          )
+          if "deadpress-build-stamp" not in html:
+              html = html.replace("</body>", badge + "\n  </body>")
+          path.write_text(html)
+          PY
+        env:
+          VITE_BUILD_STAMP: ${{ steps.stamp.outputs.stamp }}
+
+      - name: Strip sourcemaps
+        run: find dist -name '*.map' -delete
+
+      - name: Record merged playtest branch
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B playtest
+          git push --force origin HEAD:playtest
+
+      - name: Keep the newer main release on Pages
+        id: guard
+        run: |
+          set -euo pipefail
+          git fetch origin main
+          if git merge-base --is-ancestor origin/main HEAD; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+            echo "Merged tips contain main. Pages deploy can proceed."
+          else
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+            echo "origin/main has commits that are not in this feat/ag + feat/gb merge."
+            echo "Leaving the last good Pages deploy in place."
+            git log --oneline origin/main ^HEAD | head
+          fi
+
+      - name: Configure GitHub Pages
+        if: steps.guard.outputs.deploy == 'true'
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
+
+      - name: Upload Pages artifact
+        if: steps.guard.outputs.deploy == 'true'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    if: needs.build.outputs.deploy == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
