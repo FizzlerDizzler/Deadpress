@@ -28,6 +28,9 @@ async function bootstrap(): Promise<void> {
   }
 
   const audio = new AudioBus();
+  const unlockAudio = () => audio.unlock();
+  window.addEventListener('pointerdown', unlockAudio);
+  window.addEventListener('keydown', unlockAudio);
   const overlay = new BunkerOverlay(appRoot);
 
   let hud: HudOverlay | null = null;
