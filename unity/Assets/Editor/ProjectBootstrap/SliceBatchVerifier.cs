@@ -20,7 +20,7 @@ namespace ProjectBootstrap
     {
         private const string ScenePath = "Assets/Deadpress/Scenes/PrintBunkerSlice.unity";
         private const string RendererAssetPath = "Assets/Deadpress/Settings/DeadpressRenderer.asset";
-        private const string DefaultCaptureDir = @"C:\Users\nated\.gemini\antigravity-cli\brain\dcd65063-8252-45ae-bb05-23b983965936";
+        private const string DefaultCaptureDir = @"C:\Users\nated\.gemini\antigravity-cli\brain\33a5836f-06df-48aa-b3f6-3dc414c01958";
         private const string WindowsBuildExePath = @"C:\Users\nated\.gemini\antigravity-cli\scratch\Deadpress\unity\Builds\Windows\Deadpress.exe";
 
         private const int UiLayer = 5;
@@ -29,7 +29,7 @@ namespace ProjectBootstrap
         private const int CaptureHeight = 720;
         private const float MinVolumePixelDelta = 0.005f;
         private const float MinHeatPixelDelta = 0.002f;
-        private const float HighHeatSample = 0.86f;
+        private const float HighHeatSample = 0.79f;
         private const float SteadyHeatAnimClock = 0.245f;
 
         public static void CaptureAndAudit()
@@ -165,8 +165,7 @@ namespace ProjectBootstrap
                         + " separateRts=" + separateRts);
                     if (!worldBaseOk || !uiBaseOk || !separateRts)
                     {
-                        Debug.LogError("[SliceBatchVerifier] AUDIT FAIL (a): WorldTextCamera and UiOverlayCamera must be separate CameraRenderType.Base cameras with distinct RenderTextures (worldBaseOk="
-                            + worldBaseOk + " uiBaseOk=" + uiBaseOk + " separateRts=" + separateRts + ").");
+                        Debug.LogError("[SliceBatchVerifier] AUDIT FAIL (a): WorldTextCamera and UiOverlayCamera must be separate CameraRenderType.Base cameras with distinct RenderTextures.");
                         ok = false;
                     }
                 }
@@ -237,7 +236,7 @@ namespace ProjectBootstrap
                         + " BadMaterials=0");
                 }
 
-                // Audit c: Spatial overhaul metrics
+                // Audit c: Spatial overhaul metrics + Sculpted 3D Hands (34 meshes when all 10 digits intact)
                 LinotypeTabletopRig rig = driver.Rig;
                 if (rig == null)
                 {
@@ -247,29 +246,38 @@ namespace ProjectBootstrap
                 else
                 {
                     int handPlanes = rig.WoodcutHandPlaneCount;
-                    int shadowPlanes = rig.ShadowCastingHandPlaneCount;
+                    int sculptedMeshes = rig.SculptedHandMeshCount;
+                    int shadowMeshes = rig.ShadowCastingHandPlaneCount;
                     int proofPlates = rig.ProofPlateCount;
                     int totalColliders = rig.GetInteractableColliderCount();
                     int centerColliders = rig.GetInteractableColliderCount(BunkerStation.CenterPress);
                     int leftColliders = rig.GetInteractableColliderCount(BunkerStation.LeftCrucible);
                     int rightColliders = rig.GetInteractableColliderCount(BunkerStation.RightDumbwaiter);
+                    int rearColliders = rig.GetInteractableColliderCount(BunkerStation.RearBreakerPanel);
 
-                    Debug.Log("[SliceBatchVerifier] SPATIAL_METRICS HandPlanes=" + handPlanes
-                        + " ShadowCastingHandPlanes=" + shadowPlanes
+                    Debug.Log("[SliceBatchVerifier] SPATIAL_METRICS HandParts=" + handPlanes
+                        + " SculptedHandMeshCount=" + sculptedMeshes
+                        + " ShadowCastingHandMeshes=" + shadowMeshes
                         + " ProofPlates=" + proofPlates
                         + " TotalColliders=" + totalColliders
                         + " Center=" + centerColliders
                         + " Left=" + leftColliders
-                        + " Right=" + rightColliders);
+                        + " Right=" + rightColliders
+                        + " Rear=" + rearColliders);
 
-                    if (handPlanes != 12)
+                    if (sculptedMeshes != 34)
                     {
-                        Debug.LogError("[SliceBatchVerifier] AUDIT FAIL (c): WoodcutHandPlaneCount=" + handPlanes + " expected 12.");
+                        Debug.LogError("[SliceBatchVerifier] AUDIT FAIL (c): SculptedHandMeshCount=" + sculptedMeshes + " expected 34.");
                         ok = false;
                     }
-                    if (shadowPlanes != 12)
+                    else
                     {
-                        Debug.LogError("[SliceBatchVerifier] AUDIT FAIL (c): ShadowCastingHandPlaneCount=" + shadowPlanes + " expected 12.");
+                        Debug.Log("[SliceBatchVerifier] AUDIT OK (c): SculptedHandMeshCount=34 (all 10 digits intact).");
+                    }
+
+                    if (shadowMeshes < 34)
+                    {
+                        Debug.LogError("[SliceBatchVerifier] AUDIT FAIL (c): ShadowCastingHandMeshes=" + shadowMeshes + " expected >=34.");
                         ok = false;
                     }
                     if (proofPlates != 15)
@@ -277,18 +285,21 @@ namespace ProjectBootstrap
                         Debug.LogError("[SliceBatchVerifier] AUDIT FAIL (c): ProofPlateCount=" + proofPlates + " expected 15.");
                         ok = false;
                     }
-                    if (totalColliders < 52 || centerColliders < 18 || leftColliders < 24 || rightColliders < 10)
+                    if (totalColliders < 52 || centerColliders < 18 || leftColliders < 24 || rightColliders < 10 || rearColliders < 4)
                     {
                         Debug.LogError("[SliceBatchVerifier] AUDIT FAIL (c): Interactable collider counts below threshold.");
                         ok = false;
                     }
                     else
                     {
-                        Debug.Log("[SliceBatchVerifier] AUDIT OK (c): Spatial overhaul counts passed.");
+                        Debug.Log("[SliceBatchVerifier] AUDIT OK (c): 4-station interactable counts passed.");
                     }
 
                     // Audit c2: World-space TextMeshPro typography audit (including inactive)
                     ok &= AuditWorldTextMeshPro(rig);
+
+                    // Audit c3: PressLineHitFxController ObjectPool reuse audit
+                    ok &= AuditLineHitFxPooling(driver, rig);
                 }
 
                 // Setup render targets (sRGB so linear URP output encodes cleanly to PNG)
@@ -314,9 +325,8 @@ namespace ProjectBootstrap
                 cam.targetTexture = rt;
                 cam.aspect = CaptureWidth / (float)CaptureHeight;
 
-                // Ensure fresh title screen state
-                BunkerDitherRendererFeature.RedFlash = 0f;
-                BunkerDitherRendererFeature.HeatLevel = 0f;
+                // Ensure fresh title screen state (3 Shift Loadouts)
+                ResetPostFxStatics();
                 BunkerDitherRendererFeature.EffectEnabled = true;
                 if (volume != null) volume.enabled = true;
                 if (driver.Hud != null) driver.Hud.SyncOverlayCameraMode(true);
@@ -326,9 +336,9 @@ namespace ProjectBootstrap
                     StepRigAtmosphere(rig, 0f, SteadyHeatAnimClock, 16);
                 }
 
-                // Capture 1: Title (text_06_title.png)
+                // Capture 10: Title (v4_10_title.png)
                 texOn = RenderFrameWithCrispUi(driver, cam, rt, uiOverrideRt, worldTextOverrideRt, 2);
-                string pTitle = Path.Combine(captureDir, "text_06_title.png");
+                string pTitle = Path.Combine(captureDir, "v4_10_title.png");
                 File.WriteAllBytes(pTitle, texOn.EncodeToPNG());
                 Debug.Log("[SliceBatchVerifier] SAVED " + pTitle + " (" + new FileInfo(pTitle).Length + " bytes)");
 
@@ -371,11 +381,9 @@ namespace ProjectBootstrap
                     Debug.Log("[SliceBatchVerifier] AUDIT OK (d): Combined pixel delta=" + combinedDelta.ToString("F6"));
                 }
 
-                // Capture 2: Active CenterPress (text_01_center_press.png)
-                BunkerDitherRendererFeature.RedFlash = 0f;
-                BunkerDitherRendererFeature.HeatLevel = 0f;
-                driver.StartRunImmediate(3u);
-                driver.Controller.SelectCycleMode(CycleMode.FullPress);
+                // Capture 1: CenterPress populated (v4_01_center_press.png)
+                ResetPostFxStatics();
+                SetupCenterPressShowcaseState(driver);
                 driver.SnapToStation(BunkerStation.CenterPress, true);
                 driver.ForceSyncVisuals();
                 SyncGuillotineLightImmediate(rig);
@@ -384,14 +392,14 @@ namespace ProjectBootstrap
                     rig.SetHeatLevel(0f);
                     StepRigAtmosphere(rig, 0f, SteadyHeatAnimClock, 16);
                     StepMechanicalControls(rig, 16);
+                    StepHandsAndGuillotine(rig, 16);
                 }
-
                 texHeatCold = RenderFrameWithCrispUi(driver, cam, rt, uiOverrideRt, worldTextOverrideRt, 2);
-                string pCenter = Path.Combine(captureDir, "text_01_center_press.png");
+                string pCenter = Path.Combine(captureDir, "v4_01_center_press.png");
                 File.WriteAllBytes(pCenter, texHeatCold.EncodeToPNG());
                 Debug.Log("[SliceBatchVerifier] SAVED " + pCenter + " (" + new FileInfo(pCenter).Length + " bytes)");
 
-                // Audit e: HeatLevel 0.0f vs 0.86f pixel delta (same CenterPress framing)
+                // Audit e: HeatLevel 0.0f vs 0.79f pixel delta (same CenterPress framing)
                 BunkerDitherRendererFeature.HeatLevel = HighHeatSample;
                 if (rig != null)
                 {
@@ -414,21 +422,61 @@ namespace ProjectBootstrap
                     Debug.Log("[SliceBatchVerifier] AUDIT OK (e): HeatLevel delta=" + heatDelta.ToString("F6"));
                 }
 
-                // Reset heat back to 0 for Crucible and Dumbwaiter
-                BunkerDitherRendererFeature.HeatLevel = 0f;
+                // Capture 9: Glyph contact sheet (v4_09_glyph_contact_sheet.png)
+                ResetPostFxStatics();
+                driver.StartRunImmediate(11u);
+                driver.Controller.SelectCycleMode(CycleMode.FullPress);
+                driver.SnapToStation(BunkerStation.CenterPress, true);
+                driver.ForceSyncVisuals();
                 if (rig != null)
                 {
                     rig.SetHeatLevel(0f);
-                    StepRigAtmosphere(rig, 0f, SteadyHeatAnimClock, 24);
+                    StepRigAtmosphere(rig, 0f, SteadyHeatAnimClock, 16);
+                    StepMechanicalControls(rig, 16);
+                    StepHandsAndGuillotine(rig, 16);
+                    ApplyGlyphContactSheet(rig);
                 }
+                string pGlyphs = Path.Combine(captureDir, "v4_09_glyph_contact_sheet.png");
+                CaptureSingleFrame(driver, cam, rt, uiOverrideRt, worldTextOverrideRt, pGlyphs);
 
-                // Capture 3: LeftCrucible populated live state (text_02_left_crucible.png)
-                bool crucibleReady = SetupPopulatedCrucibleState(driver);
-                if (!crucibleReady)
+                // Capture 6: Active Tier 2 line hits (v4_06_line_hit_tier2.png)
+                ResetPostFxStatics();
+                driver.StartRunImmediate(19u);
+                driver.Controller.SelectCycleMode(CycleMode.FullPress);
+                driver.SnapToStation(BunkerStation.CenterPress, true);
+                driver.ForceSyncVisuals();
+                if (rig != null)
                 {
-                    Debug.LogError("[SliceBatchVerifier] Failed to reach populated LeftCrucible state.");
-                    ok = false;
+                    rig.SetHeatLevel(0.11f);
+                    StepRigAtmosphere(rig, 0.11f, SteadyHeatAnimClock, 16);
+                    StepMechanicalControls(rig, 16);
+                    StepHandsAndGuillotine(rig, 16);
+                    ApplyTier2GridAndTriggerFx(rig);
                 }
+                string pTier2 = Path.Combine(captureDir, "v4_06_line_hit_tier2.png");
+                CaptureSingleFrame(driver, cam, rt, uiOverrideRt, worldTextOverrideRt, pTier2);
+
+                // Capture 7: Active Tier 4 Masthead15 / 8+ eruption + perimeter lens splatter (v4_07_line_hit_tier4_splatter.png)
+                ResetPostFxStatics();
+                driver.StartRunImmediate(29u);
+                driver.Controller.SelectCycleMode(CycleMode.FullPress);
+                driver.SnapToStation(BunkerStation.CenterPress, true);
+                driver.ForceSyncVisuals();
+                BunkerDitherRendererFeature.HeatLevel = 0.48f;
+                if (rig != null)
+                {
+                    rig.SetHeatLevel(0.48f);
+                    StepRigAtmosphere(rig, 0.48f, SteadyHeatAnimClock, 20);
+                    StepMechanicalControls(rig, 16);
+                    StepHandsAndGuillotine(rig, 16);
+                    ApplyTier4GridAndTriggerFx(driver, rig);
+                }
+                string pTier4 = Path.Combine(captureDir, "v4_07_line_hit_tier4_splatter.png");
+                CaptureSingleFrame(driver, cam, rt, uiOverrideRt, worldTextOverrideRt, pTier4);
+
+                // Capture 2: LeftCrucible populated (v4_02_left_crucible.png)
+                ResetPostFxStatics();
+                SetupPopulatedCrucibleState(driver);
                 driver.SnapToStation(BunkerStation.LeftCrucible, true);
                 driver.ForceSyncVisuals();
                 if (rig != null)
@@ -436,18 +484,14 @@ namespace ProjectBootstrap
                     rig.SetHeatLevel(0.20f);
                     StepRigAtmosphere(rig, 0.20f, SteadyHeatAnimClock, 16);
                     StepMechanicalControls(rig, 16);
+                    if (rig.LineHitFx != null) rig.LineHitFx.ResetAllFx();
                 }
-                BunkerDitherRendererFeature.HeatLevel = 0f;
-                string pCrucible = Path.Combine(captureDir, "text_02_left_crucible.png");
+                string pCrucible = Path.Combine(captureDir, "v4_02_left_crucible.png");
                 CaptureSingleFrame(driver, cam, rt, uiOverrideRt, worldTextOverrideRt, pCrucible);
 
-                // Capture 4: RightDumbwaiter live state (text_03_right_dumbwaiter.png)
-                bool dumbwaiterReady = SetupPopulatedDumbwaiterState(driver);
-                if (!dumbwaiterReady)
-                {
-                    Debug.LogError("[SliceBatchVerifier] Failed to reach populated RightDumbwaiter state.");
-                    ok = false;
-                }
+                // Capture 3: RightDumbwaiter live state (v4_03_right_dumbwaiter.png)
+                ResetPostFxStatics();
+                SetupPopulatedDumbwaiterState(driver);
                 driver.SnapToStation(BunkerStation.RightDumbwaiter, true);
                 driver.ForceSyncVisuals();
                 if (rig != null)
@@ -456,98 +500,55 @@ namespace ProjectBootstrap
                     StepRigAtmosphere(rig, 0f, SteadyHeatAnimClock, 16);
                     StepMechanicalControls(rig, 16);
                 }
-                string pDumbwaiter = Path.Combine(captureDir, "text_03_right_dumbwaiter.png");
+                string pDumbwaiter = Path.Combine(captureDir, "v4_03_right_dumbwaiter.png");
                 CaptureSingleFrame(driver, cam, rt, uiOverrideRt, worldTextOverrideRt, pDumbwaiter);
 
-                // Capture 5: Early Dispatch Plunger + High Heat 0.86f (text_04_early_dispatch_heat.png)
-                bool earlyReady = SetupEarlyDispatchState(driver);
-                if (!earlyReady)
-                {
-                    Debug.LogError("[SliceBatchVerifier] Failed to reach CanLockInEarly state.");
-                    ok = false;
-                }
-                driver.SnapToStation(BunkerStation.CenterPress, true);
+                // Capture 5: DispatchBoard 3-lane pneumatic manifold on RightDumbwaiter (v4_05_dispatch_board.png)
+                ResetPostFxStatics();
+                SetupDispatchBoardState(driver);
+                driver.SnapToStation(BunkerStation.RightDumbwaiter, true);
                 driver.ForceSyncVisuals();
-                BunkerDitherRendererFeature.HeatLevel = HighHeatSample;
                 if (rig != null)
                 {
-                    rig.SetHeatLevel(HighHeatSample);
-                    StepRigAtmosphere(rig, HighHeatSample, SteadyHeatAnimClock, 32);
-                    StepMechanicalControls(rig, 32);
-                    LogEarlyDispatchDiagnostics(rig, driver.Controller.GetSnapshot());
+                    rig.SetHeatLevel(0f);
+                    StepRigAtmosphere(rig, 0f, SteadyHeatAnimClock, 16);
+                    StepMechanicalControls(rig, 48);
                 }
-                string pEarly = Path.Combine(captureDir, "text_04_early_dispatch_heat.png");
-                CaptureSingleFrame(driver, cam, rt, uiOverrideRt, worldTextOverrideRt, pEarly);
+                string pDispatch = Path.Combine(captureDir, "v4_05_dispatch_board.png");
+                CaptureSingleFrame(driver, cam, rt, uiOverrideRt, worldTextOverrideRt, pDispatch);
 
-                // Capture 6: Diegetic Guillotine Choice hovering Left finger 0 (text_05_diegetic_guillotine.png)
-                BunkerDitherRendererFeature.RedFlash = 0f;
-                BunkerDitherRendererFeature.HeatLevel = 0f;
-                uint missSeed;
-                CycleMode missMode;
-                FindGuillotineMissSeed(out missSeed, out missMode);
-                driver.StartRunImmediate(missSeed);
-                driver.Controller.SelectCycleMode(missMode);
-                int safety = 0;
-                while ((driver.Controller.Phase == RunPhase.ReadyToPull || driver.Controller.Phase == RunPhase.Overtime)
-                    && safety < 16)
-                {
-                    safety += 1;
-                    PullResult r = driver.Controller.PullPress();
-                    if (r == null) break;
-                    driver.Controller.CompletePullAnimation();
-                }
+                // Capture 4: Station 4 RearBreakerPanel (v4_04_rear_breaker_panel.png)
+                ResetPostFxStatics();
+                SetupRearBreakerState(driver);
+                driver.SnapToStation(BunkerStation.RearBreakerPanel, true);
                 driver.ForceSyncVisuals();
-                SyncGuillotineLightImmediate(rig);
+                if (rig != null)
+                {
+                    rig.SetHeatLevel(0.11f);
+                    StepRigAtmosphere(rig, 0.11f, SteadyHeatAnimClock, 16);
+                    StepMechanicalControls(rig, 32);
+                }
+                string pRear = Path.Combine(captureDir, "v4_04_rear_breaker_panel.png");
+                CaptureSingleFrame(driver, cam, rt, uiOverrideRt, worldTextOverrideRt, pRear);
+
+                // Capture 8: GuillotineChoice sculpted hands close-up with stump + all 3 prosthetics (v4_08_guillotine_hands.png)
+                ResetPostFxStatics();
+                SetupGuillotineShowcaseState(driver, rig);
                 if (rig != null)
                 {
                     rig.SetHeatLevel(0f);
                     StepRigAtmosphere(rig, 0f, SteadyHeatAnimClock, 24);
+                    SyncGuillotineLightImmediate(rig);
+                    StepHandsAndGuillotine(rig, 48);
                 }
-
-                if (driver.Controller.Phase != RunPhase.GuillotineChoice)
-                {
-                    Debug.LogError("[SliceBatchVerifier] Failed to reach GuillotineChoice (phase=" + driver.Controller.Phase + ").");
-                    ok = false;
-                }
-                else
-                {
-                    SliceSnapshot guilSnap = driver.Controller.GetSnapshot();
-                    InteractableMarker fingerMarker = FindFingerMarker(rig, HandSide.Left, 0);
-                    if (fingerMarker != null && rig != null)
-                    {
-                        string hTitle;
-                        string hDetail;
-                        bool hAlert;
-                        rig.SetHoveredMarker(fingerMarker, guilSnap, out hTitle, out hDetail, out hAlert);
-                        if (driver.Hud != null)
-                        {
-                            driver.Hud.SetHoverTooltip(hTitle, hDetail, hAlert);
-                        }
-                        StepHandsAndGuillotine(rig, 24);
-                        Debug.Log("[SliceBatchVerifier] GUILLOTINE_HOVER title='" + hTitle + "' detail='" + hDetail + "' alert=" + hAlert);
-                    }
-                    else
-                    {
-                        Debug.LogError("[SliceBatchVerifier] Could not find Left finger 0 InteractableMarker.");
-                        ok = false;
-                    }
-
-                    Debug.Log("[SliceBatchVerifier] GUILLOTINE_SEED=" + missSeed
-                        + " MODE=" + missMode
-                        + " CHOPS=" + guilSnap.PendingGuillotineChops
-                        + " LIGHT_INTENSITY=" + (rig != null && rig.GuillotineLight != null
-                            ? rig.GuillotineLight.intensity.ToString("F2") : "null"));
-                }
-
-                string pGuil = Path.Combine(captureDir, "text_05_diegetic_guillotine.png");
+                string pGuil = Path.Combine(captureDir, "v4_08_guillotine_hands.png");
                 CaptureSingleFrame(driver, cam, rt, uiOverrideRt, worldTextOverrideRt, pGuil);
 
                 cam.targetTexture = null;
                 RenderTexture.active = null;
                 BunkerDitherRendererFeature.CrispWorldTextOverlayTexture = null;
                 BunkerDitherRendererFeature.CrispUiOverlayTexture = null;
-                BunkerDitherRendererFeature.HeatLevel = 0f;
-                BunkerDitherRendererFeature.RedFlash = 0f;
+                ResetPostFxStatics();
 
                 Debug.Log("[SliceBatchVerifier] AUDIT_RESULT: " + (ok ? "PASS" : "FAIL")
                     + " Renderers=" + renderers.Length
@@ -567,6 +568,7 @@ namespace ProjectBootstrap
                 RenderTexture.active = null;
                 BunkerDitherRendererFeature.CrispWorldTextOverlayTexture = null;
                 BunkerDitherRendererFeature.CrispUiOverlayTexture = null;
+                ResetPostFxStatics();
                 if (texOn != null) UnityEngine.Object.DestroyImmediate(texOn);
                 if (texOff != null) UnityEngine.Object.DestroyImmediate(texOff);
                 if (texVolOff != null) UnityEngine.Object.DestroyImmediate(texVolOff);
@@ -634,6 +636,15 @@ namespace ProjectBootstrap
                 Debug.LogException(ex);
                 EditorApplication.Exit(1);
             }
+        }
+
+        private static void ResetPostFxStatics()
+        {
+            BunkerDitherRendererFeature.RedFlash = 0f;
+            BunkerDitherRendererFeature.HeatLevel = 0f;
+            BunkerDitherRendererFeature.InkSplatterIntensity = 0f;
+            BunkerDitherRendererFeature.InkSplatterSeed = 0f;
+            BunkerDitherRendererFeature.AmberBurstFlash = 0f;
         }
 
         private static bool AuditRendererFeatureShader()
@@ -776,6 +787,318 @@ namespace ProjectBootstrap
             return ok;
         }
 
+        private static bool AuditLineHitFxPooling(BunkerSceneDriver driver, LinotypeTabletopRig rig)
+        {
+            PressLineHitFxController fx = rig.LineHitFx;
+            if (fx == null)
+            {
+                Debug.LogError("[SliceBatchVerifier] AUDIT FAIL (c3): Missing PressLineHitFxController.");
+                return false;
+            }
+
+            fx.ResetAllFx();
+            int initialCreated = fx.InkPoolTotalCreated;
+            int minActiveBeamsDuringTest = int.MaxValue;
+            int maxDecalsSeen = 0;
+
+            GridCoord[] rowCells =
+            {
+                new GridCoord(0, 1), new GridCoord(1, 1), new GridCoord(2, 1), new GridCoord(3, 1), new GridCoord(4, 1)
+            };
+            Vector3[] rowCenters = new Vector3[rowCells.Length];
+            for (int i = 0; i < rowCells.Length; i++)
+            {
+                rowCenters[i] = rig.GetProofPlateWorldCenter(rowCells[i].Col, rowCells[i].Row);
+            }
+            PatternHit sampleHit = new PatternHit(
+                PatternId.Row5, "row_5", "Full Lead Line", GlyphId.Ampersand,
+                rowCells, 6, 3.0f, 1.0f, 1.0f, 18, 0);
+
+            for (int i = 0; i < 10; i++)
+            {
+                int tier = (i % 2 == 0) ? 2 : 4;
+                fx.TriggerPatternHitFx(sampleHit, rowCenters, 0, tier, rig.AddShake, rig.AddLampSwingImpulse);
+                driver.ForceTriggerComboFxForTest(tier);
+                if (fx.ActiveBeamCount < minActiveBeamsDuringTest) minActiveBeamsDuringTest = fx.ActiveBeamCount;
+                if (fx.ActiveDecalCount > maxDecalsSeen) maxDecalsSeen = fx.ActiveDecalCount;
+                fx.ResetAllFx();
+            }
+
+            int afterCreated = fx.InkPoolTotalCreated;
+            bool ok = afterCreated == initialCreated && minActiveBeamsDuringTest > 0 && initialCreated >= 60;
+            Debug.Log("[SliceBatchVerifier] FX_POOL_AUDIT initialCreated=" + initialCreated
+                + " afterCreated=" + afterCreated
+                + " minActiveBeams=" + minActiveBeamsDuringTest
+                + " maxDecals=" + maxDecalsSeen
+                + " ambientDust=" + fx.AmbientDustParticleCount);
+
+            if (!ok)
+            {
+                Debug.LogError("[SliceBatchVerifier] AUDIT FAIL (c3): Pooling invariant failed (initial="
+                    + initialCreated + " after=" + afterCreated + " minActiveBeams=" + minActiveBeamsDuringTest + ").");
+            }
+            else
+            {
+                Debug.Log("[SliceBatchVerifier] AUDIT OK (c3): PressLineHitFxController pooled cleanly across 10 blasts (0 extra allocations).");
+            }
+
+            ResetPostFxStatics();
+            return ok;
+        }
+
+        private static void SetupCenterPressShowcaseState(BunkerSceneDriver driver)
+        {
+            driver.StartRunImmediate(3u);
+            driver.Controller.SelectCycleMode(CycleMode.FullPress);
+
+            List<SundryDef> sundries = GetPrivateField<List<SundryDef>>(driver.Controller, "_ownedSundries");
+            if (sundries != null)
+            {
+                sundries.Clear();
+                sundries.Add(CampaignCatalog.GetSundry(SundryId.KeroseneFlask));
+                sundries.Add(CampaignCatalog.GetSundry(SundryId.BoneBurnisher));
+                sundries.Add(CampaignCatalog.GetSundry(SundryId.BenzineRag));
+            }
+
+            List<LivingSlugInstance> slugs = GetPrivateField<List<LivingSlugInstance>>(driver.Controller, "_activeSlugs");
+            if (slugs != null)
+            {
+                slugs.Clear();
+                LivingSlugDef def = CampaignCatalog.GetLivingSlug(LivingSlugId.Proofreader);
+                slugs.Add(new LivingSlugInstance(
+                    def.Id, def.Key, def.Name, def.Description, 1, 2, 3, "MARGIN THIN. SET CENTER LEAD."));
+            }
+
+            SetPrivateField(driver.Controller, "_lastTickerLine", "PROOFREADER: MARGIN THIN. SET CENTER LEAD.");
+        }
+
+        private static void ApplyGlyphContactSheet(LinotypeTabletopRig rig)
+        {
+            GlyphId[] sheet =
+            {
+                // Col 0..4, flattened col * Rows + row
+                GlyphId.Fleuron,      GlyphId.WireBolt,      GlyphId.Fleuron,
+                GlyphId.SectionMark,  GlyphId.Manicule,      GlyphId.SectionMark,
+                GlyphId.Ampersand,    GlyphId.Sunburst,      GlyphId.Ampersand,
+                GlyphId.Dagger,       GlyphId.Asterism,      GlyphId.Dagger,
+                GlyphId.DoubleDagger, GlyphId.RedactedBar,   GlyphId.DoubleDagger
+            };
+            bool[] dieMask =
+            {
+                false, false, true,
+                false, false, true,
+                false, false, true,
+                false, false, true,
+                false, false, true
+            };
+            InvokePrivateMethodWithArgs(rig, "ApplyGridImmediateInternal", new object[] { sheet, dieMask });
+        }
+
+        private static void ApplyTier2GridAndTriggerFx(LinotypeTabletopRig rig)
+        {
+            GlyphId[] grid =
+            {
+                GlyphId.Ampersand, GlyphId.Fleuron,     GlyphId.Ampersand,
+                GlyphId.Ampersand, GlyphId.Dagger,      GlyphId.SectionMark,
+                GlyphId.Ampersand, GlyphId.WireBolt,    GlyphId.Ampersand,
+                GlyphId.Ampersand, GlyphId.Sunburst,    GlyphId.Dagger,
+                GlyphId.Ampersand, GlyphId.SectionMark, GlyphId.Fleuron
+            };
+            bool[] dieMask = new bool[PressConstants.CellCount];
+            dieMask[2 * 3 + 0] = true;
+            dieMask[4 * 3 + 0] = true;
+            InvokePrivateMethodWithArgs(rig, "ApplyGridImmediateInternal", new object[] { grid, dieMask });
+
+            PressLineHitFxController fx = rig.LineHitFx;
+            if (fx == null) return;
+            fx.ResetAllFx();
+
+            // Hit 1: Row 0, cols 0..3 (Row4)
+            TriggerHit(rig, fx, PatternId.Row4, "row_4", "Four-Col Lead", GlyphId.Ampersand,
+                new[] { new GridCoord(0, 0), new GridCoord(1, 0), new GridCoord(2, 0), new GridCoord(3, 0) }, 36, 0, 2);
+            // Hit 2: Col 0..2 row 0..2 (Diag3)
+            TriggerHit(rig, fx, PatternId.Diag3, "diag_3", "Cross-Set", GlyphId.Ampersand,
+                new[] { new GridCoord(0, 0), new GridCoord(1, 1), new GridCoord(2, 2) }, 24, 1, 2);
+            // Hit 3: Col 2 vertical (Col3)
+            TriggerHit(rig, fx, PatternId.Col3, "col_3", "Column Drop", GlyphId.Dagger,
+                new[] { new GridCoord(3, 0), new GridCoord(3, 1), new GridCoord(3, 2) }, 22, 2, 2);
+
+            fx.TriggerComboEruption(2, 3, 82, 1924u, rig.AddShake, rig.AddLampSwingImpulse);
+            StepLineHitFxVisuals(fx, 0.16f);
+        }
+
+        private static void ApplyTier4GridAndTriggerFx(BunkerSceneDriver driver, LinotypeTabletopRig rig)
+        {
+            GlyphId[] grid = new GlyphId[PressConstants.CellCount];
+            for (int i = 0; i < grid.Length; i++) grid[i] = GlyphId.Sunburst;
+            bool[] dieMask = new bool[PressConstants.CellCount];
+            dieMask[0] = true; dieMask[7] = true; dieMask[14] = true;
+            InvokePrivateMethodWithArgs(rig, "ApplyGridImmediateInternal", new object[] { grid, dieMask });
+
+            PressLineHitFxController fx = rig.LineHitFx;
+            if (fx == null) return;
+            fx.ResetAllFx();
+
+            List<GridCoord> allCells = new List<GridCoord>(15);
+            for (int r = 0; r < PressConstants.Rows; r++)
+            {
+                for (int c = 0; c < PressConstants.Cols; c++)
+                {
+                    allCells.Add(new GridCoord(c, r));
+                }
+            }
+            TriggerHit(rig, fx, PatternId.Masthead15, "masthead_15", "MASTHEAD 15", GlyphId.Sunburst,
+                allCells.ToArray(), 320, 0, 4);
+            TriggerHit(rig, fx, PatternId.X5, "x_5", "Cross Press", GlyphId.Sunburst,
+                new[] { new GridCoord(1, 0), new GridCoord(3, 0), new GridCoord(2, 1), new GridCoord(1, 2), new GridCoord(3, 2) }, 95, 1, 4);
+
+            driver.ForceTriggerComboFxForTest(4);
+            // Reset timeScale immediately after hit-stop triggers inside batchmode
+            Time.timeScale = 1f;
+            StepLineHitFxVisuals(fx, 0.16f);
+        }
+
+        private static void TriggerHit(
+            LinotypeTabletopRig rig,
+            PressLineHitFxController fx,
+            PatternId patternId,
+            string key,
+            string name,
+            GlyphId glyph,
+            GridCoord[] coords,
+            int score,
+            int comboIndex,
+            int tier)
+        {
+            Vector3[] centers = new Vector3[coords.Length];
+            for (int i = 0; i < coords.Length; i++)
+            {
+                centers[i] = rig.GetProofPlateWorldCenter(coords[i].Col, coords[i].Row);
+            }
+            PatternHit hit = new PatternHit(patternId, key, name, glyph, coords, 8, 2.5f, 1.2f, 1.0f, score, comboIndex);
+            fx.TriggerPatternHitFx(hit, centers, comboIndex, tier, rig.AddShake, rig.AddLampSwingImpulse);
+        }
+
+        private static void StepLineHitFxVisuals(PressLineHitFxController fx, float dt)
+        {
+            if (fx == null) return;
+            InvokePrivateMethodWithArgs(fx, "UpdateBeams", new object[] { dt * 0.25f });
+            InvokePrivateMethodWithArgs(fx, "UpdateNodes", new object[] { dt });
+            InvokePrivateMethodWithArgs(fx, "UpdatePopups", new object[] { dt });
+            InvokePrivateMethodWithArgs(fx, "UpdateDecals", new object[] { dt });
+            ParticleSystem inkPs = GetPrivateField<ParticleSystem>(fx, "_inkParticleSystem");
+            if (inkPs != null) inkPs.Simulate(0.09f, false, false);
+        }
+
+        private static void SetupPopulatedCrucibleState(BunkerSceneDriver driver)
+        {
+            driver.StartRunImmediate(42u);
+            driver.Controller.SelectCycleMode(CycleMode.ShortEdition);
+            SetPrivateField(driver.Controller, "_brassStamps", 9);
+
+            // Add long-named dies to unassigned rack to verify non-splitting plaques
+            List<TypeDieDef> unassigned = GetPrivateField<List<TypeDieDef>>(driver.Controller, "_unassignedDies");
+            if (unassigned != null)
+            {
+                unassigned.Clear();
+                unassigned.Add(StarterCatalog.GetTypeDie("smugglers_chase"));
+                unassigned.Add(StarterCatalog.GetTypeDie("pneumatic_accumulator"));
+                unassigned.Add(StarterCatalog.GetTypeDie("gilded_masthead_block"));
+            }
+
+            // Graft 1 single-etched die on Column 0 so 2/2 ETCH plaque lights up
+            GraftedDieSlot[,] matrix = GetPrivateField<GraftedDieSlot[,]>(driver.Controller, "_graftMatrix");
+            if (matrix != null)
+            {
+                TypeDieDef d = StarterCatalog.GetTypeDie("brass_caliper");
+                matrix[0, 0] = new GraftedDieSlot(0, 0, d.Id, d.Name, d.Archetype, d.EffectKind, d.Description);
+            }
+
+            // Sever 1 finger so STUMP ANVIL + SPLINT mold lighting are active
+            driver.Controller.Hands.SeverDigit(HandSide.Left, 0, 1, 1);
+
+            if (driver.Rig != null)
+            {
+                driver.Rig.SetSelectedDieAndMold("pneumatic_accumulator", ProstheticKind.IronKnuckleSplint);
+            }
+            SetPrivateField(driver.Controller, "_lastStatusMessage", "Crucible hot. Select mold or etch slot.");
+            InvokePrivateMethod(driver.Controller, "EmitStateChanged");
+        }
+
+        private static void SetupPopulatedDumbwaiterState(BunkerSceneDriver driver)
+        {
+            driver.StartRunImmediate(7u);
+            driver.Controller.SelectCycleMode(CycleMode.ShortEdition);
+            SetPrivateField(driver.Controller, "_brassStamps", 8);
+            SetPrivateField(driver.Controller, "_editionTypeDieDefs", StarterCatalog.RollTypeDieDefsForEdition(7u, 2));
+            SetPrivateField(driver.Controller, "_editionSundryDefs", CampaignCatalog.RollSundryDefsForEdition(7u, 2));
+            InvokePrivateMethod(driver.Controller, "EmitStateChanged");
+        }
+
+        private static void SetupDispatchBoardState(BunkerSceneDriver driver)
+        {
+            driver.StartRunImmediate(17u);
+            DispatchNodeOffer[] offers = CampaignCatalog.RollDispatchOffers(17u, 2, 0, 0);
+            SetPrivateField(driver.Controller, "_editionNumber", 2);
+            SetPrivateField(driver.Controller, "_cycleNumber", 3);
+            SetPrivateField(driver.Controller, "_brassStamps", 5);
+            SetPrivateField(driver.Controller, "_dispatchOffers", offers);
+            SetPrivateField(driver.Controller, "_dispatchSelectionPending", true);
+            SetPrivateField(driver.Controller, "_phase", RunPhase.DispatchBoard);
+            SetPrivateField(driver.Controller, "_lastStatusMessage", "Edition 2 cleared! Choose Pneumatic Dispatch route.");
+            InvokePrivateMethod(driver.Controller, "EmitStateChanged");
+        }
+
+        private static void SetupRearBreakerState(BunkerSceneDriver driver)
+        {
+            driver.StartRunImmediate(23u);
+            driver.Controller.SelectCycleMode(CycleMode.FullPress);
+            SetPrivateField(driver.Controller, "_editionNumber", 5);
+            SetPrivateField(driver.Controller, "_breakerFusesRecovered", 3);
+            driver.Controller.SlotBreakerFuse(0);
+            driver.Controller.SlotBreakerFuse(1);
+            InvokePrivateMethod(driver.Controller, "EmitStateChanged");
+        }
+
+        private static void SetupGuillotineShowcaseState(BunkerSceneDriver driver, LinotypeTabletopRig rig)
+        {
+            driver.StartRunImmediate(51u);
+            driver.Controller.SelectCycleMode(CycleMode.ShortEdition);
+
+            HandGuillotineState hands = driver.Controller.Hands;
+            hands.SeverDigit(HandSide.Left, 0, 1, 1); // stays bandaged gauze stump
+            hands.SeverDigit(HandSide.Left, 1, 1, 1);
+            hands.ApplyProsthetic(HandSide.Left, 1, ProstheticKind.BrassThimble);
+            hands.SeverDigit(HandSide.Right, 0, 2, 1);
+            hands.ApplyProsthetic(HandSide.Right, 0, ProstheticKind.IronKnuckleSplint);
+            hands.SeverDigit(HandSide.Right, 1, 2, 2);
+            hands.ApplyProsthetic(HandSide.Right, 1, ProstheticKind.BloodNib);
+
+            SetPrivateField(driver.Controller, "_pendingGuillotineChops", 1);
+            SetPrivateField(driver.Controller, "_phase", RunPhase.GuillotineChoice);
+            SetPrivateField(driver.Controller, "_lastStatusMessage", "Proof Check missed. Choose 1 intact digit for the guillotine.");
+            InvokePrivateMethod(driver.Controller, "EmitStateChanged");
+
+            driver.ForceSyncVisuals();
+            if (rig != null)
+            {
+                SliceSnapshot guilSnap = driver.Controller.GetSnapshot();
+                InteractableMarker fingerMarker = FindFingerMarker(rig, HandSide.Left, 2);
+                if (fingerMarker != null)
+                {
+                    string hTitle;
+                    string hDetail;
+                    bool hAlert;
+                    rig.SetHoveredMarker(fingerMarker, guilSnap, out hTitle, out hDetail, out hAlert);
+                    if (driver.Hud != null)
+                    {
+                        driver.Hud.SetHoverTooltip(hTitle, hDetail, hAlert);
+                    }
+                    Debug.Log("[SliceBatchVerifier] GUILLOTINE_SHOWCASE hover='" + hTitle + "' severed=" + guilSnap.TotalSeveredDigits);
+                }
+            }
+        }
+
         private static void ForceHudRefresh(BunkerSceneDriver driver)
         {
             Canvas.ForceUpdateCanvases();
@@ -885,6 +1208,16 @@ namespace ProjectBootstrap
             {
                 float target = (float)targetField.GetValue(rig);
                 rig.GuillotineLight.intensity = target;
+                SetPrivateField(rig, "_guillotineCurrentIntensity", target);
+            }
+            FieldInfo rangeField = typeof(LinotypeTabletopRig).GetField(
+                "_guillotineTargetRange",
+                BindingFlags.Instance | BindingFlags.NonPublic);
+            if (rangeField != null)
+            {
+                float rTarget = (float)rangeField.GetValue(rig);
+                rig.GuillotineLight.range = rTarget;
+                SetPrivateField(rig, "_guillotineCurrentRange", rTarget);
             }
         }
 
@@ -927,19 +1260,6 @@ namespace ProjectBootstrap
             }
         }
 
-        private static void LogEarlyDispatchDiagnostics(LinotypeTabletopRig rig, SliceSnapshot snap)
-        {
-            Transform plunger = GetPrivateField<Transform>(rig, "_dispatchPlungerCap");
-            Light dispLight = GetPrivateField<Light>(rig, "_dispatchRimLight");
-            Light redLight = GetPrivateField<Light>(rig, "_underChassisRedLight");
-            Debug.Log("[SliceBatchVerifier] EARLY_HEAT_STATE canLockIn=" + snap.CanLockInEarly
-                + " pullsRem=" + snap.PullsRemaining
-                + " imp=" + snap.TotalCurrentImpressions + "/" + snap.CurrentCheckpointTarget
-                + " plungerY=" + (plunger != null ? plunger.localPosition.y.ToString("F3") : "null")
-                + " dispatchRim=" + (dispLight != null ? dispLight.intensity.ToString("F2") : "null")
-                + " underRed=" + (redLight != null ? redLight.intensity.ToString("F2") : "null"));
-        }
-
         private static InteractableMarker FindFingerMarker(LinotypeTabletopRig rig, HandSide side, int digitIndex)
         {
             if (rig == null) return null;
@@ -953,273 +1273,6 @@ namespace ProjectBootstrap
                 }
             }
             return null;
-        }
-
-        private static bool SetupPopulatedCrucibleState(BunkerSceneDriver driver)
-        {
-            // Path A: Clear Cycle 1 (ShortEdition -> +3 ST + early bonus), buy a Type-Die, miss Cycle 2 & sever Left 0.
-            for (uint seed = 1u; seed <= 400u; seed++)
-            {
-                VerticalSliceRunController sim = new VerticalSliceRunController();
-                sim.StartNewRun(seed);
-                if (!sim.SelectCycleMode(CycleMode.ShortEdition)) continue;
-                int pulls1 = PlayCycleToResolution(sim, true);
-                if (sim.Phase != RunPhase.CycleSelect || sim.CycleNumber != 2) continue;
-
-                string dieId = FindFirstAffordableDieId(sim.GetSnapshot());
-                if (string.IsNullOrEmpty(dieId)) continue;
-                if (!sim.BuyTypeDie(dieId)) continue;
-                if (!sim.SelectCycleMode(CycleMode.ShortEdition)) continue;
-                PlayCycleToResolution(sim, false);
-                if (sim.Phase != RunPhase.GuillotineChoice) continue;
-
-                // Replay deterministically on live driver
-                driver.StartRunImmediate(seed);
-                driver.Controller.SelectCycleMode(CycleMode.ShortEdition);
-                PlayCycleToResolution(driver.Controller, true);
-                driver.Controller.BuyTypeDie(dieId);
-                driver.Controller.SelectCycleMode(CycleMode.ShortEdition);
-                PlayCycleToResolution(driver.Controller, false);
-                driver.Controller.ChooseGuillotineSever(HandSide.Left, 0);
-                driver.Controller.SelectCycleMode(CycleMode.FullPress);
-                SliceSnapshot snap = driver.Controller.GetSnapshot();
-                if (driver.Rig != null && snap.UnassignedDies != null && snap.UnassignedDies.Count > 0)
-                {
-                    driver.Rig.SetSelectedDieAndMold(snap.UnassignedDies[0].Id, ProstheticKind.BrassThimble);
-                }
-                Debug.Log("[SliceBatchVerifier] CRUCIBLE_STATE path=A seed=" + seed
-                    + " pulls1=" + pulls1
-                    + " stamps=" + snap.BrassStamps
-                    + " unassigned=" + snap.UnassignedDies.Count
-                    + " stubs=" + snap.UnSplintedStubCount
-                    + " severed=" + snap.TotalSeveredDigits);
-                return true;
-            }
-
-            // Path B: Miss Cycle 1 & sever Left 0, then clear Cycle 2 with ShortEdition (+3 ST + early bonus) and buy Type-Die.
-            for (uint seed = 1u; seed <= 400u; seed++)
-            {
-                VerticalSliceRunController sim = new VerticalSliceRunController();
-                sim.StartNewRun(seed);
-                if (!sim.SelectCycleMode(CycleMode.ShortEdition)) continue;
-                PlayCycleToResolution(sim, false);
-                if (sim.Phase != RunPhase.GuillotineChoice) continue;
-                sim.ChooseGuillotineSever(HandSide.Left, 0);
-                if (sim.Phase != RunPhase.CycleSelect) continue;
-                if (!sim.SelectCycleMode(CycleMode.ShortEdition)) continue;
-                PlayCycleToResolution(sim, true);
-                if (sim.Phase != RunPhase.CycleSelect) continue;
-                string dieId = FindFirstAffordableDieId(sim.GetSnapshot());
-                if (string.IsNullOrEmpty(dieId)) continue;
-                if (!sim.BuyTypeDie(dieId)) continue;
-
-                driver.StartRunImmediate(seed);
-                driver.Controller.SelectCycleMode(CycleMode.ShortEdition);
-                PlayCycleToResolution(driver.Controller, false);
-                driver.Controller.ChooseGuillotineSever(HandSide.Left, 0);
-                driver.Controller.SelectCycleMode(CycleMode.ShortEdition);
-                PlayCycleToResolution(driver.Controller, true);
-                driver.Controller.BuyTypeDie(dieId);
-                SliceSnapshot snap = driver.Controller.GetSnapshot();
-                if (driver.Rig != null && snap.UnassignedDies != null && snap.UnassignedDies.Count > 0)
-                {
-                    driver.Rig.SetSelectedDieAndMold(snap.UnassignedDies[0].Id, ProstheticKind.BrassThimble);
-                }
-                Debug.Log("[SliceBatchVerifier] CRUCIBLE_STATE path=B seed=" + seed
-                    + " stamps=" + snap.BrassStamps
-                    + " unassigned=" + snap.UnassignedDies.Count
-                    + " stubs=" + snap.UnSplintedStubCount
-                    + " severed=" + snap.TotalSeveredDigits);
-                return true;
-            }
-
-            // Path C: Clear Cycle 1 FullPress, buy die, miss Cycle 2 ShortEdition
-            for (uint seed = 1u; seed <= 500u; seed++)
-            {
-                VerticalSliceRunController sim = new VerticalSliceRunController();
-                sim.StartNewRun(seed);
-                if (!sim.SelectCycleMode(CycleMode.FullPress)) continue;
-                PlayCycleToResolution(sim, true);
-                if (sim.Phase != RunPhase.CycleSelect || sim.CycleNumber != 2) continue;
-                string dieId = FindFirstAffordableDieId(sim.GetSnapshot());
-                if (string.IsNullOrEmpty(dieId)) continue;
-                if (!sim.BuyTypeDie(dieId)) continue;
-                if (!sim.SelectCycleMode(CycleMode.ShortEdition)) continue;
-                PlayCycleToResolution(sim, false);
-                if (sim.Phase != RunPhase.GuillotineChoice) continue;
-
-                driver.StartRunImmediate(seed);
-                driver.Controller.SelectCycleMode(CycleMode.FullPress);
-                PlayCycleToResolution(driver.Controller, true);
-                driver.Controller.BuyTypeDie(dieId);
-                driver.Controller.SelectCycleMode(CycleMode.ShortEdition);
-                PlayCycleToResolution(driver.Controller, false);
-                driver.Controller.ChooseGuillotineSever(HandSide.Left, 0);
-                SliceSnapshot snap = driver.Controller.GetSnapshot();
-                if (driver.Rig != null && snap.UnassignedDies != null && snap.UnassignedDies.Count > 0)
-                {
-                    driver.Rig.SetSelectedDieAndMold(snap.UnassignedDies[0].Id, ProstheticKind.BrassThimble);
-                }
-                Debug.Log("[SliceBatchVerifier] CRUCIBLE_STATE path=C seed=" + seed
-                    + " stamps=" + snap.BrassStamps
-                    + " unassigned=" + snap.UnassignedDies.Count
-                    + " stubs=" + snap.UnSplintedStubCount
-                    + " severed=" + snap.TotalSeveredDigits);
-                return true;
-            }
-
-            return false;
-        }
-
-        private static bool SetupPopulatedDumbwaiterState(BunkerSceneDriver driver)
-        {
-            // Prefer EditionCleared with >= 3 Brass Stamps so NEXT EDITION bell glows too
-            for (uint seed = 1u; seed <= 400u; seed++)
-            {
-                VerticalSliceRunController sim = new VerticalSliceRunController();
-                sim.StartNewRun(seed);
-                if (!sim.SelectCycleMode(CycleMode.ShortEdition)) continue;
-                PlayCycleToResolution(sim, true);
-                if (sim.Phase != RunPhase.CycleSelect) continue;
-                if (!sim.SelectCycleMode(CycleMode.ShortEdition)) continue;
-                PlayCycleToResolution(sim, true);
-                if (sim.Phase != RunPhase.CycleSelect) continue;
-                if (!sim.SelectCycleMode(CycleMode.ShortEdition)) continue;
-                PlayCycleToResolution(sim, true);
-                if (sim.Phase == RunPhase.EditionCleared && sim.GetSnapshot().BrassStamps >= 3)
-                {
-                    driver.StartRunImmediate(seed);
-                    driver.Controller.SelectCycleMode(CycleMode.ShortEdition);
-                    PlayCycleToResolution(driver.Controller, true);
-                    driver.Controller.SelectCycleMode(CycleMode.ShortEdition);
-                    PlayCycleToResolution(driver.Controller, true);
-                    driver.Controller.SelectCycleMode(CycleMode.ShortEdition);
-                    PlayCycleToResolution(driver.Controller, true);
-                    SliceSnapshot snap = driver.Controller.GetSnapshot();
-                    Debug.Log("[SliceBatchVerifier] DUMBWAITER_STATE phase=" + snap.Phase
-                        + " seed=" + seed + " stamps=" + snap.BrassStamps
-                        + " decree=" + (snap.ActiveDecree != null ? snap.ActiveDecree.Title : "null"));
-                    return true;
-                }
-            }
-
-            // Fallback: Cycle 1 cleared with >= 3 Brass Stamps
-            for (uint seed = 1u; seed <= 400u; seed++)
-            {
-                VerticalSliceRunController sim = new VerticalSliceRunController();
-                sim.StartNewRun(seed);
-                if (!sim.SelectCycleMode(CycleMode.ShortEdition)) continue;
-                PlayCycleToResolution(sim, true);
-                if (sim.Phase == RunPhase.CycleSelect && sim.GetSnapshot().BrassStamps >= 3)
-                {
-                    driver.StartRunImmediate(seed);
-                    driver.Controller.SelectCycleMode(CycleMode.ShortEdition);
-                    PlayCycleToResolution(driver.Controller, true);
-                    SliceSnapshot snap = driver.Controller.GetSnapshot();
-                    Debug.Log("[SliceBatchVerifier] DUMBWAITER_STATE phase=" + snap.Phase
-                        + " seed=" + seed + " stamps=" + snap.BrassStamps
-                        + " decree=" + (snap.ActiveDecree != null ? snap.ActiveDecree.Title : "null"));
-                    return true;
-                }
-            }
-
-            return false;
-        }
-
-        private static bool SetupEarlyDispatchState(BunkerSceneDriver driver)
-        {
-            for (uint seed = 1u; seed <= 400u; seed++)
-            {
-                VerticalSliceRunController sim = new VerticalSliceRunController();
-                sim.StartNewRun(seed);
-                if (!sim.SelectCycleMode(CycleMode.FullPress)) continue;
-                int pulls = 0;
-                while ((sim.Phase == RunPhase.ReadyToPull || sim.Phase == RunPhase.Overtime) && pulls < 12)
-                {
-                    PullResult r = sim.PullPress();
-                    if (r == null) break;
-                    sim.CompletePullAnimation();
-                    pulls += 1;
-                    if (sim.CanLockInEarly)
-                    {
-                        driver.StartRunImmediate(seed);
-                        driver.Controller.SelectCycleMode(CycleMode.FullPress);
-                        for (int i = 0; i < pulls; i++)
-                        {
-                            driver.Controller.PullPress();
-                            driver.Controller.CompletePullAnimation();
-                        }
-                        Debug.Log("[SliceBatchVerifier] EARLY_DISPATCH_SEED=" + seed
-                            + " PULLS=" + pulls
-                            + " REMAINING=" + driver.Controller.GetSnapshot().PullsRemaining);
-                        return driver.Controller.CanLockInEarly;
-                    }
-                }
-            }
-            return false;
-        }
-
-        private static int PlayCycleToResolution(VerticalSliceRunController ctrl, bool useEarlyDispatch)
-        {
-            int pulls = 0;
-            while ((ctrl.Phase == RunPhase.ReadyToPull || ctrl.Phase == RunPhase.Overtime) && pulls < 16)
-            {
-                if (useEarlyDispatch && ctrl.CanLockInEarly)
-                {
-                    ctrl.LockInDispatchEarly();
-                    return pulls;
-                }
-                PullResult r = ctrl.PullPress();
-                if (r == null) break;
-                ctrl.CompletePullAnimation();
-                pulls += 1;
-            }
-            return pulls;
-        }
-
-        private static string FindFirstAffordableDieId(SliceSnapshot snap)
-        {
-            if (snap == null || snap.TypeDieOffers == null) return null;
-            for (int i = 0; i < snap.TypeDieOffers.Count; i++)
-            {
-                TypeDieOffer o = snap.TypeDieOffers[i];
-                if (!o.Purchased && o.CanAfford)
-                {
-                    return o.Id;
-                }
-            }
-            return null;
-        }
-
-        private static void FindGuillotineMissSeed(out uint seedOut, out CycleMode modeOut)
-        {
-            CycleMode[] modes = { CycleMode.FullPress, CycleMode.ShortEdition };
-            for (int m = 0; m < modes.Length; m++)
-            {
-                for (uint seed = 1u; seed <= 200u; seed++)
-                {
-                    VerticalSliceRunController sim = new VerticalSliceRunController();
-                    sim.StartNewRun(seed);
-                    sim.SelectCycleMode(modes[m]);
-                    int safety = 0;
-                    while ((sim.Phase == RunPhase.ReadyToPull || sim.Phase == RunPhase.Overtime) && safety < 16)
-                    {
-                        safety += 1;
-                        PullResult r = sim.PullPress();
-                        if (r == null) break;
-                        sim.CompletePullAnimation();
-                    }
-                    if (sim.Phase == RunPhase.GuillotineChoice)
-                    {
-                        seedOut = seed;
-                        modeOut = modes[m];
-                        return;
-                    }
-                }
-            }
-
-            seedOut = 1u;
-            modeOut = CycleMode.ShortEdition;
         }
 
         private static void CaptureSingleFrame(
@@ -1292,12 +1345,26 @@ namespace ProjectBootstrap
             mi.Invoke(target, null);
         }
 
+        private static void InvokePrivateMethodWithArgs(object target, string methodName, object[] args)
+        {
+            MethodInfo mi = target.GetType().GetMethod(methodName, BindingFlags.Instance | BindingFlags.NonPublic);
+            if (mi == null)
+            {
+                throw new MissingMethodException(target.GetType().FullName, methodName);
+            }
+            mi.Invoke(target, args);
+        }
+
         private static void SetPrivateField(object target, string fieldName, object value)
         {
             FieldInfo fi = target.GetType().GetField(fieldName, BindingFlags.Instance | BindingFlags.NonPublic);
             if (fi != null)
             {
                 fi.SetValue(target, value);
+            }
+            else
+            {
+                Debug.LogWarning("[SliceBatchVerifier] SetPrivateField missing: " + target.GetType().Name + "." + fieldName);
             }
         }
 

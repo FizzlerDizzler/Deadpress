@@ -9,7 +9,7 @@ namespace Deadpress.Core
         public const int Rows = 3;
         public const int CellCount = Cols * Rows;
         public const int DrumSlotCount = 12;
-        public const int TypeDieOffersPerEdition = 3;
+        public const int TypeDieOffersPerEdition = 4;
         public const int MinClamps = 2;
         public const int MaxClamps = 5;
         public const int BlackoutThreshold = 3;
@@ -21,6 +21,10 @@ namespace Deadpress.Core
         public const int MaxDigitsPerHand = 5;
         public const int TotalDigits = MaxDigitsPerHand * 2;
         public const int ProstheticStampCost = 2;
+        public const int CrucibleGraftStampCost = 1;
+        public const int MaxSundrySlots = 3;
+        public const int SundryOffersPerEdition = 4;
+        public const int TotalFusesForEscape = 3;
         public const float BloodInkPerSeveredDigit = 0.15f;
         public const float TourniquetBloodInkPerSeveredDigit = 0.30f;
         public const int BloodInkOverdriveFingerThreshold = 8;
@@ -30,7 +34,8 @@ namespace Deadpress.Core
         public const float ProofCheckCycle1Ratio = 0.25f;
         public const float ProofCheckCycle2Ratio = 0.60f;
         public const float ProofCheckCycle3Ratio = 1.00f;
-        public const int TotalEditions = 3;
+        public const float EndlessQuotaGrowthFactor = 1.48f;
+        public const int TotalEditions = 8;
     }
 
     public enum GlyphId
@@ -85,7 +90,9 @@ namespace Deadpress.Core
         Overtime = 6,
         EditionCleared = 7,
         Victory = 8,
-        GameOver = 9
+        GameOver = 9,
+        DispatchBoard = 10,
+        TrueVictory = 11
     }
 
     public enum HandSide
@@ -149,7 +156,19 @@ namespace Deadpress.Core
         TourniquetClamp = 8,
         CensorsRazor = 9,
         UndergroundPamphlet = 10,
-        SmugglersChase = 11
+        SmugglersChase = 11,
+        HeavyFlywheel = 12,
+        PneumaticAccumulator = 13,
+        RotaryCamshaft = 14,
+        GildedMastheadBlock = 15,
+        CarbonPaperMatrix = 16,
+        ProofreadersLoupe = 17,
+        HotLeadMold = 18,
+        BoneSawGauge = 19,
+        CrimsonFountain = 20,
+        BlackoutCondenser = 21,
+        RedactorsPrism = 22,
+        SeditionistsQuoin = 23
     }
 
     public enum CensorDecreeId
@@ -159,7 +178,54 @@ namespace Deadpress.Core
         GagOrderHeldManiculeRedacts = 2,
         OuterDrumCensorshipTax = 3,
         ShortShiftMandate = 4,
-        OverheatedInkRail = 5
+        OverheatedInkRail = 5,
+        BlackoutQuotaTax = 6,
+        MartialLockdownSeal = 7
+    }
+
+    public enum SundryId
+    {
+        KeroseneFlask = 0,
+        BenzineRag = 1,
+        LeadRation = 2,
+        BoneBurnisher = 3,
+        SmuggledRagPaper = 4,
+        PneumaticBribe = 5,
+        BloodTallowTaper = 6,
+        RosinChalk = 7
+    }
+
+    public enum LivingSlugId
+    {
+        Proofreader = 0,
+        SeditiousAmpersand = 1,
+        BlankLead = 2,
+        LinotypeWidow = 3,
+        CensorsMole = 4
+    }
+
+    public enum DispatchRouteKind
+    {
+        SmelterConduit = 0,
+        BlackMarketTube = 1,
+        BoilerSupplyDrop = 2,
+        BureauAuditOffice = 3,
+        ArchiveSubVault = 4,
+        PressmansCache = 5
+    }
+
+    public enum ShiftLoadoutId
+    {
+        NightDeskStandard = 0,
+        IronHandVeteran = 1,
+        UndergroundSaboteur = 2
+    }
+
+    public enum ColumnBlessingKind
+    {
+        None = 0,
+        BaseValuePlusOne = 1,
+        HoldHeatMinusFour = 2
     }
 
     [Serializable]
@@ -361,6 +427,13 @@ namespace Deadpress.Core
         public TypeDieArchetype Archetype { get; }
         public TypeDieEffectKind EffectKind { get; }
         public string Description { get; }
+        public TypeDieEffectKind? SecondaryEffectKind { get; }
+        public string SecondaryDieName { get; }
+
+        public bool IsDualEtched
+        {
+            get { return SecondaryEffectKind.HasValue; }
+        }
 
         public GraftedDieSlot(
             int col,
@@ -369,7 +442,9 @@ namespace Deadpress.Core
             string name,
             TypeDieArchetype archetype,
             TypeDieEffectKind effectKind,
-            string description)
+            string description,
+            TypeDieEffectKind? secondaryEffectKind = null,
+            string secondaryDieName = null)
         {
             Col = col;
             DrumSlot = drumSlot;
@@ -378,6 +453,242 @@ namespace Deadpress.Core
             Archetype = archetype;
             EffectKind = effectKind;
             Description = description;
+            SecondaryEffectKind = secondaryEffectKind;
+            SecondaryDieName = secondaryDieName ?? string.Empty;
+        }
+    }
+
+    [Serializable]
+    public sealed class SundryDef
+    {
+        public SundryId Id { get; }
+        public string Key { get; }
+        public string Name { get; }
+        public int StampCost { get; }
+        public string Description { get; }
+        public string FlavorText { get; }
+
+        public SundryDef(
+            SundryId id,
+            string key,
+            string name,
+            int stampCost,
+            string description,
+            string flavorText)
+        {
+            Id = id;
+            Key = key;
+            Name = name;
+            StampCost = stampCost;
+            Description = description;
+            FlavorText = flavorText;
+        }
+    }
+
+    [Serializable]
+    public sealed class SundryOffer
+    {
+        public SundryId Id { get; }
+        public string Key { get; }
+        public string Name { get; }
+        public int StampCost { get; }
+        public string Description { get; }
+        public bool Purchased { get; }
+        public bool CanAfford { get; }
+
+        public SundryOffer(
+            SundryId id,
+            string key,
+            string name,
+            int stampCost,
+            string description,
+            bool purchased,
+            bool canAfford)
+        {
+            Id = id;
+            Key = key;
+            Name = name;
+            StampCost = stampCost;
+            Description = description;
+            Purchased = purchased;
+            CanAfford = canAfford;
+        }
+    }
+
+    [Serializable]
+    public sealed class LivingSlugDef
+    {
+        public LivingSlugId Id { get; }
+        public string Key { get; }
+        public string Name { get; }
+        public int StampCost { get; }
+        public string Description { get; }
+        public IReadOnlyList<string> TickerLines { get; }
+
+        public LivingSlugDef(
+            LivingSlugId id,
+            string key,
+            string name,
+            int stampCost,
+            string description,
+            IReadOnlyList<string> tickerLines)
+        {
+            Id = id;
+            Key = key;
+            Name = name;
+            StampCost = stampCost;
+            Description = description;
+            TickerLines = tickerLines ?? Array.Empty<string>();
+        }
+    }
+
+    [Serializable]
+    public sealed class LivingSlugInstance
+    {
+        public LivingSlugId Id { get; }
+        public string Key { get; }
+        public string Name { get; }
+        public string Description { get; }
+        public int MountedCol { get; }
+        public int MountedDrumSlot { get; }
+        public int TriggerCount { get; }
+        public string LastSpeechLine { get; }
+
+        public LivingSlugInstance(
+            LivingSlugId id,
+            string key,
+            string name,
+            string description,
+            int mountedCol = -1,
+            int mountedDrumSlot = -1,
+            int triggerCount = 0,
+            string lastSpeechLine = null)
+        {
+            Id = id;
+            Key = key;
+            Name = name;
+            Description = description;
+            MountedCol = mountedCol;
+            MountedDrumSlot = mountedDrumSlot;
+            TriggerCount = triggerCount;
+            LastSpeechLine = lastSpeechLine ?? string.Empty;
+        }
+    }
+
+    [Serializable]
+    public sealed class DispatchNodeOffer
+    {
+        public string NodeId { get; }
+        public DispatchRouteKind Kind { get; }
+        public string Title { get; }
+        public string RewardSummary { get; }
+        public int BonusStamps { get; }
+        public int BonusPressure { get; }
+        public float BonusEditionMult { get; }
+        public float RedactedWeightDelta { get; }
+        public bool GrantsFreeCrucibleAction { get; }
+        public bool GrantsArchiveFuse { get; }
+        public bool GrantsLivingSlug { get; }
+        public SundryId? GrantedSundry { get; }
+        public string FlavorText { get; }
+
+        public DispatchNodeOffer(
+            string nodeId,
+            DispatchRouteKind kind,
+            string title,
+            string rewardSummary,
+            int bonusStamps,
+            int bonusPressure,
+            float bonusEditionMult,
+            float redactedWeightDelta,
+            bool grantsFreeCrucibleAction,
+            bool grantsArchiveFuse,
+            bool grantsLivingSlug,
+            SundryId? grantedSundry,
+            string flavorText)
+        {
+            NodeId = nodeId;
+            Kind = kind;
+            Title = title;
+            RewardSummary = rewardSummary;
+            BonusStamps = bonusStamps;
+            BonusPressure = bonusPressure;
+            BonusEditionMult = bonusEditionMult;
+            RedactedWeightDelta = redactedWeightDelta;
+            GrantsFreeCrucibleAction = grantsFreeCrucibleAction;
+            GrantsArchiveFuse = grantsArchiveFuse;
+            GrantsLivingSlug = grantsLivingSlug;
+            GrantedSundry = grantedSundry;
+            FlavorText = flavorText ?? string.Empty;
+        }
+    }
+
+    [Serializable]
+    public sealed class ShiftLoadoutDef
+    {
+        public ShiftLoadoutId Id { get; }
+        public string Name { get; }
+        public string Description { get; }
+        public int StartingIntactDigits { get; }
+        public int StartingClamps { get; }
+        public float StartingRedactedWeight { get; }
+        public SundryId? StartingSundry { get; }
+        public string StartingDieId { get; }
+        public bool StartsWithIronKnuckleSplint { get; }
+
+        public ShiftLoadoutDef(
+            ShiftLoadoutId id,
+            string name,
+            string description,
+            int startingIntactDigits,
+            int startingClamps,
+            float startingRedactedWeight,
+            SundryId? startingSundry,
+            string startingDieId,
+            bool startsWithIronKnuckleSplint)
+        {
+            Id = id;
+            Name = name;
+            Description = description;
+            StartingIntactDigits = startingIntactDigits;
+            StartingClamps = startingClamps;
+            StartingRedactedWeight = startingRedactedWeight;
+            StartingSundry = startingSundry;
+            StartingDieId = startingDieId;
+            StartsWithIronKnuckleSplint = startsWithIronKnuckleSplint;
+        }
+    }
+
+    [Serializable]
+    public sealed class BreakerPuzzleState
+    {
+        public int FusesRecovered { get; }
+        public int TotalFusesRequired { get; }
+        public IReadOnlyList<bool> SlottedFuses { get; }
+        public IReadOnlyList<int> ExpectedSequence { get; }
+        public IReadOnlyList<int> SlottedOrder { get; }
+        public bool SequenceCorrect { get; }
+        public bool OverrideReady { get; }
+        public bool OverrideTriggered { get; }
+
+        public BreakerPuzzleState(
+            int fusesRecovered,
+            IReadOnlyList<bool> slottedFuses,
+            IReadOnlyList<int> expectedSequence,
+            IReadOnlyList<int> slottedOrder,
+            bool sequenceCorrect,
+            bool overrideReady,
+            bool overrideTriggered,
+            int totalFusesRequired = PressConstants.TotalFusesForEscape)
+        {
+            FusesRecovered = fusesRecovered;
+            TotalFusesRequired = totalFusesRequired;
+            SlottedFuses = slottedFuses ?? Array.Empty<bool>();
+            ExpectedSequence = expectedSequence ?? Array.Empty<int>();
+            SlottedOrder = slottedOrder ?? Array.Empty<int>();
+            SequenceCorrect = sequenceCorrect;
+            OverrideReady = overrideReady;
+            OverrideTriggered = overrideTriggered;
         }
     }
 
@@ -536,6 +847,16 @@ namespace Deadpress.Core
         public bool JamShieldAbsorbed { get; }
         public bool GagOrderConvertedManicule { get; }
         public IReadOnlyList<GridCoord> AutoHeldDaggerCells { get; }
+        public int ComboTier { get; }
+        public int TotalCellsScored { get; }
+        public string ActiveSlugSpeechLine { get; }
+        public bool BurnisherRetriggered { get; }
+        public int MoleConvertedCount { get; }
+        public bool SeditiousAmpTriggered { get; }
+        public bool WidowTriggered { get; }
+        public bool BlackoutCondenserTriggered { get; }
+        public int BonusStampsEarned { get; }
+        public bool ProofreaderTriggered { get; }
 
         public PullResult(
             int pullIndex,
@@ -577,7 +898,17 @@ namespace Deadpress.Core
             bool bloodNibThresholdConsumed = false,
             bool jamShieldAbsorbed = false,
             bool gagOrderConvertedManicule = false,
-            IReadOnlyList<GridCoord> autoHeldDaggerCells = null)
+            IReadOnlyList<GridCoord> autoHeldDaggerCells = null,
+            int comboTier = 0,
+            int totalCellsScored = 0,
+            string activeSlugSpeechLine = null,
+            bool burnisherRetriggered = false,
+            int moleConvertedCount = 0,
+            bool seditiousAmpTriggered = false,
+            bool widowTriggered = false,
+            bool blackoutCondenserTriggered = false,
+            int bonusStampsEarned = 0,
+            bool proofreaderTriggered = false)
         {
             if (grid == null || grid.Length != PressConstants.CellCount)
             {
@@ -643,6 +974,16 @@ namespace Deadpress.Core
             JamShieldAbsorbed = jamShieldAbsorbed;
             GagOrderConvertedManicule = gagOrderConvertedManicule;
             AutoHeldDaggerCells = autoHeldDaggerCells ?? Array.Empty<GridCoord>();
+            ComboTier = comboTier;
+            TotalCellsScored = totalCellsScored;
+            ActiveSlugSpeechLine = activeSlugSpeechLine ?? string.Empty;
+            BurnisherRetriggered = burnisherRetriggered;
+            MoleConvertedCount = moleConvertedCount;
+            SeditiousAmpTriggered = seditiousAmpTriggered;
+            WidowTriggered = widowTriggered;
+            BlackoutCondenserTriggered = blackoutCondenserTriggered;
+            BonusStampsEarned = bonusStampsEarned;
+            ProofreaderTriggered = proofreaderTriggered;
         }
 
         public GlyphId GetCell(int col, int row)
@@ -973,6 +1314,26 @@ namespace Deadpress.Core
         public int JamShieldChargesRemaining { get; }
         public bool CanLockInEarly { get; }
         public int EarlyLockInBonusStamps { get; }
+        public IReadOnlyList<SundryDef> OwnedSundries { get; }
+        public IReadOnlyList<SundryOffer> SundryOffers { get; }
+        public IReadOnlyList<LivingSlugInstance> ActiveSlugs { get; }
+        public string LastTickerLine { get; }
+        public IReadOnlyList<DispatchNodeOffer> DispatchOffers { get; }
+        public ShiftLoadoutId SelectedLoadout { get; }
+        public IReadOnlyList<ShiftLoadoutDef> AvailableLoadouts { get; }
+        public BreakerPuzzleState BreakerState { get; }
+        public IReadOnlyList<ColumnBlessingKind> ColumnBlessings { get; }
+        public bool IsTrueEnding { get; }
+        public bool IsEndlessOvertime { get; }
+        public int ActNumber { get; }
+        public string ActTitle { get; }
+        public bool DispatchSelectionPending { get; }
+        public bool FreeCrucibleActionArmed { get; }
+        public bool DecreeSuspendedThisCycle { get; }
+        public bool BurnisherArmed { get; }
+        public bool RosinChalkActive { get; }
+        public int BloodTallowPullsRemaining { get; }
+        public bool KeroseneArmed { get; }
 
         public SliceSnapshot(
             RunPhase phase,
@@ -1029,7 +1390,27 @@ namespace Deadpress.Core
             bool isBloodInkOverdrive = false,
             int jamShieldChargesRemaining = 0,
             bool canLockInEarly = false,
-            int earlyLockInBonusStamps = 0)
+            int earlyLockInBonusStamps = 0,
+            IReadOnlyList<SundryDef> ownedSundries = null,
+            IReadOnlyList<SundryOffer> sundryOffers = null,
+            IReadOnlyList<LivingSlugInstance> activeSlugs = null,
+            string lastTickerLine = null,
+            IReadOnlyList<DispatchNodeOffer> dispatchOffers = null,
+            ShiftLoadoutId selectedLoadout = ShiftLoadoutId.NightDeskStandard,
+            IReadOnlyList<ShiftLoadoutDef> availableLoadouts = null,
+            BreakerPuzzleState breakerState = null,
+            IReadOnlyList<ColumnBlessingKind> columnBlessings = null,
+            bool isTrueEnding = false,
+            bool isEndlessOvertime = false,
+            int actNumber = 1,
+            string actTitle = null,
+            bool dispatchSelectionPending = false,
+            bool freeCrucibleActionArmed = false,
+            bool decreeSuspendedThisCycle = false,
+            bool burnisherArmed = false,
+            bool rosinChalkActive = false,
+            int bloodTallowPullsRemaining = 0,
+            bool keroseneArmed = false)
         {
             Phase = phase;
             Seed = seed;
@@ -1089,6 +1470,26 @@ namespace Deadpress.Core
             JamShieldChargesRemaining = jamShieldChargesRemaining;
             CanLockInEarly = canLockInEarly;
             EarlyLockInBonusStamps = earlyLockInBonusStamps;
+            OwnedSundries = ownedSundries ?? Array.Empty<SundryDef>();
+            SundryOffers = sundryOffers ?? Array.Empty<SundryOffer>();
+            ActiveSlugs = activeSlugs ?? Array.Empty<LivingSlugInstance>();
+            LastTickerLine = lastTickerLine ?? string.Empty;
+            DispatchOffers = dispatchOffers ?? Array.Empty<DispatchNodeOffer>();
+            SelectedLoadout = selectedLoadout;
+            AvailableLoadouts = availableLoadouts ?? Array.Empty<ShiftLoadoutDef>();
+            BreakerState = breakerState;
+            ColumnBlessings = columnBlessings ?? Array.AsReadOnly(new ColumnBlessingKind[PressConstants.Cols]);
+            IsTrueEnding = isTrueEnding;
+            IsEndlessOvertime = isEndlessOvertime;
+            ActNumber = actNumber;
+            ActTitle = actTitle ?? string.Empty;
+            DispatchSelectionPending = dispatchSelectionPending;
+            FreeCrucibleActionArmed = freeCrucibleActionArmed;
+            DecreeSuspendedThisCycle = decreeSuspendedThisCycle;
+            BurnisherArmed = burnisherArmed;
+            RosinChalkActive = rosinChalkActive;
+            BloodTallowPullsRemaining = bloodTallowPullsRemaining;
+            KeroseneArmed = keroseneArmed;
         }
 
         public string GetVisibleSlotDieId(int col, int row)
@@ -1138,5 +1539,17 @@ namespace Deadpress.Core
         public int JamShieldChargesRemaining { get; set; }
         public bool BloodNibActive { get; set; }
         public bool BloodNibThresholdRaiseAvailable { get; set; }
+        public bool KeroseneArmed { get; set; }
+        public bool BurnisherArmed { get; set; }
+        public bool LeadRationCycleMultActive { get; set; }
+        public bool BloodTallowActive { get; set; }
+        public bool BlackoutCondenserAvailable { get; set; }
+        public int ProstheticDigitCount { get; set; }
+        public bool IsBloodInkOverdrive { get; set; }
+        public int ProofreaderPendingPressureBonus { get; set; }
+        public int WidowPendingPityBonus { get; set; }
+        public IReadOnlyList<LivingSlugInstance> ActiveSlugs { get; set; }
+        public IReadOnlyList<ColumnBlessingKind> ColumnBlessings { get; set; }
+        public IReadOnlyList<int> BreakerExpectedSequence { get; set; }
     }
 }

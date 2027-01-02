@@ -14,13 +14,14 @@ namespace Deadpress.Presentation
     {
         LeftCrucible = 0,
         CenterPress = 1,
-        RightDumbwaiter = 2
+        RightDumbwaiter = 2,
+        RearBreakerPanel = 3
     }
 
     /// <summary>
-    /// Procedural 3-station chiaroscuro print-bunker diorama, diegetic 3D controls,
-    /// 5x3 flat proof-sheet plates, 2.5D shadow-casting woodcut hands, sliding guillotine,
-    /// and heat-driven tungsten lighting rig. Built strictly from DeadpressPalette.
+    /// Procedural 4-station chiaroscuro print-bunker diorama, diegetic 3D controls,
+    /// 5x3 flat proof-sheet plates, sculpted 3D articulated printer hands, sliding guillotine,
+    /// pooled VFX hookup, and heat-driven tungsten lighting rig. Built strictly from DeadpressPalette.
     /// </summary>
     [DisallowMultipleComponent]
     public class LinotypeTabletopRig : MonoBehaviour
@@ -34,16 +35,22 @@ namespace Deadpress.Presentation
         public static readonly Vector3 RightDumbwaiterCameraPosition = new Vector3(4.106f, 1.760f, -3.476f);
         public static readonly Vector3 RightDumbwaiterCameraTarget = new Vector3(6.209f, 0.680f, 0.468f);
 
+        public static readonly Vector3 RearBreakerCameraPosition = new Vector3(0f, 1.50f, -4.45f);
+        public static readonly Vector3 RearBreakerCameraTarget = new Vector3(0f, 1.28f, -8.50f);
+
         public static readonly Vector3 GuillotineFocusCameraPosition = new Vector3(-0.42f, 1.56f, -2.42f);
         public static readonly Vector3 GuillotineFocusCameraTarget = new Vector3(-0.30f, 0.54f, -0.28f);
 
         private static readonly Vector3 LeftStationOrigin = new Vector3(-6.20f, 0f, 0.45f);
         private static readonly Vector3 RightStationOrigin = new Vector3(6.20f, 0f, 0.45f);
+        private static readonly Vector3 RearStationOrigin = new Vector3(0f, 0f, -8.50f);
 
         private const int DrumSlots = 12;
         private const int MaxUnassignedDieRackSlots = 6;
         private const int ShopUpgradeCount = 5;
-        private const int ShopTypeDieCount = 3;
+        private const int ShopTypeDieCount = PressConstants.TypeDieOffersPerEdition;
+        private const int ShopSundryCount = 3;
+        private const int DispatchLaneCount = 3;
         private const float SlotAngleDeg = 30f;
         private const float DrumRadius = 0.80f;
         private const float DrumCenterY = 1.25f;
@@ -55,13 +62,18 @@ namespace Deadpress.Presentation
         private const float BladeHoverLift = 0.08f;
         private const float BladeDropY = 0.34f;
         private const float MainSpotBaseIntensity = 24.8f;
-        private const float GuillotineIdleIntensity = 4.2f;
-        private const float GuillotineFlareIntensity = 16.5f;
+        private const float GuillotineIdleIntensity = 1.6f;
+        private const float GuillotineFlareIntensity = 6.8f;
+        private const float HandRestFillIdleIntensity = 3.6f;
+        private const float HandRestFillGuillotineIntensity = 1.4f;
+        private const float DigitHoverLightIntensity = 2.6f;
+        private const float GuillotineIdleRange = 3.2f;
+        private const float GuillotineFlareRange = 5.2f;
         private const float StationTurnDuration = 0.38f;
         private const float PlungerDepressedY = 0.20f;
         private const float PlungerPoppedY = 0.39f;
 
-        private static readonly Vector3 GuillotineParkPos = new Vector3(-2.50f, 0f, 0.04f);
+        private static readonly Vector3 GuillotineParkPos = new Vector3(-3.35f, 0f, 0.04f);
         private static readonly Vector3 GuillotineActivePos = new Vector3(-0.30f, 0f, -0.34f);
 
         private static readonly Vector3 LeftHandDeskPos = new Vector3(-1.14f, 0.64f, -0.96f);
@@ -132,12 +144,20 @@ namespace Deadpress.Presentation
 
         private sealed class DigitVisual
         {
-            public MeshRenderer renderer;
+            public Transform root;
+            public GameObject intactGroup;
+            public Transform[] phalanxPivots;
+            public MeshRenderer[] intactRenderers;
+            public GameObject stubOrProstheticGo;
+            public MeshFilter stubOrProstheticFilter;
+            public MeshRenderer stubOrProstheticRenderer;
             public BoxCollider collider;
             public InteractableMarker marker;
             public string woodcutKey;
             public DigitStatus status;
             public ProstheticKind prosthetic;
+            public bool isThumb;
+            public float[] currentCurls;
         }
 
         private sealed class HandVisual
@@ -145,8 +165,73 @@ namespace Deadpress.Presentation
             public Transform root;
             public Vector3 currentPos;
             public Quaternion currentRot;
+            public MeshRenderer sleeveRenderer;
+            public MeshRenderer cuffRenderer;
             public MeshRenderer palmRenderer;
             public DigitVisual[] digits;
+        }
+
+        private sealed class SundrySlotVisual
+        {
+            public Transform propAnchor;
+            public MeshFilter propFilter;
+            public MeshRenderer propRenderer;
+            public MeshRenderer statusPip;
+            public TextMeshPro label;
+            public InteractableMarker marker;
+        }
+
+        private sealed class ShopSundryVisual
+        {
+            public GameObject root;
+            public MeshFilter propFilter;
+            public MeshRenderer propRenderer;
+            public MeshRenderer statusPip;
+            public TextMeshPro label;
+            public InteractableMarker marker;
+        }
+
+        private sealed class DispatchLaneVisual
+        {
+            public GameObject root;
+            public MeshRenderer doorPanel;
+            public MeshRenderer statusPip;
+            public TextMeshPro label;
+            public InteractableMarker marker;
+            public Vector3 restLocalPos;
+            public Vector3 dropLocalPos;
+        }
+
+        private sealed class BreakerFuseVisual
+        {
+            public GameObject seatedFuseGo;
+            public MeshRenderer statusPip;
+            public TextMeshPro label;
+            public InteractableMarker marker;
+        }
+
+        private sealed class LoadoutPlaqueVisual
+        {
+            public ShiftLoadoutId loadoutId;
+            public MeshRenderer statusPip;
+            public MeshRenderer frameRenderer;
+            public TextMeshPro label;
+            public InteractableMarker marker;
+        }
+
+        private sealed class DualGraftButtonVisual
+        {
+            public MeshRenderer statusPip;
+            public TextMeshPro label;
+            public InteractableMarker marker;
+        }
+
+        private sealed class ColumnBlessingButtonVisual
+        {
+            public ColumnBlessingKind kind;
+            public MeshRenderer statusPip;
+            public TextMeshPro label;
+            public InteractableMarker marker;
         }
 
         private sealed class UnassignedDieVisual
@@ -204,9 +289,12 @@ namespace Deadpress.Presentation
         private readonly List<Material> _ownedMaterials = new List<Material>(32);
         private readonly Dictionary<string, Material> _boostedHoverMats = new Dictionary<string, Material>(8);
         private readonly List<GameObject> _spawnedBloodStains = new List<GameObject>(16);
-        private readonly List<GameObject> _centerWorldLabels = new List<GameObject>(8);
-        private readonly List<GameObject> _leftWorldLabels = new List<GameObject>(32);
-        private readonly List<GameObject> _rightWorldLabels = new List<GameObject>(16);
+        private readonly List<GameObject> _centerWorldLabels = new List<GameObject>(16);
+        private readonly List<GameObject> _leftWorldLabels = new List<GameObject>(48);
+        private readonly List<GameObject> _rightWorldLabels = new List<GameObject>(32);
+        private readonly List<GameObject> _dispatchWorldLabels = new List<GameObject>(8);
+        private readonly List<GameObject> _rearWorldLabels = new List<GameObject>(24);
+        private readonly Dictionary<string, Mesh> _sundryPropMeshes = new Dictionary<string, Mesh>(10);
         private readonly GlyphId[] _lastDisplayedGrid = new GlyphId[PressConstants.CellCount];
         private readonly bool[] _lastDisplayedDieActive = new bool[PressConstants.CellCount];
 
@@ -216,6 +304,11 @@ namespace Deadpress.Presentation
 
         private ProceduralNoirTextures _textures;
         private ProceduralBunkerAudio _audio;
+        private PressLineHitFxController _lineHitFx;
+        private PrinterHandMeshBuilder.HandMeshSet _leftHandMeshSet;
+        private PrinterHandMeshBuilder.HandMeshSet _rightHandMeshSet;
+        private Mesh _lensBezelMesh;
+        private Mesh _lensDomeMesh;
         private TMP_FontAsset _worldFont;
         private Material _worldPlaqueTmpMat;
         private Material _worldPaperInkTmpMat;
@@ -224,6 +317,7 @@ namespace Deadpress.Presentation
         private Transform _rigRoot;
         private Transform _leftStationRoot;
         private Transform _rightStationRoot;
+        private Transform _rearStationRoot;
         private Transform _overheadLampRoot;
         private Transform _guillotineRoot;
         private Transform _guillotineBlade;
@@ -231,6 +325,8 @@ namespace Deadpress.Presentation
         private Transform _gearLeverPivot;
         private Transform _dispatchPlungerCap;
         private Transform _advanceBellPivot;
+        private Transform _dispatchManifoldRoot;
+        private Transform _breakerOverridePivot;
 
         private Light _mainSpotLight;
         private Light _rimSpotLight;
@@ -250,6 +346,7 @@ namespace Deadpress.Presentation
         private Light _editionBellLight;
 
         private Material _pipOffMat;
+        private Material _loadoutLensOffMat;
         private Material _pipAmberMat;
         private Material _pipRedMat;
         private Material _pipLockedMat;
@@ -284,10 +381,27 @@ namespace Deadpress.Presentation
 
         private UnassignedDieVisual[] _rackDies;
         private DrumSocketVisual[] _drumSockets;
+        private DualGraftButtonVisual[] _dualGraftButtons;
+        private ColumnBlessingButtonVisual[] _blessingButtons;
         private ProstheticMoldVisual[] _moldVisuals;
         private StumpTargetVisual[] _stumpTargets;
         private ShopUpgradeVisual[] _shopUpgrades;
         private ShopTypeDieVisual[] _shopTypeDies;
+        private ShopSundryVisual[] _shopSundries;
+        private DispatchLaneVisual[] _dispatchLanes;
+        private SundrySlotVisual[] _centerSundrySlots;
+        private TextMeshPro _tickerTapeLabel;
+        private BreakerFuseVisual[] _breakerFuses;
+        private MeshRenderer _breakerOverridePip;
+        private TextMeshPro _breakerOverrideLabel;
+        private InteractableMarker _breakerOverrideMarker;
+        private TextMeshPro _breakerStatusLabel;
+        private LoadoutPlaqueVisual[] _loadoutPlaques;
+        private MeshRenderer _endlessLeverPip;
+        private TextMeshPro _endlessLeverLabel;
+        private InteractableMarker _endlessLeverMarker;
+        private Light _breakerStationSpot;
+        private Light _breakerOverrideLight;
 
         private bool _rigBuilt;
         private bool _isAnimating;
@@ -314,6 +428,8 @@ namespace Deadpress.Presentation
         private float _lampSwingVelocity;
         private float _guillotineTargetIntensity = GuillotineIdleIntensity;
         private float _guillotineCurrentIntensity = GuillotineIdleIntensity;
+        private float _guillotineTargetRange = GuillotineIdleRange;
+        private float _guillotineCurrentRange = GuillotineIdleRange;
         private float _bladeTargetY = BladeIdleY;
         private float _bladeCurrentY = BladeIdleY;
         private float _leverBaseAngle = LeverIdleAngle;
@@ -326,13 +442,19 @@ namespace Deadpress.Presentation
         private float _plungerSlamTimer;
         private float _animClock;
         private Vector3 _rightHandReachOffset = Vector3.zero;
+        private float _breakerOverrideCurrentAngle = -32f;
+        private float _breakerOverrideTargetAngle = -32f;
 
         private CycleMode _previewCycleMode = CycleMode.FullPress;
         private string _selectedUnassignedDieId = string.Empty;
         private ProstheticKind _selectedMold = ProstheticKind.None;
+        private int _selectedCrucibleColumn;
         private bool _canLockInEarly;
         private bool _editionClearedReady;
+        private bool _dispatchBoardActive;
         private bool _cycleSelectActive;
+        private bool _breakerOverrideReady;
+        private bool _breakerOverrideTriggered;
         private DigitVisual _hoveredDigit;
         private InteractableMarker _hoveredMarker;
         private uint _visualRng = 192411u;
@@ -342,6 +464,7 @@ namespace Deadpress.Presentation
         public Vector3 CameraBasePosition { get { return _camBasePos; } }
         public Light MainSpotLight { get { return _mainSpotLight; } }
         public Light GuillotineLight { get { return _guillotineLight; } }
+        public PressLineHitFxController LineHitFx { get { return _lineHitFx; } }
         public BunkerStation CurrentStation { get { return _currentStation; } }
         public bool IsGuillotineFocusActive { get { return _isGuillotineFocusActive; } }
         public CycleMode SelectedCycleModePreview { get { return _previewCycleMode; } }
@@ -349,6 +472,7 @@ namespace Deadpress.Presentation
         public int DrumCount { get { return _drums != null ? _drums.Length : 0; } }
         public int ClampCount { get { return _clamps != null ? _clamps.Length : 0; } }
         public int BloodStainDecalCount { get { return _spawnedBloodStains.Count; } }
+        public int SculptedHandMeshCount { get { return CountSculptedHandMeshes(_leftHand) + CountSculptedHandMeshes(_rightHand); } }
 
         public int ProofPlateCount
         {
@@ -426,6 +550,42 @@ namespace Deadpress.Presentation
             _selectedMold = mold;
         }
 
+        public void SetSelectedCrucibleColumn(int col)
+        {
+            if (col >= 0 && col < PressConstants.Cols)
+            {
+                _selectedCrucibleColumn = col;
+            }
+        }
+
+        public void AddShake(float amplitude)
+        {
+            TriggerShake(amplitude);
+        }
+
+        public void AddLampSwingImpulse(float velocityDelta)
+        {
+            _lampSwingVelocity += velocityDelta;
+        }
+
+        public Vector3 GetProofPlateWorldCenter(int col, int row)
+        {
+            if (_proofPlates != null && col >= 0 && col < PressConstants.Cols && row >= 0 && row < PressConstants.Rows)
+            {
+                ProofPlateVisual pv = _proofPlates[col, row];
+                if (pv != null && pv.plateTransform != null)
+                {
+                    Vector3 worldForward = pv.plateTransform.parent != null
+                        ? pv.plateTransform.parent.TransformDirection(pv.forwardLocalDir)
+                        : pv.forwardLocalDir;
+                    return pv.plateTransform.position + worldForward * 0.055f;
+                }
+            }
+            float x = -1.10f + col * ColSpacing;
+            float y = 1.65f - row * 0.40f;
+            return new Vector3(x, y, 0.16f);
+        }
+
         public void BuildRig(ProceduralNoirTextures tex)
         {
             if (tex == null)
@@ -455,6 +615,8 @@ namespace Deadpress.Presentation
             rootGo.transform.SetParent(transform, false);
             _rigRoot = rootGo.transform;
 
+            BuildSharedIndicatorMeshes();
+            PrebuildSundryPropMeshes();
             CreateAuxiliaryMaterials();
             CreateTmpMaterialPresets();
             ConfigureChiaroscuroLighting();
@@ -466,6 +628,8 @@ namespace Deadpress.Presentation
             _activeLabelBucket = _centerWorldLabels;
             BuildCycleGearLever();
             BuildEarlyDispatchPlunger();
+            BuildCenterSundriesTray();
+            BuildTickerTapeDispenser();
             _activeLabelBucket = null;
             BuildThrowArmLever();
             BuildGuillotineProp();
@@ -475,7 +639,16 @@ namespace Deadpress.Presentation
             BuildLeftCrucibleStation();
             _activeLabelBucket = _rightWorldLabels;
             BuildRightDumbwaiterStation();
+            _activeLabelBucket = _rearWorldLabels;
+            BuildRearBreakerStation();
             _activeLabelBucket = null;
+
+            _lineHitFx = GetComponent<PressLineHitFxController>();
+            if (_lineHitFx == null)
+            {
+                _lineHitFx = gameObject.AddComponent<PressLineHitFxController>();
+            }
+            _lineHitFx.Initialize(_rigRoot, _textures, _worldFont, _worldPlaqueTmpMat);
 
             ApplyGridImmediateInternal(TitlePreviewGrid, _lastDisplayedDieActive);
             _hasShownPullGrid = false;
@@ -491,7 +664,7 @@ namespace Deadpress.Presentation
             {
                 return;
             }
-            int next = Mathf.Clamp((int)_currentStation + (delta > 0 ? 1 : -1), 0, 2);
+            int next = ((int)_currentStation + (delta > 0 ? 1 : -1) + 4) % 4;
             BunkerStation nextStation = (BunkerStation)next;
             if (nextStation == _currentStation)
             {
@@ -528,10 +701,36 @@ namespace Deadpress.Presentation
             bool showCenter = _currentStation == BunkerStation.CenterPress && !_isGuillotineFocusActive;
             bool showLeft = _currentStation == BunkerStation.LeftCrucible && !_isGuillotineFocusActive;
             bool showRight = _currentStation == BunkerStation.RightDumbwaiter && !_isGuillotineFocusActive;
+            bool showRear = _currentStation == BunkerStation.RearBreakerPanel && !_isGuillotineFocusActive;
 
             SetLabelBucketActive(_centerWorldLabels, showCenter);
             SetLabelBucketActive(_leftWorldLabels, showLeft);
             SetLabelBucketActive(_rightWorldLabels, showRight);
+            SetLabelBucketActive(_dispatchWorldLabels, showRight && _dispatchBoardActive);
+            SetLabelBucketActive(_rearWorldLabels, showRear);
+            SyncDispatchManifoldVisibility();
+        }
+
+        private void SyncDispatchManifoldVisibility()
+        {
+            bool showManifold = _dispatchBoardActive && !_isGuillotineFocusActive;
+            if (_dispatchManifoldRoot != null && _dispatchManifoldRoot.gameObject.activeSelf != showManifold)
+            {
+                _dispatchManifoldRoot.gameObject.SetActive(showManifold);
+            }
+            bool showDispatchLabels = _currentStation == BunkerStation.RightDumbwaiter && showManifold;
+            SetLabelBucketActive(_dispatchWorldLabels, showDispatchLabels);
+            if (_dispatchLanes != null)
+            {
+                for (int i = 0; i < _dispatchLanes.Length; i++)
+                {
+                    DispatchLaneVisual lv = _dispatchLanes[i];
+                    if (lv != null && lv.label != null && lv.label.gameObject.activeSelf != showDispatchLabels)
+                    {
+                        lv.label.gameObject.SetActive(showDispatchLabels);
+                    }
+                }
+            }
         }
 
         private static void SetLabelBucketActive(List<GameObject> bucket, bool active)
@@ -572,6 +771,10 @@ namespace Deadpress.Presentation
             {
                 scope = _rightStationRoot;
             }
+            else if (station == BunkerStation.RearBreakerPanel && _rearStationRoot != null)
+            {
+                scope = _rearStationRoot;
+            }
 
             InteractableMarker[] markers = scope.GetComponentsInChildren<InteractableMarker>(true);
             int count = 0;
@@ -583,6 +786,7 @@ namespace Deadpress.Presentation
                 {
                     if (_leftStationRoot != null && m.transform.IsChildOf(_leftStationRoot)) continue;
                     if (_rightStationRoot != null && m.transform.IsChildOf(_rightStationRoot)) continue;
+                    if (_rearStationRoot != null && m.transform.IsChildOf(_rearStationRoot)) continue;
                 }
                 count += 1;
             }
@@ -763,6 +967,33 @@ namespace Deadpress.Presentation
             {
                 _advanceBellPivot.localRotation = Quaternion.Euler(Mathf.Sin(_animClock * 3.0f) * 4f, 0f, 0f);
             }
+
+            // Right-station 3-lane Dispatch Manifold drop-down animation
+            if (_dispatchLanes != null)
+            {
+                float dBlend = 1f - Mathf.Exp(-9f * dt);
+                for (int i = 0; i < _dispatchLanes.Length; i++)
+                {
+                    DispatchLaneVisual lv = _dispatchLanes[i];
+                    if (lv == null || lv.root == null) continue;
+                    Vector3 dst = _dispatchBoardActive ? lv.dropLocalPos : lv.restLocalPos;
+                    lv.root.transform.localPosition = Vector3.Lerp(lv.root.transform.localPosition, dst, dBlend);
+                }
+            }
+
+            // Rear-station Breaker Override Knife-Switch pivot & pulse
+            if (_breakerOverridePivot != null)
+            {
+                _breakerOverrideCurrentAngle = Mathf.Lerp(_breakerOverrideCurrentAngle, _breakerOverrideTargetAngle, 1f - Mathf.Exp(-10f * dt));
+                _breakerOverridePivot.localRotation = Quaternion.Euler(_breakerOverrideCurrentAngle, 0f, 0f);
+            }
+            if (_breakerOverrideLight != null)
+            {
+                float target = _breakerOverrideTriggered
+                    ? 6.0f
+                    : (_breakerOverrideReady ? (5.2f + 2.2f * Mathf.Sin(_animClock * 6.0f)) : 0.6f);
+                _breakerOverrideLight.intensity = Mathf.Lerp(_breakerOverrideLight.intensity, target, 1f - Mathf.Exp(-8f * dt));
+            }
         }
 
         private void UpdateHandsAndGuillotine(float dt)
@@ -770,11 +1001,17 @@ namespace Deadpress.Presentation
             float blend = 1f - Mathf.Exp(-8.5f * dt);
 
             Vector3 targetGuillPos = _isGuillotineFocusActive ? GuillotineActivePos : GuillotineParkPos;
-            Quaternion targetGuillRot = _isGuillotineFocusActive ? Quaternion.identity : Quaternion.Euler(0f, 22f, 0f);
+            Quaternion targetGuillRot = _isGuillotineFocusActive ? Quaternion.identity : Quaternion.Euler(0f, 26f, 0f);
             if (_guillotineRoot != null)
             {
                 _guillotineRoot.localPosition = Vector3.Lerp(_guillotineRoot.localPosition, targetGuillPos, blend);
                 _guillotineRoot.localRotation = Quaternion.Slerp(_guillotineRoot.localRotation, targetGuillRot, blend);
+            }
+
+            if (_handRestFillLight != null)
+            {
+                float targetHandFill = _isGuillotineFocusActive ? HandRestFillGuillotineIntensity : HandRestFillIdleIntensity;
+                _handRestFillLight.intensity = Mathf.Lerp(_handRestFillLight.intensity, targetHandFill, 1f - Mathf.Exp(-8f * dt));
             }
 
             if (_guillotineBlade != null && !_isAnimating)
@@ -795,7 +1032,12 @@ namespace Deadpress.Presentation
                     _guillotineCurrentIntensity,
                     _guillotineTargetIntensity,
                     1f - Mathf.Exp(-8f * dt));
+                _guillotineCurrentRange = Mathf.Lerp(
+                    _guillotineCurrentRange,
+                    _guillotineTargetRange,
+                    1f - Mathf.Exp(-8f * dt));
                 _guillotineLight.intensity = _guillotineCurrentIntensity;
+                _guillotineLight.range = _guillotineCurrentRange;
             }
 
             float breathY = Mathf.Sin(_animClock * 1.9f) * 0.008f;
@@ -813,6 +1055,7 @@ namespace Deadpress.Presentation
                 _leftHand.currentRot = Quaternion.Slerp(_leftHand.currentRot, dstRot, blend);
                 _leftHand.root.localPosition = _leftHand.currentPos;
                 _leftHand.root.localRotation = _leftHand.currentRot;
+                UpdateHandFingerCurls(_leftHand, _isGuillotineFocusActive, blend);
             }
             if (_rightHand != null && _rightHand.root != null)
             {
@@ -826,21 +1069,43 @@ namespace Deadpress.Presentation
                 _rightHand.currentRot = Quaternion.Slerp(_rightHand.currentRot, dstRot, blend);
                 _rightHand.root.localPosition = _rightHand.currentPos;
                 _rightHand.root.localRotation = _rightHand.currentRot;
+                UpdateHandFingerCurls(_rightHand, _isGuillotineFocusActive, blend);
+            }
+        }
+
+        private static void UpdateHandFingerCurls(HandVisual hand, bool flatten, float blend)
+        {
+            if (hand == null || hand.digits == null) return;
+            for (int i = 0; i < hand.digits.Length; i++)
+            {
+                DigitVisual dv = hand.digits[i];
+                if (dv == null || dv.phalanxPivots == null || dv.currentCurls == null) continue;
+                for (int p = 0; p < dv.phalanxPivots.Length; p++)
+                {
+                    if (dv.phalanxPivots[p] == null) continue;
+                    float targetCurl = flatten
+                        ? (p == 0 ? 0f : 2f)
+                        : (dv.isThumb ? (p == 0 ? 14f : 18f) : (p == 0 ? 22f : (p == 1 ? 26f : 18f)));
+                    dv.currentCurls[p] = Mathf.Lerp(dv.currentCurls[p], targetCurl, blend);
+                    Vector3 e = dv.phalanxPivots[p].localEulerAngles;
+                    if (e.z > 180f) e.z -= 360f;
+                    dv.phalanxPivots[p].localRotation = Quaternion.Euler(dv.currentCurls[p], 0f, e.z);
+                }
             }
         }
 
         private void UpdateHeatAtmosphere(float dt)
         {
-            // Damped overhead lamp-shade swing (amplified at heat 0.34..0.55+)
+            // Damped overhead lamp-shade swing aligned to -7% hold-jam curve (0.27 -> 0.48 -> 0.79)
             float springK = 14.0f;
             float damp = 2.6f;
             float accel = -springK * _lampSwingAngle - damp * _lampSwingVelocity;
             _lampSwingVelocity += accel * dt;
             _lampSwingAngle += _lampSwingVelocity * dt;
 
-            if (_heatLevel01 >= 0.34f && Mathf.Abs(_lampSwingAngle) < 0.05f && Mathf.Abs(_lampSwingVelocity) < 0.05f)
+            if (_heatLevel01 >= 0.27f && Mathf.Abs(_lampSwingAngle) < 0.05f && Mathf.Abs(_lampSwingVelocity) < 0.05f)
             {
-                float gentleSway = Mathf.Sin(_animClock * 1.45f) * Mathf.Lerp(0.8f, 2.2f, Mathf.InverseLerp(0.34f, 0.86f, _heatLevel01));
+                float gentleSway = Mathf.Sin(_animClock * 1.45f) * Mathf.Lerp(0.8f, 2.2f, Mathf.InverseLerp(0.27f, 0.79f, _heatLevel01));
                 if (_overheadLampRoot != null)
                 {
                     _overheadLampRoot.localRotation = Quaternion.Euler(0f, 0f, gentleSway);
@@ -851,11 +1116,11 @@ namespace Deadpress.Presentation
                 _overheadLampRoot.localRotation = Quaternion.Euler(0f, 0f, _lampSwingAngle);
             }
 
-            // Tungsten filament flicker at heat >= 0.55
+            // Tungsten filament flicker at heat >= 0.48
             float flickerMul = 1f;
-            if (_heatLevel01 >= 0.55f)
+            if (_heatLevel01 >= 0.48f)
             {
-                float tHigh = Mathf.InverseLerp(0.55f, 0.86f, _heatLevel01);
+                float tHigh = Mathf.InverseLerp(0.48f, 0.79f, _heatLevel01);
                 float fWave = Mathf.Sin(_animClock * 23.0f) * Mathf.Sin(_animClock * 9.7f + 0.6f);
                 float dip = fWave > 0.58f ? Mathf.Lerp(0.18f, 0.42f, tHigh) : 0f;
                 flickerMul = 1f - dip;
@@ -863,7 +1128,7 @@ namespace Deadpress.Presentation
 
             if (_mainSpotLight != null)
             {
-                float heatBright = 1f + Mathf.InverseLerp(0.18f, 0.55f, _heatLevel01) * 0.14f;
+                float heatBright = 1f + Mathf.InverseLerp(0.11f, 0.48f, _heatLevel01) * 0.14f;
                 _mainSpotLight.intensity = MainSpotBaseIntensity * heatBright * flickerMul;
                 float swingX = (_overheadLampRoot != null ? _overheadLampRoot.localRotation.eulerAngles.z : 0f);
                 if (swingX > 180f) swingX -= 360f;
@@ -879,13 +1144,13 @@ namespace Deadpress.Presentation
                 _bulbEmissiveMat.SetColor(PropEmissionColor, em);
             }
 
-            // Pulsing under-chassis CensorRed rim light at heat >= 0.55
+            // Pulsing under-chassis CensorRed rim light at heat >= 0.48
             if (_underChassisRedLight != null)
             {
                 float targetRed = 0f;
-                if (_heatLevel01 >= 0.55f)
+                if (_heatLevel01 >= 0.48f)
                 {
-                    float tHigh = Mathf.InverseLerp(0.55f, 0.86f, _heatLevel01);
+                    float tHigh = Mathf.InverseLerp(0.48f, 0.79f, _heatLevel01);
                     float pulse = 0.5f + 0.5f * Mathf.Sin(_animClock * Mathf.Lerp(3.2f, 6.4f, tHigh));
                     targetRed = Mathf.Lerp(3.8f, 12.5f, tHigh) * (0.45f + 0.55f * pulse);
                 }
@@ -893,7 +1158,7 @@ namespace Deadpress.Presentation
             }
 
             // Molten lead crucible glow rises smoothly with heat
-            float emberBoost = Mathf.Lerp(1.0f, 1.65f, Mathf.InverseLerp(0.34f, 0.86f, _heatLevel01));
+            float emberBoost = Mathf.Lerp(1.0f, 1.65f, Mathf.InverseLerp(0.27f, 0.79f, _heatLevel01));
             float emberWave = 0.5f + 0.5f * Mathf.Sin(_animClock * 2.7f) + 0.25f * Mathf.Sin(_animClock * 6.3f + 1.1f);
             float emberNorm = Mathf.Clamp01(emberWave * 0.78f);
             if (_moltenInstanceMat != null)
@@ -923,6 +1188,8 @@ namespace Deadpress.Presentation
             _lampSwingVelocity = 0f;
             _rightHandReachOffset = Vector3.zero;
             _guillotineTargetIntensity = GuillotineIdleIntensity;
+            _guillotineTargetRange = GuillotineIdleRange;
+            _guillotineCurrentRange = GuillotineIdleRange;
             _leverBaseAngle = LeverIdleAngle;
             _leverCurrentAngle = LeverIdleAngle;
             _leverDragFactor = 1f;
@@ -933,18 +1200,28 @@ namespace Deadpress.Presentation
             _plungerSlamTimer = 0f;
             _canLockInEarly = false;
             _editionClearedReady = false;
+            _dispatchBoardActive = false;
             _cycleSelectActive = false;
+            _breakerOverrideReady = false;
+            _breakerOverrideTriggered = false;
+            _breakerOverrideCurrentAngle = -32f;
+            _breakerOverrideTargetAngle = -32f;
+            _selectedCrucibleColumn = 0;
             _hoveredDigit = null;
             _hoveredMarker = null;
 
             ClearBloodStains();
+            if (_lineHitFx != null)
+            {
+                _lineHitFx.ResetAllFx();
+            }
 
             if (_leverPivot != null) _leverPivot.localRotation = Quaternion.Euler(_leverCurrentAngle, 0f, 0f);
             if (_guillotineBlade != null) _guillotineBlade.localPosition = new Vector3(0f, BladeIdleY, 0f);
             if (_guillotineRoot != null)
             {
                 _guillotineRoot.localPosition = GuillotineParkPos;
-                _guillotineRoot.localRotation = Quaternion.Euler(0f, 22f, 0f);
+                _guillotineRoot.localRotation = Quaternion.Euler(0f, 26f, 0f);
             }
             if (_drums != null)
             {
@@ -1030,6 +1307,24 @@ namespace Deadpress.Presentation
             }
 
             UpdateFromSnapshot(snapshot);
+            SyncDispatchManifoldVisibility();
+            if (_dispatchLanes != null)
+            {
+                for (int i = 0; i < _dispatchLanes.Length; i++)
+                {
+                    DispatchLaneVisual lv = _dispatchLanes[i];
+                    if (lv != null && lv.root != null)
+                    {
+                        lv.root.transform.localPosition = _dispatchBoardActive ? lv.dropLocalPos : lv.restLocalPos;
+                    }
+                }
+            }
+            if (_handRestFillLight != null)
+            {
+                _handRestFillLight.intensity = snapshot.Phase == RunPhase.GuillotineChoice
+                    ? HandRestFillGuillotineIntensity
+                    : HandRestFillIdleIntensity;
+            }
 
             // Snap camera, guillotine frame, and hands immediately for deterministic sync/capture.
             if (snapshot.Phase == RunPhase.GuillotineChoice)
@@ -1078,6 +1373,7 @@ namespace Deadpress.Presentation
             _cycleSelectActive = snapshot.Phase == RunPhase.CycleSelect;
             _canLockInEarly = snapshot.CanLockInEarly;
             _editionClearedReady = snapshot.Phase == RunPhase.EditionCleared;
+            _dispatchBoardActive = snapshot.Phase == RunPhase.DispatchBoard;
 
             bool wantGuillFocus = snapshot.Phase == RunPhase.GuillotineChoice;
             if (wantGuillFocus != _isGuillotineFocusActive)
@@ -1145,7 +1441,7 @@ namespace Deadpress.Presentation
                     cv.targetAngle = held ? 24f : -18f;
                     Material pipMat = clampLocked
                         ? _pipLockedMat
-                        : (held ? ((snapshot.CurrentJamChance >= 0.34f || heldCount >= 3) ? _pipRedMat : _pipAmberMat) : _pipOffMat);
+                        : (held ? ((snapshot.CurrentJamChance >= 0.27f || heldCount >= 3) ? _pipRedMat : _pipAmberMat) : _pipOffMat);
                     if (cv.basePipRenderer != null) cv.basePipRenderer.sharedMaterial = pipMat;
                     if (cv.marqueePipRenderer != null) cv.marqueePipRenderer.sharedMaterial = pipMat;
                     if (cv.marker != null)
@@ -1176,9 +1472,11 @@ namespace Deadpress.Presentation
 
             RefreshGearNameplate(snapshot);
             RefreshDispatchNameplate(snapshot);
+            RefreshCenterProps(snapshot);
             RefreshHandDigitsAndColliders(snapshot.Digits, snapshot.Phase == RunPhase.GuillotineChoice);
             RefreshLeftStation(snapshot);
             RefreshRightStation(snapshot);
+            RefreshRearBreakerStation(snapshot);
 
             // Sync proof plates with active grafted die mask without interrupting spin
             if (!_isAnimating && _proofPlates != null)
@@ -1205,6 +1503,7 @@ namespace Deadpress.Presentation
                 || snapshot.Phase == RunPhase.Overtime
                 || snapshot.Phase == RunPhase.GameOver;
             _guillotineTargetIntensity = redAlert ? GuillotineFlareIntensity : GuillotineIdleIntensity;
+            _guillotineTargetRange = redAlert ? GuillotineFlareRange : GuillotineIdleRange;
         }
 
         public void PlayPullSequence(PullResult result, Action onComplete)
@@ -1322,11 +1621,13 @@ namespace Deadpress.Presentation
                     {
                         ClearHoveredDigitHighlight();
                         _hoveredDigit = dv;
-                        dv.renderer.sharedMaterial = GetBoostedCensorRedHoverMaterial(dv.woodcutKey);
+                        Material hoverMat = GetBoostedCensorRedHoverMaterial(dv.woodcutKey);
+                        ApplyDigitMaterial(dv, hoverMat);
                         if (_digitHoverLight != null)
                         {
-                            _digitHoverLight.transform.position = dv.renderer.transform.position + new Vector3(0f, 0.05f, -0.14f);
-                            _digitHoverLight.intensity = 6.5f;
+                            Vector3 hoverPos = dv.root != null ? dv.root.position : transform.position;
+                            _digitHoverLight.transform.position = hoverPos + new Vector3(0f, 0.08f, -0.14f);
+                            _digitHoverLight.intensity = DigitHoverLightIntensity;
                         }
                         if (_audio != null)
                         {
@@ -1355,15 +1656,31 @@ namespace Deadpress.Presentation
 
         private void ClearHoveredDigitHighlight()
         {
-            if (_hoveredDigit != null && _hoveredDigit.renderer != null && _textures != null)
+            if (_hoveredDigit != null && _textures != null)
             {
-                _hoveredDigit.renderer.sharedMaterial = _textures.GetWoodcutHandMaterial(_hoveredDigit.woodcutKey);
+                ApplyDigitMaterial(_hoveredDigit, _textures.GetWoodcutHandMaterial(_hoveredDigit.woodcutKey));
             }
             if (_digitHoverLight != null)
             {
                 _digitHoverLight.intensity = 0f;
             }
             _hoveredDigit = null;
+        }
+
+        private static void ApplyDigitMaterial(DigitVisual dv, Material mat)
+        {
+            if (dv == null || mat == null) return;
+            if (dv.intactRenderers != null)
+            {
+                for (int i = 0; i < dv.intactRenderers.Length; i++)
+                {
+                    if (dv.intactRenderers[i] != null) dv.intactRenderers[i].sharedMaterial = mat;
+                }
+            }
+            if (dv.stubOrProstheticRenderer != null)
+            {
+                dv.stubOrProstheticRenderer.sharedMaterial = mat;
+            }
         }
 
         private Material GetBoostedCensorRedHoverMaterial(string woodcutKey)
@@ -1400,6 +1717,10 @@ namespace Deadpress.Presentation
         {
             _isAnimating = true;
             ClearAllHighlights();
+            if (_lineHitFx != null)
+            {
+                _lineHitFx.ClearPullFx();
+            }
 
             // Trigger heat-amplified overhead lamp swing impulse
             _lampSwingVelocity += Mathf.Lerp(1.6f, 6.2f, _heatLevel01) * ((result.PullIndex & 1) == 0 ? 1f : -1f);
@@ -1546,20 +1867,60 @@ namespace Deadpress.Presentation
 
             if (result.PatternHits != null && result.PatternHits.Count > 0)
             {
+                int comboTier = Mathf.Max(1, result.ComboTier);
                 yield return new WaitForSeconds(0.10f);
                 for (int i = 0; i < result.PatternHits.Count; i++)
                 {
                     PatternHit hit = result.PatternHits[i];
                     ClearAllHighlights();
                     ShowPatternHitFrames(hit, false);
-                    if (_audio != null) _audio.PlayPatternChime(i);
-                    TriggerShake(0.016f + Mathf.Min(0.025f, i * 0.004f));
+                    if (_audio != null)
+                    {
+                        _audio.PlayPatternChime(i);
+                        _audio.PlayLineHitRuleSweep(i);
+                    }
+                    if (_lineHitFx != null && hit.Cells != null && hit.Cells.Count > 0)
+                    {
+                        Vector3[] centers = new Vector3[hit.Cells.Count];
+                        for (int cIdx = 0; cIdx < hit.Cells.Count; cIdx++)
+                        {
+                            GridCoord gc = hit.Cells[cIdx];
+                            centers[cIdx] = GetProofPlateWorldCenter(gc.Col, gc.Row);
+                        }
+                        _lineHitFx.TriggerPatternHitFx(hit, centers, i, comboTier, TriggerShake, AddLampSwingImpulse);
+                    }
+                    else
+                    {
+                        TriggerShake(0.016f + Mathf.Min(0.025f, i * 0.004f));
+                    }
 
                     float stepDuration = Mathf.Max(0.11f, 0.34f - i * 0.045f);
                     yield return StartCoroutine(PunchHitCellsRoutine(hit.Cells, stepDuration));
                 }
 
-                yield return new WaitForSeconds(0.24f);
+                if (comboTier >= 2)
+                {
+                    if (_lineHitFx != null)
+                    {
+                        _lineHitFx.TriggerComboEruption(
+                            comboTier,
+                            result.PatternHits.Count,
+                            result.ImpressionsEarned,
+                            (uint)(result.SeedStep + result.PullIndex * 17 + 1924),
+                            TriggerShake,
+                            AddLampSwingImpulse);
+                    }
+                    if (_audio != null)
+                    {
+                        _audio.PlayInkSplatter(comboTier);
+                        if (comboTier >= 4)
+                        {
+                            _audio.PlayPressHornChord();
+                        }
+                    }
+                }
+
+                yield return new WaitForSeconds(comboTier >= 3 ? 0.36f : 0.24f);
                 ClearAllHighlights();
             }
             else
@@ -1795,6 +2156,11 @@ namespace Deadpress.Presentation
             {
                 pos = RightDumbwaiterCameraPosition;
                 target = RightDumbwaiterCameraTarget;
+            }
+            else if (station == BunkerStation.RearBreakerPanel)
+            {
+                pos = RearBreakerCameraPosition;
+                target = RearBreakerCameraTarget;
             }
             else
             {
@@ -2037,14 +2403,45 @@ namespace Deadpress.Presentation
         private void SetSingleDigitVisual(HandSide side, int digitIndex, DigitStatus status, ProstheticKind prosthetic, bool enableCollider)
         {
             DigitVisual dv = GetDigitVisual(side, digitIndex);
-            if (dv == null || dv.renderer == null) return;
+            if (dv == null) return;
 
             dv.status = status;
             dv.prosthetic = prosthetic;
             dv.woodcutKey = ResolveWoodcutDigitKey(status, prosthetic);
+
+            bool intact = status == DigitStatus.Intact;
+            if (dv.intactGroup != null) dv.intactGroup.SetActive(intact);
+            if (dv.stubOrProstheticGo != null)
+            {
+                dv.stubOrProstheticGo.SetActive(!intact);
+                if (!intact && dv.stubOrProstheticFilter != null)
+                {
+                    PrinterHandMeshBuilder.HandMeshSet meshSet = side == HandSide.Left ? _leftHandMeshSet : _rightHandMeshSet;
+                    if (meshSet != null)
+                    {
+                        if (status == DigitStatus.BandagedStub)
+                        {
+                            dv.stubOrProstheticFilter.sharedMesh = meshSet.GauzeStumpMesh;
+                        }
+                        else if (prosthetic == ProstheticKind.IronKnuckleSplint)
+                        {
+                            dv.stubOrProstheticFilter.sharedMesh = meshSet.IronKnuckleSplintMesh;
+                        }
+                        else if (prosthetic == ProstheticKind.BloodNib)
+                        {
+                            dv.stubOrProstheticFilter.sharedMesh = meshSet.BloodNibMesh;
+                        }
+                        else
+                        {
+                            dv.stubOrProstheticFilter.sharedMesh = meshSet.BrassThimbleMesh;
+                        }
+                    }
+                }
+            }
+
             if (_hoveredDigit != dv)
             {
-                dv.renderer.sharedMaterial = _textures.GetWoodcutHandMaterial(dv.woodcutKey);
+                ApplyDigitMaterial(dv, _textures.GetWoodcutHandMaterial(dv.woodcutKey));
             }
             if (dv.collider != null)
             {
@@ -2139,6 +2536,99 @@ namespace Deadpress.Presentation
             }
         }
 
+        private void RefreshCenterProps(SliceSnapshot snap)
+        {
+            if (snap == null) return;
+
+            if (_centerSundrySlots != null)
+            {
+                int owned = snap.OwnedSundries != null ? snap.OwnedSundries.Count : 0;
+                for (int i = 0; i < _centerSundrySlots.Length; i++)
+                {
+                    SundrySlotVisual sv = _centerSundrySlots[i];
+                    if (sv == null) continue;
+                    bool hasItem = i < owned;
+                    if (sv.propAnchor != null) sv.propAnchor.gameObject.SetActive(hasItem);
+                    if (hasItem)
+                    {
+                        SundryDef def = snap.OwnedSundries[i];
+                        Mesh propMesh;
+                        if (_sundryPropMeshes.TryGetValue(def.Key, out propMesh) && sv.propFilter != null)
+                        {
+                            sv.propFilter.sharedMesh = propMesh;
+                        }
+                        if (sv.propRenderer != null && _textures != null)
+                        {
+                            sv.propRenderer.sharedMaterial = _textures.GetSundryMaterial(def.Key);
+                        }
+                        if (sv.statusPip != null) sv.statusPip.sharedMaterial = _pipAmberMat;
+                        if (sv.label != null)
+                        {
+                            sv.label.text = ShortSundryName(def.Id);
+                            sv.label.color = DeadpressPalette.LampHot;
+                        }
+                        if (sv.marker != null)
+                        {
+                            sv.marker.sundryId = def.Id;
+                            sv.marker.itemId = def.Key;
+                            sv.marker.hoverTitle = def.Name.ToUpperInvariant();
+                            sv.marker.hoverDetail = "CLICK TO USE -- " + def.Description;
+                        }
+                    }
+                    else
+                    {
+                        if (sv.statusPip != null) sv.statusPip.sharedMaterial = _pipOffMat;
+                        if (sv.label != null)
+                        {
+                            sv.label.text = "SLOT " + (i + 1);
+                            sv.label.color = DeadpressPalette.AgedNewsprint;
+                        }
+                        if (sv.marker != null)
+                        {
+                            sv.marker.itemId = string.Empty;
+                            sv.marker.hoverTitle = "SUNDRIES TRAY " + (i + 1);
+                            sv.marker.hoverDetail = "EMPTY -- REQUISITION SUNDRIES AT DUMBWAITER [E]";
+                        }
+                    }
+                }
+            }
+
+            if (_tickerTapeLabel != null)
+            {
+                if (!string.IsNullOrEmpty(snap.LastTickerLine))
+                {
+                    _tickerTapeLabel.text = snap.LastTickerLine.ToUpperInvariant();
+                    _tickerTapeLabel.color = DeadpressPalette.LampHot;
+                }
+                else if (snap.ActiveSlugs != null && snap.ActiveSlugs.Count > 0)
+                {
+                    _tickerTapeLabel.text = "SLUG ACTIVE: " + snap.ActiveSlugs[0].Name.ToUpperInvariant() + " -- STANDBY";
+                    _tickerTapeLabel.color = DeadpressPalette.AgedNewsprint;
+                }
+                else
+                {
+                    _tickerTapeLabel.text = "TICKER WIRE CLEAR  --  " + snap.ActTitle.ToUpperInvariant();
+                    _tickerTapeLabel.color = DeadpressPalette.AgedNewsprint;
+                }
+            }
+        }
+
+        private static string ShortSundryName(SundryId id)
+        {
+            switch (id)
+            {
+                case SundryId.KeroseneFlask: return "FLASK";
+                case SundryId.BenzineRag: return "RAG";
+                case SundryId.LeadRation: return "RATION";
+                case SundryId.BoneBurnisher: return "BURNISH";
+                case SundryId.SmuggledRagPaper: return "PAPER";
+                case SundryId.PneumaticBribe: return "BRIBE";
+                case SundryId.BloodTallowTaper: return "TAPER";
+                case SundryId.RosinChalk: return "CHALK";
+                default: return "ITEM";
+            }
+        }
+
         private void RefreshLeftStation(SliceSnapshot snap)
         {
             if (snap == null) return;
@@ -2159,7 +2649,7 @@ namespace Deadpress.Presentation
                     bool selected = string.Equals(def.Id, _selectedUnassignedDieId, StringComparison.OrdinalIgnoreCase);
                     dv.faceRenderer.sharedMaterial = _textures.GetTypeDieFaceplateMaterial(ArchetypeToKey(def.Archetype));
                     dv.selectPip.sharedMaterial = selected ? _pipAmberMat : _pipOffMat;
-                    dv.label.text = def.Name.ToUpperInvariant();
+                    dv.label.text = FormatCompactDieRackLabel(def.Name);
                     dv.label.color = selected ? DeadpressPalette.LampHot : DeadpressPalette.AgedNewsprint;
                     dv.marker.itemId = def.Id;
                     dv.marker.hoverTitle = def.Name.ToUpperInvariant() + " [" + ArchetypeShortTag(def.Archetype) + "]";
@@ -2167,7 +2657,7 @@ namespace Deadpress.Presentation
                 }
             }
 
-            // 5 Brass Drum Grafting Sockets
+            // 5 Brass Drum Grafting Sockets (with dual 2/2 count & blessings)
             if (_drumSockets != null)
             {
                 for (int col = 0; col < _drumSockets.Length; col++)
@@ -2175,26 +2665,75 @@ namespace Deadpress.Presentation
                     DrumSocketVisual sv = _drumSockets[col];
                     if (sv == null) continue;
                     int count = 0;
+                    int dualCount = 0;
+                    bool hasSingleEtched = false;
                     string topName = "EMPTY";
                     if (snap.GraftedDies != null)
                     {
                         for (int g = 0; g < snap.GraftedDies.Count; g++)
                         {
-                            if (snap.GraftedDies[g].Col == col)
+                            GraftedDieSlot gd = snap.GraftedDies[g];
+                            if (gd.Col == col)
                             {
                                 count += 1;
-                                topName = snap.GraftedDies[g].Name;
+                                topName = gd.Name;
+                                if (gd.IsDualEtched) dualCount += 1;
+                                else hasSingleEtched = true;
                             }
                         }
                     }
+                    ColumnBlessingKind blessing = (snap.ColumnBlessings != null && col < snap.ColumnBlessings.Count)
+                        ? snap.ColumnBlessings[col]
+                        : ColumnBlessingKind.None;
+                    string blessTag = blessing == ColumnBlessingKind.BaseValuePlusOne
+                        ? " +1V"
+                        : (blessing == ColumnBlessingKind.HoldHeatMinusFour ? " -4J" : string.Empty);
+
                     bool readyToGraft = !string.IsNullOrEmpty(_selectedUnassignedDieId);
-                    sv.rimPip.sharedMaterial = readyToGraft ? _pipAmberMat : (count > 0 ? _pipLockedMat : _pipOffMat);
-                    sv.label.text = "DRUM " + RomanCols[col] + "\n<color=" + HexAgedNewsprint + ">" + count + " GRAFTED</color>";
-                    sv.label.color = DeadpressPalette.LampHot;
-                    sv.marker.hoverTitle = "DRUM " + RomanCols[col] + " (" + count + "/12 SLOTS)";
+                    bool isSelCol = col == _selectedCrucibleColumn;
+                    sv.rimPip.sharedMaterial = readyToGraft ? _pipAmberMat : (isSelCol && count > 0 ? _pipAmberMat : (count > 0 ? _pipLockedMat : _pipOffMat));
+                    sv.label.text = "DRUM " + RomanCols[col] + blessTag + "\n<color=" + HexAgedNewsprint + ">"
+                        + count + " G | " + dualCount + " 2/2</color>";
+                    sv.label.color = isSelCol ? DeadpressPalette.TungstenAmber : DeadpressPalette.LampHot;
+                    sv.marker.hoverTitle = "DRUM " + RomanCols[col] + " (" + count + "/12, " + dualCount + " DUAL 2/2)";
                     sv.marker.hoverDetail = readyToGraft
                         ? "CLICK TO GRAFT SELECTED DIE ONTO DRUM " + RomanCols[col]
-                        : (count > 0 ? "TOP DIE: " + topName : "BUY & SELECT A TYPE-DIE TO GRAFT");
+                        : (count > 0 ? "TOP DIE: " + topName + blessTag : "BUY & SELECT A TYPE-DIE TO GRAFT");
+
+                    if (_dualGraftButtons != null && col < _dualGraftButtons.Length && _dualGraftButtons[col] != null)
+                    {
+                        DualGraftButtonVisual db = _dualGraftButtons[col];
+                        bool canDual = readyToGraft && hasSingleEtched && (snap.FreeCrucibleActionArmed || snap.BrassStamps >= PressConstants.CrucibleGraftStampCost);
+                        db.statusPip.sharedMaterial = canDual ? _pipAmberMat : (dualCount > 0 ? _pipLockedMat : _pipOffMat);
+                        db.label.color = canDual ? DeadpressPalette.LampHot : DeadpressPalette.AgedNewsprint;
+                        db.marker.hoverTitle = "2/2 ETCH -- DRUM " + RomanCols[col];
+                        db.marker.hoverDetail = canDual
+                            ? "CLICK TO DUAL-ETCH SELECTED DIE (1 ST OR RATION)"
+                            : (hasSingleEtched ? "SELECT AN UNASSIGNED DIE FIRST" : "GRAFT A BASE DIE ON DRUM " + RomanCols[col] + " FIRST");
+                    }
+                }
+            }
+
+            if (_blessingButtons != null)
+            {
+                bool hasDie = !string.IsNullOrEmpty(_selectedUnassignedDieId);
+                bool canAfford = hasDie && (snap.FreeCrucibleActionArmed || snap.BrassStamps >= PressConstants.CrucibleGraftStampCost);
+                ColumnBlessingKind curBless = (snap.ColumnBlessings != null && _selectedCrucibleColumn < snap.ColumnBlessings.Count)
+                    ? snap.ColumnBlessings[_selectedCrucibleColumn]
+                    : ColumnBlessingKind.None;
+                for (int i = 0; i < _blessingButtons.Length; i++)
+                {
+                    ColumnBlessingButtonVisual bv = _blessingButtons[i];
+                    if (bv == null) continue;
+                    bool activeBless = curBless == bv.kind;
+                    bv.statusPip.sharedMaterial = canAfford ? _pipAmberMat : (activeBless ? _pipLockedMat : _pipOffMat);
+                    bv.label.color = canAfford ? DeadpressPalette.LampHot : DeadpressPalette.AgedNewsprint;
+                    bv.marker.hoverTitle = bv.kind == ColumnBlessingKind.BaseValuePlusOne
+                        ? "BLESSING: +1 GLYPH VAL (DRUM " + RomanCols[_selectedCrucibleColumn] + ")"
+                        : "BLESSING: -4% HOLD HEAT (DRUM " + RomanCols[_selectedCrucibleColumn] + ")";
+                    bv.marker.hoverDetail = canAfford
+                        ? "CLICK TO SMELT SELECTED DIE INTO DRUM " + RomanCols[_selectedCrucibleColumn]
+                        : "SELECT AN UNASSIGNED DIE + CLICK A DRUM FIRST";
                 }
             }
 
@@ -2307,7 +2846,7 @@ namespace Deadpress.Presentation
                 }
             }
 
-            // 3 Rolled Type-Die Slugs
+            // 4 Rolled Type-Die Slugs
             if (_shopTypeDies != null && snap.TypeDieOffers != null)
             {
                 for (int i = 0; i < _shopTypeDies.Length; i++)
@@ -2331,6 +2870,78 @@ namespace Deadpress.Presentation
                 }
             }
 
+            // 3 Sundry Requisition Slots
+            if (_shopSundries != null)
+            {
+                int offerCount = snap.SundryOffers != null ? snap.SundryOffers.Count : 0;
+                for (int i = 0; i < _shopSundries.Length; i++)
+                {
+                    ShopSundryVisual sv = _shopSundries[i];
+                    if (sv == null || sv.root == null) continue;
+                    bool active = i < offerCount;
+                    sv.root.SetActive(active);
+                    if (!active) continue;
+
+                    SundryOffer offer = snap.SundryOffers[i];
+                    bool canBuy = !offer.Purchased && offer.CanAfford && !shopLocked;
+                    sv.marker.sundryId = offer.Id;
+                    sv.marker.itemId = offer.Key;
+                    Mesh propMesh;
+                    if (_sundryPropMeshes.TryGetValue(offer.Key, out propMesh) && sv.propFilter != null)
+                    {
+                        sv.propFilter.sharedMesh = propMesh;
+                    }
+                    if (sv.propRenderer != null && _textures != null)
+                    {
+                        sv.propRenderer.sharedMaterial = _textures.GetSundryMaterial(offer.Key);
+                    }
+                    sv.statusPip.sharedMaterial = offer.Purchased ? _pipOffMat : (canBuy ? _pipAmberMat : _pipLockedMat);
+                    string tag = offer.Purchased ? "BOUGHT" : (shopLocked ? "LOCKED" : offer.StampCost + " ST");
+                    sv.label.text = ShortSundryName(offer.Id) + "\n" + tag;
+                    sv.label.color = canBuy ? DeadpressPalette.LampHot : DeadpressPalette.AgedNewsprint;
+                    sv.marker.hoverTitle = offer.Name.ToUpperInvariant() + " (" + tag + ")";
+                    sv.marker.hoverDetail = shopLocked ? "LEFT HAND UNUSABLE" : offer.Description;
+                }
+            }
+
+            // 3-Lane Brass Pneumatic Dispatch Manifold (hidden unless DispatchBoard is active)
+            bool dispatchMode = snap.Phase == RunPhase.DispatchBoard
+                && snap.DispatchOffers != null
+                && snap.DispatchOffers.Count > 0;
+            _dispatchBoardActive = dispatchMode;
+            SyncDispatchManifoldVisibility();
+            if (_dispatchLanes != null)
+            {
+                for (int i = 0; i < _dispatchLanes.Length; i++)
+                {
+                    DispatchLaneVisual lv = _dispatchLanes[i];
+                    if (lv == null || lv.root == null) continue;
+                    bool hasOffer = dispatchMode && i < snap.DispatchOffers.Count;
+                    lv.root.SetActive(hasOffer);
+                    if (hasOffer)
+                    {
+                        DispatchNodeOffer offer = snap.DispatchOffers[i];
+                        bool isCipher = offer.GrantsArchiveFuse;
+                        lv.marker.itemId = offer.NodeId;
+                        lv.statusPip.sharedMaterial = isCipher ? _pipRedMat : _pipAmberMat;
+                        string titleHex = isCipher ? HexCensorRed : HexTungstenAmber;
+                        string header = isCipher ? "<color=" + HexCensorRed + ">[ARCHIVE CIPHER]</color>\n" : string.Empty;
+                        lv.label.text = header
+                            + "<color=" + titleHex + ">" + offer.Title.ToUpperInvariant() + "</color>\n"
+                            + "<color=" + HexAgedNewsprint + ">" + offer.RewardSummary.ToUpperInvariant() + "</color>";
+                        lv.label.color = DeadpressPalette.LampHot;
+                        lv.marker.hoverTitle = (isCipher ? "[ARCHIVE CIPHER] " : "") + offer.Title.ToUpperInvariant();
+                        lv.marker.hoverDetail = "CLICK TO DISPATCH -- " + offer.RewardSummary;
+                    }
+                    else
+                    {
+                        lv.marker.itemId = string.Empty;
+                        lv.statusPip.sharedMaterial = _pipOffMat;
+                        lv.label.text = string.Empty;
+                    }
+                }
+            }
+
             // Next Edition Bell/Lever
             if (_advanceBeaconPip != null && _advanceNameplate != null && _advanceMarker != null)
             {
@@ -2341,6 +2952,108 @@ namespace Deadpress.Presentation
                 _advanceMarker.hoverDetail = _editionClearedReady
                     ? "CLICK TO SEAL EDITION & ADVANCE"
                     : "CLEAR EDITION QUOTA TO RING DISPATCH";
+            }
+        }
+
+        private void RefreshRearBreakerStation(SliceSnapshot snap)
+        {
+            if (snap == null || _rearStationRoot == null) return;
+
+            BreakerPuzzleState bs = snap.BreakerState;
+            int recovered = bs != null ? bs.FusesRecovered : 0;
+            int req = bs != null ? bs.TotalFusesRequired : PressConstants.TotalFusesForEscape;
+            int slottedCount = (bs != null && bs.SlottedOrder != null) ? bs.SlottedOrder.Count : 0;
+            _breakerOverrideReady = bs != null && bs.OverrideReady;
+            _breakerOverrideTriggered = bs != null && bs.OverrideTriggered;
+            _breakerOverrideTargetAngle = _breakerOverrideTriggered ? 36f : (_breakerOverrideReady ? -6f : -32f);
+
+            if (_breakerFuses != null)
+            {
+                for (int i = 0; i < _breakerFuses.Length; i++)
+                {
+                    BreakerFuseVisual fv = _breakerFuses[i];
+                    if (fv == null) continue;
+                    bool slotted = bs != null && bs.SlottedFuses != null && i < bs.SlottedFuses.Count && bs.SlottedFuses[i];
+                    bool canSlot = !slotted && slottedCount < recovered && !_breakerOverrideTriggered;
+                    if (fv.seatedFuseGo != null) fv.seatedFuseGo.SetActive(slotted);
+                    fv.statusPip.sharedMaterial = slotted ? _pipAmberMat : (canSlot ? _pipRedMat : _pipOffMat);
+                    fv.label.text = "FUSE " + RomanCols[i] + "\n" + (slotted ? "SEATED" : (canSlot ? "READY" : "OPEN"));
+                    fv.label.color = slotted ? DeadpressPalette.LampHot : (canSlot ? DeadpressPalette.CensorRed : DeadpressPalette.AgedNewsprint);
+                    fv.marker.hoverTitle = "ARCHIVE FUSE " + RomanCols[i];
+                    fv.marker.hoverDetail = slotted
+                        ? "SEATED IN BREAKER SOCKET"
+                        : (canSlot ? "CLICK TO SEAT RECOVERED ARCHIVE CIPHER" : "RECOVER CIPHER VIA DISPATCH [E]");
+                }
+            }
+
+            if (_breakerOverridePip != null)
+            {
+                _breakerOverridePip.sharedMaterial = _breakerOverrideTriggered
+                    ? _pipAmberMat
+                    : (_breakerOverrideReady ? _pipRedMat : _pipOffMat);
+            }
+            if (_breakerOverrideLabel != null)
+            {
+                _breakerOverrideLabel.text = _breakerOverrideTriggered
+                    ? "OVERRIDE\nENGAGED"
+                    : (_breakerOverrideReady ? "OVERRIDE\nARMED!" : "OVERRIDE\nLOCKED");
+                _breakerOverrideLabel.color = (_breakerOverrideReady || _breakerOverrideTriggered)
+                    ? DeadpressPalette.LampHot
+                    : DeadpressPalette.AgedNewsprint;
+            }
+            if (_breakerOverrideMarker != null)
+            {
+                _breakerOverrideMarker.hoverTitle = "MASTER OVERRIDE SWITCH";
+                _breakerOverrideMarker.hoverDetail = _breakerOverrideTriggered
+                    ? "TRUE ENDING TRANSMITTED"
+                    : (_breakerOverrideReady ? "CLICK TO TRIGGER UNREDACTED EDITION!" : "SEAT 3/3 ARCHIVE FUSES TO ARM");
+            }
+            if (_breakerStatusLabel != null)
+            {
+                string lockNote = (bs != null && bs.SequenceCorrect && slottedCount >= req)
+                    ? "\nCLEAN CIPHER LOCK"
+                    : string.Empty;
+                _breakerStatusLabel.text = "FUSES: " + recovered + "/" + req + " FOUND | " + slottedCount + "/" + req + " SEATED" + lockNote;
+            }
+
+            if (_loadoutPlaques != null)
+            {
+                bool canChangeLoadout = snap.Phase == RunPhase.Title
+                    || (snap.Phase == RunPhase.CycleSelect && snap.TotalPullsThisRun == 0 && snap.EditionNumber == 1 && snap.CycleNumber == 1);
+                for (int i = 0; i < _loadoutPlaques.Length; i++)
+                {
+                    LoadoutPlaqueVisual lv = _loadoutPlaques[i];
+                    if (lv == null) continue;
+                    bool active = snap.SelectedLoadout == lv.loadoutId;
+                    lv.statusPip.sharedMaterial = active ? _pipAmberMat : _loadoutLensOffMat;
+                    if (lv.frameRenderer != null)
+                    {
+                        lv.frameRenderer.sharedMaterial = active ? _frameAmberMat : _textures.DarkBrassMaterial;
+                    }
+                    lv.label.color = active ? DeadpressPalette.LampHot : DeadpressPalette.AgedNewsprint;
+                    ShiftLoadoutDef def = CampaignCatalog.GetShiftLoadout(lv.loadoutId);
+                    lv.marker.hoverTitle = def.Name.ToUpperInvariant() + (active ? " [ACTIVE]" : "");
+                    lv.marker.hoverDetail = canChangeLoadout
+                        ? "CLICK TO EQUIP -- " + def.Description
+                        : "LOCKED AFTER FIRST PULL -- " + def.Description;
+                }
+            }
+
+            bool endlessReady = snap.Phase == RunPhase.Victory || snap.Phase == RunPhase.TrueVictory;
+            if (_endlessLeverPip != null)
+            {
+                _endlessLeverPip.sharedMaterial = snap.IsEndlessOvertime
+                    ? _pipAmberMat
+                    : (endlessReady ? _pipRedMat : _loadoutLensOffMat);
+            }
+            if (_endlessLeverLabel != null)
+            {
+                _endlessLeverLabel.text = snap.IsEndlessOvertime
+                    ? "ENDLESS\nACTIVE"
+                    : (endlessReady ? "ENDLESS\nENGAGE" : "ENDLESS\nSTANDBY");
+                _endlessLeverLabel.color = (snap.IsEndlessOvertime || endlessReady)
+                    ? DeadpressPalette.LampHot
+                    : DeadpressPalette.AgedNewsprint;
             }
         }
 
@@ -2418,18 +3131,66 @@ namespace Deadpress.Presentation
         {
             if (hand == null) return 0;
             int count = 0;
+            if (hand.sleeveRenderer != null && hand.sleeveRenderer.shadowCastingMode == ShadowCastingMode.On) count += 1;
+            if (hand.cuffRenderer != null && hand.cuffRenderer.shadowCastingMode == ShadowCastingMode.On) count += 1;
             if (hand.palmRenderer != null && hand.palmRenderer.shadowCastingMode == ShadowCastingMode.On) count += 1;
             if (hand.digits != null)
             {
                 for (int i = 0; i < hand.digits.Length; i++)
                 {
-                    if (hand.digits[i] != null && hand.digits[i].renderer != null && hand.digits[i].renderer.shadowCastingMode == ShadowCastingMode.On)
+                    DigitVisual dv = hand.digits[i];
+                    if (dv == null) continue;
+                    if (dv.intactGroup != null && dv.intactGroup.activeSelf && dv.intactRenderers != null)
+                    {
+                        for (int r = 0; r < dv.intactRenderers.Length; r++)
+                        {
+                            if (dv.intactRenderers[r] != null && dv.intactRenderers[r].shadowCastingMode == ShadowCastingMode.On)
+                            {
+                                count += 1;
+                            }
+                        }
+                    }
+                    else if (dv.stubOrProstheticGo != null && dv.stubOrProstheticGo.activeSelf
+                        && dv.stubOrProstheticRenderer != null && dv.stubOrProstheticRenderer.shadowCastingMode == ShadowCastingMode.On)
                     {
                         count += 1;
                     }
                 }
             }
             return count;
+        }
+
+        private static int CountSculptedHandMeshes(HandVisual hand)
+        {
+            if (hand == null || hand.root == null) return 0;
+            MeshFilter[] mfs = hand.root.GetComponentsInChildren<MeshFilter>(false);
+            int count = 0;
+            for (int i = 0; i < mfs.Length; i++)
+            {
+                if (mfs[i] != null && mfs[i].sharedMesh != null) count += 1;
+            }
+            return count;
+        }
+
+        private void BuildSharedIndicatorMeshes()
+        {
+            _lensBezelMesh = CreateCylinderMesh(0.056f, 0.022f, 12);
+            _lensDomeMesh = CreateDomeMesh(0.044f, 0.032f, 12);
+        }
+
+        private void PrebuildSundryPropMeshes()
+        {
+            IReadOnlyList<string> keys = ProceduralNoirTextures.SundryKeys;
+            for (int i = 0; i < keys.Count; i++)
+            {
+                string key = keys[i];
+                if (!_sundryPropMeshes.ContainsKey(key))
+                {
+                    Mesh m = PrinterHandMeshBuilder.BuildSundryPropMesh(key);
+                    _sundryPropMeshes[key] = m;
+                    _ownedMeshes.Add(m);
+                }
+            }
         }
 
         private void CreateAuxiliaryMaterials()
@@ -2441,6 +3202,7 @@ namespace Deadpress.Presentation
             }
 
             _pipOffMat = CreateSolidEmissiveMaterial(litShader, "MAT_PipOff", DeadpressPalette.CharcoalIron, DeadpressPalette.BunkerVoid, 0f, 0.25f, 0.35f);
+            _loadoutLensOffMat = CreateSolidEmissiveMaterial(litShader, "MAT_LoadoutLensOff", DeadpressPalette.DarkBrass, DeadpressPalette.BunkerVoid, 0f, 0.52f, 0.68f);
             _pipAmberMat = CreateSolidEmissiveMaterial(litShader, "MAT_PipAmber", DeadpressPalette.TarnishedBrass, DeadpressPalette.TungstenAmber, 0.95f, 0.65f, 0.55f);
             _pipRedMat = CreateSolidEmissiveMaterial(litShader, "MAT_PipRed", DeadpressPalette.CensorRed, DeadpressPalette.CensorRed, 1.05f, 0.45f, 0.55f);
             _pipLockedMat = CreateSolidEmissiveMaterial(litShader, "MAT_PipLocked", DeadpressPalette.BloodInk, DeadpressPalette.BloodInk, 0.50f, 0.1f, 0.3f);
@@ -2530,10 +3292,10 @@ namespace Deadpress.Presentation
             _guillotineLight = AddPointLight(
                 "GuillotineLight",
                 _rigRoot,
-                new Vector3(-1.45f, 1.44f, -0.25f),
+                new Vector3(-3.35f, 1.38f, -0.28f),
                 DeadpressPalette.CensorRed,
                 GuillotineIdleIntensity,
-                4.8f);
+                GuillotineIdleRange);
 
             _bayFillLight = AddPointLight(
                 "PressBayGlyphFill",
@@ -2646,11 +3408,12 @@ namespace Deadpress.Presentation
             AddBox("DeskLegLeft", env, new Vector3(-3.3f, -1.1f, -1.4f), new Vector3(0.32f, 1.8f, 0.32f), _textures.PittedIronMaterial);
             AddBox("DeskLegRight", env, new Vector3(3.3f, -1.1f, -1.4f), new Vector3(0.32f, 1.8f, 0.32f), _textures.PittedIronMaterial);
 
-            // Widened bunker enclosure (zero blocking walls in front of left/right cameras)
+            // Widened bunker enclosure (full 4-wall coverage, zero blocking walls in front of cameras)
             AddBox("RearWall", env, new Vector3(0f, 2.65f, 3.25f), new Vector3(21.0f, 6.4f, 0.36f), _textures.PittedIronMaterial);
-            AddBox("OuterLeftWall", env, new Vector3(-10.2f, 2.65f, 0.80f), new Vector3(0.36f, 6.4f, 7.6f), _textures.PittedIronMaterial);
-            AddBox("OuterRightWall", env, new Vector3(10.2f, 2.65f, 0.80f), new Vector3(0.36f, 6.4f, 7.6f), _textures.PittedIronMaterial);
-            AddBox("CeilingSlab", env, new Vector3(0f, 4.95f, 0.8f), new Vector3(21.5f, 0.35f, 7.6f), _textures.CharcoalIronMaterial);
+            AddBox("OuterLeftWall", env, new Vector3(-10.2f, 2.65f, -2.10f), new Vector3(0.36f, 6.4f, 14.2f), _textures.PittedIronMaterial);
+            AddBox("OuterRightWall", env, new Vector3(10.2f, 2.65f, -2.10f), new Vector3(0.36f, 6.4f, 14.2f), _textures.PittedIronMaterial);
+            AddBox("CeilingSlab", env, new Vector3(0f, 4.95f, -2.10f), new Vector3(21.5f, 0.35f, 14.2f), _textures.CharcoalIronMaterial);
+            AddBox("BunkerFloorSlab", env, new Vector3(0f, -1.95f, -2.10f), new Vector3(21.5f, 0.30f, 14.2f), _textures.CharcoalIronMaterial);
 
             // Subtle dark CharcoalIron wing baffles flanking CenterPress to block peripheral station bleed
             AddBox("WingBaffleLeft", env, new Vector3(-2.85f, 1.85f, 1.10f), new Vector3(0.22f, 4.20f, 2.90f), _textures.CharcoalIronMaterial);
@@ -2886,8 +3649,8 @@ namespace Deadpress.Presentation
 
                 AddBox("LeverStem", pivot, new Vector3(0f, 0.10f, 0f), new Vector3(0.08f, 0.20f, 0.05f), _textures.TarnishedBrassMaterial);
                 MeshRenderer cap = AddBox("LeverCap", pivot, new Vector3(0f, 0.20f, 0f), new Vector3(0.18f, 0.07f, 0.09f), _textures.DarkBrassMaterial);
-                MeshRenderer basePip = AddBox("BasePip", housing.transform, new Vector3(0f, 0.08f, -0.13f), new Vector3(0.14f, 0.045f, 0.035f), _pipOffMat);
-                MeshRenderer marqueePip = AddBox("MarqueePip_" + col, clampGroup, new Vector3(colX, 2.22f, 0.12f), new Vector3(0.24f, 0.085f, 0.04f), _pipOffMat);
+                MeshRenderer basePip = AddDomedIndicatorLens("BasePip", housing.transform, new Vector3(0f, 0.08f, -0.135f), new Vector3(-90f, 0f, 0f), 0.72f, _pipOffMat);
+                MeshRenderer marqueePip = AddDomedIndicatorLens("MarqueePip_" + col, clampGroup, new Vector3(colX, 2.22f, 0.125f), new Vector3(-90f, 0f, 0f), 0.96f, _pipOffMat);
 
                 _clamps[col] = new ClampVisual
                 {
@@ -2909,7 +3672,7 @@ namespace Deadpress.Presentation
 
             AddBox("GearBox", gearRoot, new Vector3(0f, 0f, 0f), new Vector3(0.24f, 0.34f, 0.26f), _textures.CharcoalIronMaterial);
             AddBox("GearPlate", gearRoot, new Vector3(0f, 0.18f, -0.12f), new Vector3(0.32f, 0.08f, 0.06f), _textures.TarnishedBrassMaterial);
-            _gearBeaconPip = AddBox("GearBeaconPip", gearRoot, new Vector3(0f, -0.12f, -0.14f), new Vector3(0.14f, 0.045f, 0.035f), _pipOffMat);
+            _gearBeaconPip = AddDomedIndicatorLens("GearBeaconPip", gearRoot, new Vector3(0f, -0.12f, -0.14f), new Vector3(-90f, 0f, 0f), 0.72f, _pipOffMat);
 
             _gearLeverPivot = NewGroup("GearLeverPivot", gearRoot);
             _gearLeverPivot.localPosition = new Vector3(0f, 0.06f, -0.10f);
@@ -2975,6 +3738,109 @@ namespace Deadpress.Presentation
             _dispatchMarker.hoverDetail = "HIT PROOF TARGET WITH 1+ PULL LEFT TO ARM";
         }
 
+        private void BuildCenterSundriesTray()
+        {
+            Transform trayRoot = NewGroup("CenterSundriesTray", _rigRoot);
+            trayRoot.localPosition = new Vector3(-1.90f, 0.04f, -0.44f);
+            trayRoot.localRotation = Quaternion.Euler(0f, 18f, 0f);
+
+            AddBox("TrayPedestal", trayRoot, new Vector3(0f, -0.02f, 0f), new Vector3(0.96f, 0.06f, 0.40f), _textures.CharcoalIronMaterial);
+            AddBox("TrayBase", trayRoot, new Vector3(0f, 0.03f, 0f), new Vector3(0.98f, 0.06f, 0.42f), _textures.StainedOakMaterial);
+            AddBox("TrayRimFront", trayRoot, new Vector3(0f, 0.065f, -0.20f), new Vector3(1.00f, 0.04f, 0.03f), _textures.TarnishedBrassMaterial);
+            AddBox("TrayRimBack", trayRoot, new Vector3(0f, 0.065f, 0.20f), new Vector3(1.00f, 0.04f, 0.03f), _textures.TarnishedBrassMaterial);
+            AddBox("TrayRimL", trayRoot, new Vector3(-0.49f, 0.065f, 0f), new Vector3(0.03f, 0.04f, 0.42f), _textures.TarnishedBrassMaterial);
+            AddBox("TrayRimR", trayRoot, new Vector3(0.49f, 0.065f, 0f), new Vector3(0.03f, 0.04f, 0.42f), _textures.TarnishedBrassMaterial);
+
+            AddPointLight("SundryTrayWarmLight", trayRoot, new Vector3(0f, 0.72f, -0.26f), DeadpressPalette.LampHot, 2.8f, 2.2f);
+            AddFramedWorldLabel(
+                "SundryTrayTitle",
+                trayRoot,
+                new Vector3(0f, 0.34f, 0.22f),
+                Vector3.zero,
+                new Vector2(0.84f, 0.14f),
+                "SUNDRIES TRAY",
+                0.44f,
+                DeadpressPalette.LampHot,
+                0.008f);
+
+            _centerSundrySlots = new SundrySlotVisual[PressConstants.MaxSundrySlots];
+            Mesh fallbackMesh = null;
+            _sundryPropMeshes.TryGetValue(WoodcutPrintArt.SundryKeroseneFlask, out fallbackMesh);
+
+            for (int i = 0; i < PressConstants.MaxSundrySlots; i++)
+            {
+                float sx = -0.30f + i * 0.30f;
+                GameObject slotGo = new GameObject("SundrySlot_" + i);
+                slotGo.transform.SetParent(trayRoot, false);
+                slotGo.transform.localPosition = new Vector3(sx, 0.06f, 0f);
+
+                BoxCollider bc = slotGo.AddComponent<BoxCollider>();
+                bc.center = new Vector3(0f, 0.10f, 0f);
+                bc.size = new Vector3(0.28f, 0.28f, 0.36f);
+                InteractableMarker marker = slotGo.AddComponent<InteractableMarker>();
+                marker.kind = InteractableKind.SundrySlot;
+                marker.sundrySlotIndex = i;
+                marker.hoverTitle = "SUNDRIES TRAY " + (i + 1);
+                marker.hoverDetail = "EMPTY";
+
+                AddCylinder("SlotDish", slotGo.transform, new Vector3(0f, 0.008f, 0f), Vector3.zero, 0.105f, 0.016f, _textures.DarkBrassMaterial);
+                MeshRenderer pip = AddDomedIndicatorLens("SlotLens", slotGo.transform, new Vector3(0f, 0.024f, -0.145f), Vector3.zero, 0.42f, _pipOffMat);
+
+                Transform propAnchor = NewGroup("SundryProp", slotGo.transform);
+                propAnchor.localPosition = new Vector3(0f, 0.016f, 0.02f);
+                propAnchor.localScale = Vector3.one * 1.45f;
+                MeshFilter mf = propAnchor.gameObject.AddComponent<MeshFilter>();
+                mf.sharedMesh = fallbackMesh;
+                MeshRenderer mr = propAnchor.gameObject.AddComponent<MeshRenderer>();
+                mr.sharedMaterial = _textures.GetSundryMaterial(WoodcutPrintArt.SundryKeroseneFlask);
+                propAnchor.gameObject.SetActive(false);
+
+                TextMeshPro lbl = AddFramedWorldLabel(
+                    "SundrySlotLabel",
+                    slotGo.transform,
+                    new Vector3(0f, 0.08f, -0.24f),
+                    new Vector3(-18f, 0f, 0f),
+                    new Vector2(0.27f, 0.12f),
+                    "SLOT " + (i + 1),
+                    0.34f,
+                    DeadpressPalette.AgedNewsprint,
+                    0.006f);
+
+                _centerSundrySlots[i] = new SundrySlotVisual
+                {
+                    propAnchor = propAnchor,
+                    propFilter = mf,
+                    propRenderer = mr,
+                    statusPip = pip,
+                    label = lbl,
+                    marker = marker
+                };
+            }
+        }
+
+        private void BuildTickerTapeDispenser()
+        {
+            Transform tickerRoot = NewGroup("TickerTapeDispenser", _rigRoot);
+            tickerRoot.localPosition = new Vector3(0f, 2.06f, 0.08f);
+
+            AddBox("TickerHousing", tickerRoot, new Vector3(0f, 0f, 0.04f), new Vector3(1.54f, 0.19f, 0.10f), _textures.CharcoalIronMaterial);
+            AddBox("TickerSpoolL", tickerRoot, new Vector3(-0.80f, 0f, 0.03f), new Vector3(0.08f, 0.22f, 0.14f), _textures.TarnishedBrassMaterial);
+            AddBox("TickerSpoolR", tickerRoot, new Vector3(0.80f, 0f, 0.03f), new Vector3(0.08f, 0.22f, 0.14f), _textures.TarnishedBrassMaterial);
+            AddDomedIndicatorLens("TickerLampL", tickerRoot, new Vector3(-0.71f, 0f, -0.02f), new Vector3(-90f, 0f, 0f), 0.44f, _pipAmberMat);
+            AddDomedIndicatorLens("TickerLampR", tickerRoot, new Vector3(0.71f, 0f, -0.02f), new Vector3(-90f, 0f, 0f), 0.44f, _pipAmberMat);
+
+            _tickerTapeLabel = AddFramedWorldLabel(
+                "TickerTapeStrip",
+                tickerRoot,
+                new Vector3(0f, 0f, -0.055f),
+                Vector3.zero,
+                new Vector2(1.28f, 0.155f),
+                "TICKER WIRE CLEAR  --  MORNING DESK",
+                0.34f,
+                DeadpressPalette.AgedNewsprint,
+                0.012f);
+        }
+
         private void BuildThrowArmLever()
         {
             Transform leverRoot = NewGroup("ThrowArmLever", _rigRoot);
@@ -3016,7 +3882,7 @@ namespace Deadpress.Presentation
             // Sliding TarnishedBrass Guillotine Frame (parks left during play, slides center during GuillotineChoice)
             _guillotineRoot = NewGroup("GuillotineFrame", _rigRoot);
             _guillotineRoot.localPosition = GuillotineParkPos;
-            _guillotineRoot.localRotation = Quaternion.Euler(0f, 22f, 0f);
+            _guillotineRoot.localRotation = Quaternion.Euler(0f, 26f, 0f);
 
             AddBox("GuideLeft", _guillotineRoot, new Vector3(-0.52f, 1.08f, 0.04f), new Vector3(0.09f, 2.02f, 0.13f), _textures.TarnishedBrassMaterial);
             AddBox("GuideRight", _guillotineRoot, new Vector3(0.52f, 1.08f, 0.04f), new Vector3(0.09f, 2.02f, 0.13f), _textures.TarnishedBrassMaterial);
@@ -3056,16 +3922,35 @@ namespace Deadpress.Presentation
         private HandVisual BuildSingleHand(string groupName, Transform parent, HandSide side, Vector3 startPos, Vector3 startEuler)
         {
             bool isLeft = side == HandSide.Left;
+            PrinterHandMeshBuilder.HandMeshSet meshSet = PrinterHandMeshBuilder.BuildHandMeshSet(isLeft);
+            if (isLeft) _leftHandMeshSet = meshSet;
+            else _rightHandMeshSet = meshSet;
+
             Transform handRoot = NewGroup(groupName, parent);
             handRoot.localPosition = startPos;
             handRoot.localRotation = Quaternion.Euler(startEuler);
-            handRoot.localScale = Vector3.one * 1.55f;
-
-            Mesh palmQuad = CreateQuadMesh(0.24f, 0.24f);
-            Mesh digitQuad = CreateQuadMesh(0.072f, 0.118f);
+            handRoot.localScale = Vector3.one * 2.45f;
 
             Material palmMat = isLeft ? _textures.WoodcutLeftPalmMaterial : _textures.WoodcutRightPalmMaterial;
-            GameObject palmGo = AddMeshGameObject("Palm", handRoot, Vector3.zero, Quaternion.identity, palmQuad, palmMat);
+
+            // Rolled wool coat sleeve & shirt cuff anchored behind wrist (0,0,0)
+            GameObject sleeveGo = AddMeshGameObject("ForearmSleeve", handRoot, Vector3.zero, Quaternion.identity, meshSet.ForearmSleeveMesh, _textures.CharcoalIronMaterial);
+            MeshRenderer sleeveMr = sleeveGo.GetComponent<MeshRenderer>();
+            if (sleeveMr != null)
+            {
+                sleeveMr.shadowCastingMode = ShadowCastingMode.On;
+                sleeveMr.receiveShadows = true;
+            }
+
+            GameObject cuffGo = AddMeshGameObject("ShirtCuff", handRoot, Vector3.zero, Quaternion.identity, meshSet.ShirtCuffMesh, _textures.AgedNewsprintMaterial);
+            MeshRenderer cuffMr = cuffGo.GetComponent<MeshRenderer>();
+            if (cuffMr != null)
+            {
+                cuffMr.shadowCastingMode = ShadowCastingMode.On;
+                cuffMr.receiveShadows = true;
+            }
+
+            GameObject palmGo = AddMeshGameObject("Palm", handRoot, Vector3.zero, Quaternion.identity, meshSet.PalmMesh, palmMat);
             MeshRenderer palmMr = palmGo.GetComponent<MeshRenderer>();
             if (palmMr != null)
             {
@@ -3076,52 +3961,110 @@ namespace Deadpress.Presentation
             float sign = isLeft ? 1f : -1f;
             Vector3[] digitOffsets =
             {
-                new Vector3(0.078f * sign, 0.020f, -0.008f),
-                new Vector3(0.050f * sign, 0.088f, -0.006f),
-                new Vector3(0.014f * sign, 0.098f, -0.004f),
-                new Vector3(-0.022f * sign, 0.090f, -0.006f),
-                new Vector3(-0.056f * sign, 0.072f, -0.008f)
+                new Vector3(0.052f * sign, 0.018f, 0.002f),
+                new Vector3(0.036f * sign, 0.078f, -0.002f),
+                new Vector3(0.012f * sign, 0.085f, -0.003f),
+                new Vector3(-0.013f * sign, 0.080f, -0.002f),
+                new Vector3(-0.036f * sign, 0.066f, 0.000f)
             };
-            float[] digitAngles = { -34f * sign, -10f * sign, -2f * sign, 7f * sign, 16f * sign };
-            float[] digitScales = { 0.90f, 0.96f, 1.04f, 0.96f, 0.84f };
+            float[] digitAnglesZ = { -38f * sign, -6f * sign, 0f, 5f * sign, 13f * sign };
+            float[] digitScales = { 1.00f, 0.95f, 1.05f, 0.96f, 0.80f };
 
             DigitVisual[] digits = new DigitVisual[PressConstants.MaxDigitsPerHand];
             for (int i = 0; i < PressConstants.MaxDigitsPerHand; i++)
             {
-                GameObject dg = AddMeshGameObject(
-                    "Digit_" + i,
-                    handRoot,
-                    digitOffsets[i],
-                    Quaternion.Euler(0f, 0f, digitAngles[i]),
-                    digitQuad,
-                    _textures.WoodcutFingerIntactMaterial);
-                dg.transform.localScale = new Vector3(digitScales[i], digitScales[i], 1f);
-                MeshRenderer mr = dg.GetComponent<MeshRenderer>();
-                if (mr != null)
-                {
-                    mr.shadowCastingMode = ShadowCastingMode.On;
-                    mr.receiveShadows = true;
-                }
+                bool isThumb = i == 0;
+                GameObject digitRootGo = new GameObject("Digit_" + i);
+                digitRootGo.transform.SetParent(handRoot, false);
+                digitRootGo.transform.localPosition = digitOffsets[i];
+                digitRootGo.transform.localRotation = Quaternion.Euler(0f, 0f, digitAnglesZ[i]);
+                digitRootGo.transform.localScale = new Vector3(digitScales[i], digitScales[i], digitScales[i]);
 
-                BoxCollider bc = dg.AddComponent<BoxCollider>();
-                bc.size = new Vector3(0.068f, 0.118f, 0.055f);
+                BoxCollider bc = digitRootGo.AddComponent<BoxCollider>();
+                bc.center = new Vector3(0f, isThumb ? 0.036f : 0.052f, 0f);
+                bc.size = new Vector3(0.032f, isThumb ? 0.078f : 0.114f, 0.038f);
                 bc.enabled = false;
 
-                InteractableMarker marker = dg.AddComponent<InteractableMarker>();
+                InteractableMarker marker = digitRootGo.AddComponent<InteractableMarker>();
                 marker.kind = InteractableKind.GuillotineFinger;
                 marker.handSide = side;
                 marker.digitIndex = i;
                 marker.hoverTitle = (isLeft ? "LEFT L" : "RIGHT R") + (i + 1);
                 marker.hoverDetail = "CLICK TO SEVER DIGIT";
 
+                GameObject intactGroup = new GameObject("IntactChain");
+                intactGroup.transform.SetParent(digitRootGo.transform, false);
+
+                Transform[] pivots;
+                MeshRenderer[] renderers;
+                float[] curls;
+
+                if (isThumb)
+                {
+                    pivots = new Transform[2];
+                    renderers = new MeshRenderer[2];
+                    curls = new[] { 14f, 18f };
+
+                    GameObject tBase = AddMeshGameObject("ThumbBase", intactGroup.transform, Vector3.zero, Quaternion.Euler(curls[0], 0f, 0f), meshSet.ThumbBaseMesh, _textures.WoodcutFingerIntactMaterial);
+                    SetHandShadowFlags(tBase.GetComponent<MeshRenderer>());
+                    pivots[0] = tBase.transform;
+                    renderers[0] = tBase.GetComponent<MeshRenderer>();
+
+                    GameObject tTip = AddMeshGameObject("ThumbTip", tBase.transform, new Vector3(0f, 0.034f, 0f), Quaternion.Euler(curls[1], 0f, 0f), meshSet.ThumbTipMesh, _textures.WoodcutFingerIntactMaterial);
+                    SetHandShadowFlags(tTip.GetComponent<MeshRenderer>());
+                    pivots[1] = tTip.transform;
+                    renderers[1] = tTip.GetComponent<MeshRenderer>();
+                }
+                else
+                {
+                    pivots = new Transform[3];
+                    renderers = new MeshRenderer[3];
+                    curls = new[] { 22f, 26f, 18f };
+
+                    GameObject prox = AddMeshGameObject("ProximalPhalanx", intactGroup.transform, Vector3.zero, Quaternion.Euler(curls[0], 0f, 0f), meshSet.ProximalPhalanxMesh, _textures.WoodcutFingerIntactMaterial);
+                    SetHandShadowFlags(prox.GetComponent<MeshRenderer>());
+                    pivots[0] = prox.transform;
+                    renderers[0] = prox.GetComponent<MeshRenderer>();
+
+                    GameObject mid = AddMeshGameObject("MiddlePhalanx", prox.transform, new Vector3(0f, 0.043f, 0f), Quaternion.Euler(curls[1], 0f, 0f), meshSet.MiddlePhalanxMesh, _textures.WoodcutFingerIntactMaterial);
+                    SetHandShadowFlags(mid.GetComponent<MeshRenderer>());
+                    pivots[1] = mid.transform;
+                    renderers[1] = mid.GetComponent<MeshRenderer>();
+
+                    GameObject dist = AddMeshGameObject("DistalPhalanx", mid.transform, new Vector3(0f, 0.030f, 0f), Quaternion.Euler(curls[2], 0f, 0f), meshSet.DistalPhalanxMesh, _textures.WoodcutFingerIntactMaterial);
+                    SetHandShadowFlags(dist.GetComponent<MeshRenderer>());
+                    pivots[2] = dist.transform;
+                    renderers[2] = dist.GetComponent<MeshRenderer>();
+                }
+
+                GameObject stubOrProstheticGo = AddMeshGameObject(
+                    "StubOrProsthetic",
+                    digitRootGo.transform,
+                    Vector3.zero,
+                    Quaternion.identity,
+                    meshSet.GauzeStumpMesh,
+                    _textures.WoodcutBandagedStubMaterial);
+                MeshFilter spFilter = stubOrProstheticGo.GetComponent<MeshFilter>();
+                MeshRenderer spRenderer = stubOrProstheticGo.GetComponent<MeshRenderer>();
+                SetHandShadowFlags(spRenderer);
+                stubOrProstheticGo.SetActive(false);
+
                 digits[i] = new DigitVisual
                 {
-                    renderer = mr,
+                    root = digitRootGo.transform,
+                    intactGroup = intactGroup,
+                    phalanxPivots = pivots,
+                    intactRenderers = renderers,
+                    stubOrProstheticGo = stubOrProstheticGo,
+                    stubOrProstheticFilter = spFilter,
+                    stubOrProstheticRenderer = spRenderer,
                     collider = bc,
                     marker = marker,
                     woodcutKey = WoodcutPrintArt.HandFingerIntact,
                     status = DigitStatus.Intact,
-                    prosthetic = ProstheticKind.None
+                    prosthetic = ProstheticKind.None,
+                    isThumb = isThumb,
+                    currentCurls = curls
                 };
             }
 
@@ -3130,9 +4073,18 @@ namespace Deadpress.Presentation
                 root = handRoot,
                 currentPos = startPos,
                 currentRot = Quaternion.Euler(startEuler),
+                sleeveRenderer = sleeveMr,
+                cuffRenderer = cuffMr,
                 palmRenderer = palmMr,
                 digits = digits
             };
+        }
+
+        private static void SetHandShadowFlags(MeshRenderer mr)
+        {
+            if (mr == null) return;
+            mr.shadowCastingMode = ShadowCastingMode.On;
+            mr.receiveShadows = true;
         }
 
         private void BuildLeftCrucibleStation()
@@ -3170,10 +4122,17 @@ namespace Deadpress.Presentation
             AddPointLight(
                 "MoldShelfFillLight",
                 _leftStationRoot,
-                new Vector3(1.66f, 0.96f, -0.35f),
+                new Vector3(1.66f, 0.92f, -0.18f),
                 DeadpressPalette.LampHot,
-                4.2f,
-                2.8f);
+                5.4f,
+                2.5f);
+            AddPointLight(
+                "MoldShelfRimBackLight",
+                _leftStationRoot,
+                new Vector3(1.66f, 1.06f, 0.62f),
+                DeadpressPalette.TungstenAmber,
+                3.8f,
+                2.4f);
 
             // Workbench & back iron wall panel
             AddBox("CrucibleBenchTop", _leftStationRoot, new Vector3(0f, -0.14f, 0.0f), new Vector3(4.8f, 0.28f, 2.0f), _textures.StainedOakMaterial);
@@ -3197,9 +4156,10 @@ namespace Deadpress.Presentation
             AddCylinder("LadleHandle", pot, new Vector3(0.28f, 0.76f, -0.05f), new Vector3(0f, 0f, -50f), 0.028f, 0.72f, _textures.CharcoalIronMaterial);
             AddFramedWorldLabel("CrucibleTitle", _leftStationRoot, new Vector3(-1.80f, 1.48f, 0.46f), Vector3.zero, new Vector2(1.06f, 0.22f), "MOLTEN CRUCIBLE", 0.88f, DeadpressPalette.LampHot, 0.016f);
 
-            // 5 Brass Drum Grafting Sockets (DRUM I..V)
+            // 5 Brass Drum Grafting Sockets (DRUM I..V) + 2/2 Etch buttons + Column Blessing selectors
             AddBox("SocketRail", _leftStationRoot, new Vector3(-0.30f, 1.30f, 0.74f), new Vector3(2.24f, 0.36f, 0.14f), _textures.CharcoalIronMaterial);
             _drumSockets = new DrumSocketVisual[PressConstants.Cols];
+            _dualGraftButtons = new DualGraftButtonVisual[PressConstants.Cols];
             for (int col = 0; col < PressConstants.Cols; col++)
             {
                 float sx = -1.18f + col * 0.44f;
@@ -3216,54 +4176,109 @@ namespace Deadpress.Presentation
                 marker.hoverDetail = "SELECT UNASSIGNED DIE TO GRAFT";
 
                 AddCylinder("SocketBezel", sockGo.transform, Vector3.zero, new Vector3(90f, 0f, 0f), 0.12f, 0.06f, _textures.TarnishedBrassMaterial);
-                MeshRenderer pip = AddBox("SocketPip", sockGo.transform, new Vector3(0f, 0.12f, -0.05f), new Vector3(0.14f, 0.045f, 0.03f), _pipOffMat);
+                MeshRenderer pip = AddDomedIndicatorLens("SocketPip", sockGo.transform, new Vector3(0f, 0.13f, -0.055f), new Vector3(-90f, 0f, 0f), 0.78f, _pipOffMat);
                 TextMeshPro lbl = AddFramedWorldLabel(
                     "SocketLabel",
                     sockGo.transform,
                     new Vector3(0f, -0.22f, -0.072f),
                     Vector3.zero,
                     new Vector2(0.41f, 0.22f),
-                    "DRUM " + RomanCols[col] + "\n<color=" + HexAgedNewsprint + ">0 GRAFTED</color>",
-                    0.60f,
+                    "DRUM " + RomanCols[col] + "\n<color=" + HexAgedNewsprint + ">0 G | 0 2/2</color>",
+                    0.50f,
                     DeadpressPalette.LampHot,
                     0.007f);
 
                 _drumSockets[col] = new DrumSocketVisual { rimPip = pip, label = lbl, marker = marker };
+
+                // Compact 2/2 Dual-Etch trigger plaque right beneath each drum socket
+                GameObject dualGo = new GameObject("DualGraftTarget_" + col);
+                dualGo.transform.SetParent(_leftStationRoot, false);
+                dualGo.transform.localPosition = new Vector3(sx, 0.94f, 0.56f);
+
+                BoxCollider dbc = dualGo.AddComponent<BoxCollider>();
+                dbc.size = new Vector3(0.36f, 0.14f, 0.14f);
+                InteractableMarker dMarker = dualGo.AddComponent<InteractableMarker>();
+                dMarker.kind = InteractableKind.DualGraftTarget;
+                dMarker.columnIndex = col;
+
+                MeshRenderer dPip = AddDomedIndicatorLens("DualPip", dualGo.transform, new Vector3(-0.12f, 0f, -0.025f), new Vector3(-90f, 0f, 0f), 0.42f, _pipOffMat);
+                TextMeshPro dLbl = AddFramedWorldLabel(
+                    "DualLabel",
+                    dualGo.transform,
+                    new Vector3(0.02f, 0f, -0.022f),
+                    Vector3.zero,
+                    new Vector2(0.30f, 0.10f),
+                    "2/2 ETCH",
+                    0.32f,
+                    DeadpressPalette.AgedNewsprint,
+                    0.006f);
+                _dualGraftButtons[col] = new DualGraftButtonVisual { statusPip = dPip, label = dLbl, marker = dMarker };
             }
 
-            // Slanted oak Die Rack holding up to 6 unassigned dies
-            AddBox("DieRackBoard", _leftStationRoot, new Vector3(-0.30f, 0.48f, 0.30f), new Vector3(2.04f, 0.46f, 0.14f), _textures.StainedOakMaterial);
-            AddBox("DieRackTrim", _leftStationRoot, new Vector3(-0.30f, 0.26f, 0.22f), new Vector3(2.06f, 0.05f, 0.16f), _textures.TarnishedBrassMaterial);
-            AddFramedWorldLabel("DieRackTitle", _leftStationRoot, new Vector3(-0.30f, 0.81f, 0.44f), Vector3.zero, new Vector2(1.46f, 0.19f), "UNASSIGNED DIE RACK", 0.76f, DeadpressPalette.LampHot, 0.014f);
+            // 2 Column Blessing Selector plaques beside the Socket Rail
+            _blessingButtons = new ColumnBlessingButtonVisual[2];
+            ColumnBlessingKind[] blessKinds = { ColumnBlessingKind.BaseValuePlusOne, ColumnBlessingKind.HoldHeatMinusFour };
+            string[] blessLabels = { "+1 GLYPH\nVAL", "-4% HOLD\nHEAT" };
+            for (int b = 0; b < 2; b++)
+            {
+                float bx = 1.24f + b * 0.56f;
+                GameObject bGo = new GameObject("ColumnBlessing_" + blessKinds[b]);
+                bGo.transform.SetParent(_leftStationRoot, false);
+                bGo.transform.localPosition = new Vector3(bx, 1.32f, 0.62f);
+
+                BoxCollider bbc = bGo.AddComponent<BoxCollider>();
+                bbc.size = new Vector3(0.50f, 0.28f, 0.16f);
+                InteractableMarker bm = bGo.AddComponent<InteractableMarker>();
+                bm.kind = InteractableKind.ColumnBlessingButton;
+                bm.blessingKind = blessKinds[b];
+
+                MeshRenderer bPip = AddDomedIndicatorLens("BlessPip", bGo.transform, new Vector3(0f, 0.12f, -0.03f), new Vector3(-90f, 0f, 0f), 0.62f, _pipOffMat);
+                TextMeshPro bLbl = AddFramedWorldLabel(
+                    "BlessLabel",
+                    bGo.transform,
+                    new Vector3(0f, -0.02f, -0.025f),
+                    Vector3.zero,
+                    new Vector2(0.46f, 0.19f),
+                    blessLabels[b],
+                    0.38f,
+                    DeadpressPalette.AgedNewsprint,
+                    0.008f);
+                _blessingButtons[b] = new ColumnBlessingButtonVisual { kind = blessKinds[b], statusPip = bPip, label = bLbl, marker = bm };
+            }
+
+            // Slanted oak Die Rack holding up to 6 unassigned dies (wider spacing for crisp non-splitting labels)
+            AddBox("DieRackBoard", _leftStationRoot, new Vector3(-0.30f, 0.48f, 0.30f), new Vector3(2.26f, 0.48f, 0.14f), _textures.StainedOakMaterial);
+            AddBox("DieRackTrim", _leftStationRoot, new Vector3(-0.30f, 0.24f, 0.22f), new Vector3(2.28f, 0.05f, 0.16f), _textures.TarnishedBrassMaterial);
+            AddFramedWorldLabel("DieRackTitle", _leftStationRoot, new Vector3(-0.30f, 0.80f, 0.44f), Vector3.zero, new Vector2(1.46f, 0.16f), "UNASSIGNED DIE RACK", 0.62f, DeadpressPalette.LampHot, 0.012f);
 
             _rackDies = new UnassignedDieVisual[MaxUnassignedDieRackSlots];
             Mesh faceQuad = CreateQuadMesh(0.24f, 0.24f);
             for (int i = 0; i < MaxUnassignedDieRackSlots; i++)
             {
-                float dx = -1.125f + i * 0.33f;
+                float dx = -1.20f + i * 0.36f;
                 GameObject dieGo = new GameObject("UnassignedDieSlot_" + i);
                 dieGo.transform.SetParent(_leftStationRoot, false);
                 dieGo.transform.localPosition = new Vector3(dx, 0.48f, 0.18f);
 
                 BoxCollider bc = dieGo.AddComponent<BoxCollider>();
-                bc.size = new Vector3(0.26f, 0.34f, 0.18f);
+                bc.size = new Vector3(0.30f, 0.36f, 0.18f);
                 InteractableMarker marker = dieGo.AddComponent<InteractableMarker>();
                 marker.kind = InteractableKind.UnassignedDie;
                 marker.slotIndex = i;
 
                 AddBox("DieSlugBlock", dieGo.transform, Vector3.zero, new Vector3(0.24f, 0.24f, 0.10f), _textures.DarkBrassMaterial);
                 GameObject faceGo = AddMeshGameObject("DieFaceplate", dieGo.transform, new Vector3(0f, 0f, -0.055f), Quaternion.identity, faceQuad, _textures.GetTypeDieFaceplateMaterial(WoodcutPrintArt.ArchetypePressure));
-                MeshRenderer pip = AddBox("DieSelectPip", dieGo.transform, new Vector3(0f, 0.14f, -0.06f), new Vector3(0.16f, 0.04f, 0.03f), _pipOffMat);
+                MeshRenderer pip = AddDomedIndicatorLens("DieSelectPip", dieGo.transform, new Vector3(0f, 0.145f, -0.06f), new Vector3(-90f, 0f, 0f), 0.62f, _pipOffMat);
                 TextMeshPro lbl = AddFramedWorldLabel(
                     "DieLabel",
                     dieGo.transform,
-                    new Vector3(0f, -0.17f, -0.08f),
+                    new Vector3(0f, -0.24f, -0.09f),
                     Vector3.zero,
-                    new Vector2(0.31f, 0.17f),
+                    new Vector2(0.34f, 0.23f),
                     "DIE",
-                    0.37f,
+                    0.44f,
                     DeadpressPalette.AgedNewsprint,
-                    0.008f);
+                    0.006f);
 
                 dieGo.SetActive(false);
                 _rackDies[i] = new UnassignedDieVisual
@@ -3305,7 +4320,7 @@ namespace Deadpress.Presentation
                     : (kind == ProstheticKind.IronKnuckleSplint ? _textures.PittedIronMaterial : _textures.TarnishedBrassMaterial);
                 AddBox("MoldBase", moldGo.transform, new Vector3(0f, -0.09f, 0f), new Vector3(0.24f, 0.08f, 0.20f), _textures.DarkBrassMaterial);
                 AddCylinder("MoldForm", moldGo.transform, new Vector3(0f, 0.05f, 0f), Vector3.zero, 0.085f, 0.22f, bodyMat);
-                MeshRenderer pip = AddBox("MoldPip", moldGo.transform, new Vector3(0f, 0.19f, -0.04f), new Vector3(0.14f, 0.04f, 0.03f), _pipOffMat);
+                MeshRenderer pip = AddDomedIndicatorLens("MoldPip", moldGo.transform, new Vector3(0f, 0.19f, -0.04f), new Vector3(-90f, 0f, 0f), 0.72f, _pipOffMat);
                 TextMeshPro lbl = AddFramedWorldLabel(
                     "MoldLabel",
                     moldGo.transform,
@@ -3343,7 +4358,7 @@ namespace Deadpress.Presentation
                     marker.digitIndex = d;
 
                     AddCylinder("AnvilSocket", stGo.transform, new Vector3(0f, -0.02f, 0f), Vector3.zero, 0.068f, 0.08f, _textures.DarkBrassMaterial);
-                    MeshRenderer pip = AddBox("StumpPip", stGo.transform, new Vector3(0f, 0.04f, -0.02f), new Vector3(0.10f, 0.045f, 0.08f), _pipOffMat);
+                    MeshRenderer pip = AddDomedIndicatorLens("StumpPip", stGo.transform, new Vector3(0f, 0.025f, -0.015f), Vector3.zero, 0.68f, _pipOffMat);
                     TextMeshPro lbl = AddFramedWorldLabel(
                         "StumpLabel",
                         stGo.transform,
@@ -3418,8 +4433,8 @@ namespace Deadpress.Presentation
             AddCylinder("DecreeThumbtack", slipRoot, new Vector3(0f, 0.56f, -0.03f), new Vector3(90f, 0f, 0f), 0.045f, 0.03f, _textures.TarnishedBrassMaterial);
 
             AddWorldLabel("DecreeStampTag", slipRoot, new Vector3(0f, 0.44f, -0.035f), Vector3.zero, new Vector2(0.82f, 0.12f), "CENSOR DECREE", 0.66f, DeadpressPalette.AgedNewsprint, false);
-            _decreeHeaderLabel = AddWorldLabel("DecreeTitleText", slipRoot, new Vector3(0f, 0.23f, -0.025f), Vector3.zero, new Vector2(0.88f, 0.24f), "DECREE PENDING", 0.68f, DeadpressPalette.BunkerVoid, true);
-            _decreeBodyLabel = AddWorldLabel("DecreeBodyText", slipRoot, new Vector3(0f, -0.12f, -0.025f), Vector3.zero, new Vector2(0.78f, 0.56f), "OPEN RUN TO RECEIVE BUREAU ORDER.", 0.46f, DeadpressPalette.BunkerVoid, true);
+            _decreeHeaderLabel = AddWorldLabel("DecreeTitleText", slipRoot, new Vector3(0f, 0.25f, -0.025f), Vector3.zero, new Vector2(0.86f, 0.20f), "DECREE PENDING", 0.62f, DeadpressPalette.BunkerVoid, true);
+            _decreeBodyLabel = AddWorldLabel("DecreeBodyText", slipRoot, new Vector3(-0.06f, 0.00f, -0.025f), Vector3.zero, new Vector2(0.74f, 0.34f), "OPEN RUN TO RECEIVE BUREAU ORDER.", 0.38f, DeadpressPalette.BunkerVoid, true);
 
             BoxCollider slipCol = slipRoot.gameObject.AddComponent<BoxCollider>();
             slipCol.size = new Vector3(0.98f, 1.26f, 0.14f);
@@ -3450,7 +4465,7 @@ namespace Deadpress.Presentation
 
                 AddCylinder("CanisterBody", upGo.transform, new Vector3(0f, -0.02f, 0f), Vector3.zero, 0.11f, 0.30f, _textures.PittedIronMaterial);
                 MeshRenderer valve = AddCylinder("CanisterValve", upGo.transform, new Vector3(0f, 0.16f, 0f), Vector3.zero, 0.13f, 0.05f, _textures.TarnishedBrassMaterial);
-                MeshRenderer pip = AddBox("CanisterPip", upGo.transform, new Vector3(0f, 0.24f, -0.04f), new Vector3(0.14f, 0.04f, 0.03f), _pipOffMat);
+                MeshRenderer pip = AddDomedIndicatorLens("CanisterPip", upGo.transform, new Vector3(0f, 0.21f, -0.04f), new Vector3(-90f, 0f, 0f), 0.72f, _pipOffMat);
                 TextMeshPro lbl = AddFramedWorldLabel(
                     "CanisterLabel",
                     upGo.transform,
@@ -3472,38 +4487,38 @@ namespace Deadpress.Presentation
                 };
             }
 
-            // 3 Rolled Type-Die Brass Slugs on recessed front tray
-            AddBox("TypeDieTray", _rightStationRoot, new Vector3(0.16f, 0.04f, -0.34f), new Vector3(2.22f, 0.08f, 0.56f), _textures.CharcoalIronMaterial);
-            AddFramedWorldLabel("TypeDieTrayTitle", _rightStationRoot, new Vector3(0.16f, 0.46f, -0.06f), Vector3.zero, new Vector2(1.88f, 0.20f), "ROLLED TYPE-DIE SLUGS", 0.70f, DeadpressPalette.LampHot, 0.014f);
+            // 4 Rolled Type-Die Brass Slugs on recessed front tray
+            AddBox("TypeDieTray", _rightStationRoot, new Vector3(0.24f, 0.04f, -0.34f), new Vector3(2.44f, 0.08f, 0.56f), _textures.CharcoalIronMaterial);
+            AddFramedWorldLabel("TypeDieTrayTitle", _rightStationRoot, new Vector3(0.24f, 0.46f, -0.06f), Vector3.zero, new Vector2(1.94f, 0.18f), "ROLLED TYPE-DIE SLUGS", 0.64f, DeadpressPalette.LampHot, 0.012f);
 
             _shopTypeDies = new ShopTypeDieVisual[ShopTypeDieCount];
-            Mesh dieFaceMesh = CreateQuadMesh(0.28f, 0.28f);
+            Mesh dieFaceMesh = CreateQuadMesh(0.26f, 0.26f);
             for (int i = 0; i < ShopTypeDieCount; i++)
             {
-                float tx = -0.52f + i * 0.68f;
+                float tx = -0.60f + i * 0.56f;
                 GameObject tdGo = new GameObject("ShopTypeDie_" + i);
                 tdGo.transform.SetParent(_rightStationRoot, false);
                 tdGo.transform.localPosition = new Vector3(tx, 0.26f, -0.34f);
 
                 BoxCollider bc = tdGo.AddComponent<BoxCollider>();
-                bc.size = new Vector3(0.54f, 0.42f, 0.34f);
+                bc.size = new Vector3(0.48f, 0.42f, 0.34f);
                 InteractableMarker marker = tdGo.AddComponent<InteractableMarker>();
                 marker.kind = InteractableKind.ShopTypeDie;
                 marker.slotIndex = i;
 
-                AddBox("SlugBody", tdGo.transform, Vector3.zero, new Vector3(0.30f, 0.28f, 0.14f), _textures.DarkBrassMaterial);
+                AddBox("SlugBody", tdGo.transform, Vector3.zero, new Vector3(0.28f, 0.26f, 0.14f), _textures.DarkBrassMaterial);
                 GameObject face = AddMeshGameObject("SlugFace", tdGo.transform, new Vector3(0f, 0f, -0.075f), Quaternion.identity, dieFaceMesh, _textures.GetTypeDieFaceplateMaterial(WoodcutPrintArt.ArchetypePressure));
-                MeshRenderer pip = AddBox("SlugPip", tdGo.transform, new Vector3(0f, 0.18f, -0.07f), new Vector3(0.18f, 0.045f, 0.03f), _pipOffMat);
+                MeshRenderer pip = AddDomedIndicatorLens("SlugPip", tdGo.transform, new Vector3(0f, 0.17f, -0.07f), new Vector3(-90f, 0f, 0f), 0.72f, _pipOffMat);
                 TextMeshPro lbl = AddFramedWorldLabel(
                     "SlugLabel",
                     tdGo.transform,
                     new Vector3(0f, -0.15f, -0.18f),
                     new Vector3(-8f, 0f, 0f),
-                    new Vector2(0.62f, 0.21f),
+                    new Vector2(0.51f, 0.20f),
                     "TYPE-DIE\n2 ST",
-                    0.56f,
+                    0.42f,
                     DeadpressPalette.AgedNewsprint,
-                    0.012f);
+                    0.010f);
 
                 _shopTypeDies[i] = new ShopTypeDieVisual
                 {
@@ -3514,6 +4529,116 @@ namespace Deadpress.Presentation
                     marker = marker
                 };
             }
+
+            // 3 Sundry Requisition Slots on oak tray beneath Decree slip
+            AddBox("SundryShopTray", _rightStationRoot, new Vector3(-1.54f, 0.04f, -0.34f), new Vector3(1.10f, 0.08f, 0.56f), _textures.StainedOakMaterial);
+            AddFramedWorldLabel("SundryShopTitle", _rightStationRoot, new Vector3(-1.54f, 0.44f, -0.08f), Vector3.zero, new Vector2(0.98f, 0.15f), "SUNDRIES (TRAY)", 0.44f, DeadpressPalette.LampHot, 0.009f);
+
+            _shopSundries = new ShopSundryVisual[ShopSundryCount];
+            Mesh shopSundryFallback = null;
+            _sundryPropMeshes.TryGetValue(WoodcutPrintArt.SundryKeroseneFlask, out shopSundryFallback);
+            for (int i = 0; i < ShopSundryCount; i++)
+            {
+                float sx = -1.89f + i * 0.35f;
+                GameObject sGo = new GameObject("ShopSundry_" + i);
+                sGo.transform.SetParent(_rightStationRoot, false);
+                sGo.transform.localPosition = new Vector3(sx, 0.08f, -0.34f);
+
+                BoxCollider sbc = sGo.AddComponent<BoxCollider>();
+                sbc.center = new Vector3(0f, 0.12f, 0f);
+                sbc.size = new Vector3(0.32f, 0.34f, 0.36f);
+                InteractableMarker sm = sGo.AddComponent<InteractableMarker>();
+                sm.kind = InteractableKind.ShopSundry;
+                sm.slotIndex = i;
+
+                AddCylinder("SundryPedestal", sGo.transform, new Vector3(0f, 0.015f, 0f), Vector3.zero, 0.11f, 0.03f, _textures.DarkBrassMaterial);
+                GameObject propGo = new GameObject("SundryPropMesh");
+                propGo.transform.SetParent(sGo.transform, false);
+                propGo.transform.localPosition = new Vector3(0f, 0.03f, 0.02f);
+                propGo.transform.localScale = Vector3.one * 1.45f;
+                MeshFilter pmf = propGo.AddComponent<MeshFilter>();
+                pmf.sharedMesh = shopSundryFallback;
+                MeshRenderer pmr = propGo.AddComponent<MeshRenderer>();
+                pmr.sharedMaterial = _textures.GetSundryMaterial(WoodcutPrintArt.SundryKeroseneFlask);
+
+                MeshRenderer sPip = AddDomedIndicatorLens("ShopSundryPip", sGo.transform, new Vector3(0f, 0.03f, -0.145f), Vector3.zero, 0.50f, _pipOffMat);
+                TextMeshPro sLbl = AddFramedWorldLabel(
+                    "ShopSundryLabel",
+                    sGo.transform,
+                    new Vector3(0f, 0.09f, -0.24f),
+                    new Vector3(-14f, 0f, 0f),
+                    new Vector2(0.31f, 0.15f),
+                    "ITEM\n1 ST",
+                    0.34f,
+                    DeadpressPalette.AgedNewsprint,
+                    0.007f);
+
+                _shopSundries[i] = new ShopSundryVisual
+                {
+                    root = sGo,
+                    propFilter = pmf,
+                    propRenderer = pmr,
+                    statusPip = sPip,
+                    label = sLbl,
+                    marker = sm
+                };
+            }
+
+            // Drop-Down 3-Lane Brass Pneumatic Dispatch Manifold (shown only when DispatchBoard active)
+            _activeLabelBucket = _dispatchWorldLabels;
+            _dispatchManifoldRoot = NewGroup("PneumaticDispatchManifold", _rightStationRoot);
+            _dispatchManifoldRoot.localPosition = new Vector3(0.22f, 1.48f, 0.12f);
+            AddPointLight("DispatchManifoldFillLight", _dispatchManifoldRoot, new Vector3(0f, -0.04f, -0.90f), DeadpressPalette.TungstenAmber, 3.8f, 3.6f);
+            AddBox("ManifoldHeaderBeam", _dispatchManifoldRoot, new Vector3(0f, 0.22f, 0.04f), new Vector3(2.36f, 0.11f, 0.14f), _textures.TarnishedBrassMaterial);
+            AddFramedWorldLabel("ManifoldTitle", _dispatchManifoldRoot, new Vector3(0f, 0.22f, -0.048f), Vector3.zero, new Vector2(1.44f, 0.13f), "PNEUMATIC DISPATCH MANIFOLD", 0.42f, DeadpressPalette.LampHot, 0.010f);
+
+            _dispatchLanes = new DispatchLaneVisual[DispatchLaneCount];
+            for (int i = 0; i < DispatchLaneCount; i++)
+            {
+                float lx = -0.76f + i * 0.76f;
+                Vector3 restPos = new Vector3(lx, 0.02f, 0.04f);
+                Vector3 dropPos = new Vector3(lx, -0.10f, -0.12f);
+
+                GameObject laneGo = new GameObject("DispatchLane_" + i);
+                laneGo.transform.SetParent(_dispatchManifoldRoot, false);
+                laneGo.transform.localPosition = restPos;
+
+                BoxCollider lbc = laneGo.AddComponent<BoxCollider>();
+                lbc.size = new Vector3(0.72f, 0.48f, 0.18f);
+                InteractableMarker lm = laneGo.AddComponent<InteractableMarker>();
+                lm.kind = InteractableKind.DispatchLane;
+                lm.slotIndex = i;
+
+                MeshRenderer panel = AddBox("LaneDoor", laneGo.transform, Vector3.zero, new Vector3(0.70f, 0.46f, 0.08f), _textures.CharcoalIronMaterial);
+                AddBox("LaneFrameTop", laneGo.transform, new Vector3(0f, 0.235f, -0.01f), new Vector3(0.73f, 0.026f, 0.10f), _textures.TarnishedBrassMaterial);
+                AddBox("LaneFrameBot", laneGo.transform, new Vector3(0f, -0.235f, -0.01f), new Vector3(0.73f, 0.026f, 0.10f), _textures.TarnishedBrassMaterial);
+                AddBox("LaneFrameL", laneGo.transform, new Vector3(-0.355f, 0f, -0.01f), new Vector3(0.026f, 0.49f, 0.10f), _textures.TarnishedBrassMaterial);
+                AddBox("LaneFrameR", laneGo.transform, new Vector3(0.355f, 0f, -0.01f), new Vector3(0.026f, 0.49f, 0.10f), _textures.TarnishedBrassMaterial);
+                MeshRenderer lPip = AddDomedIndicatorLens("LanePip", laneGo.transform, new Vector3(0f, 0.185f, -0.052f), new Vector3(-90f, 0f, 0f), 0.78f, _pipOffMat);
+                TextMeshPro lLbl = AddWorldLabel(
+                    "LaneLabel",
+                    laneGo.transform,
+                    new Vector3(0f, -0.025f, -0.052f),
+                    Vector3.zero,
+                    new Vector2(0.66f, 0.36f),
+                    string.Empty,
+                    0.40f,
+                    DeadpressPalette.LampHot,
+                    false);
+
+                _dispatchLanes[i] = new DispatchLaneVisual
+                {
+                    root = laneGo,
+                    doorPanel = panel,
+                    statusPip = lPip,
+                    label = lLbl,
+                    marker = lm,
+                    restLocalPos = restPos,
+                    dropLocalPos = dropPos
+                };
+            }
+            _dispatchManifoldRoot.gameObject.SetActive(false);
+            _activeLabelBucket = _rightWorldLabels;
 
             // Next Edition Dispatch Bell/Lever
             Transform bellRoot = NewGroup("AdvanceEditionBell", _rightStationRoot);
@@ -3546,7 +4671,224 @@ namespace Deadpress.Presentation
             _advanceMarker.hoverDetail = "CLEAR EDITION QUOTA TO DISPATCH";
         }
 
-        private void AddPlaqueBacking(string name, Transform parent, Vector3 localPos, Vector3 localEuler, Vector2 size, float borderThickness = 0.016f)
+        private void BuildRearBreakerStation()
+        {
+            _rearStationRoot = NewGroup("RearBreakerPanelStation", _rigRoot);
+            _rearStationRoot.position = RearStationOrigin;
+            _rearStationRoot.rotation = Quaternion.Euler(0f, 180f, 0f);
+
+            // Overhead amber bulkhead cage lamp
+            _breakerStationSpot = AddSpotLight(
+                "BreakerStationSpot",
+                _rearStationRoot,
+                new Vector3(0f, 2.75f, -1.65f),
+                new Vector3(0f, 1.25f, 0.15f),
+                Color.Lerp(DeadpressPalette.TungstenAmber, DeadpressPalette.LampHot, 0.35f),
+                24f,
+                7.5f,
+                84f,
+                46f,
+                false);
+            _breakerOverrideLight = AddPointLight(
+                "BreakerOverrideGlow",
+                _rearStationRoot,
+                new Vector3(1.36f, 1.56f, -0.45f),
+                DeadpressPalette.CensorRed,
+                0.6f,
+                3.2f);
+
+            // Heavy cast-iron rear bulkhead wall & utility shelf
+            AddBox("BreakerBulkheadWall", _rearStationRoot, new Vector3(0f, 1.95f, 0.35f), new Vector3(6.2f, 4.6f, 0.32f), _textures.PittedIronMaterial);
+            AddBox("BreakerWallRibL", _rearStationRoot, new Vector3(-2.3f, 1.95f, 0.18f), new Vector3(0.24f, 4.6f, 0.24f), _textures.CharcoalIronMaterial);
+            AddBox("BreakerWallRibR", _rearStationRoot, new Vector3(2.3f, 1.95f, 0.18f), new Vector3(0.24f, 4.6f, 0.24f), _textures.CharcoalIronMaterial);
+            AddBox("BreakerUtilityShelf", _rearStationRoot, new Vector3(0f, 0.28f, -0.25f), new Vector3(4.8f, 0.14f, 0.90f), _textures.StainedOakMaterial);
+            AddBox("BreakerPanelCabinet", _rearStationRoot, new Vector3(0f, 1.48f, 0.12f), new Vector3(3.96f, 1.24f, 0.24f), _textures.CharcoalIronMaterial);
+            AddBox("BreakerCabinetFrameTop", _rearStationRoot, new Vector3(0f, 2.12f, 0.04f), new Vector3(4.06f, 0.08f, 0.30f), _textures.TarnishedBrassMaterial);
+            AddBox("BreakerCabinetFrameBot", _rearStationRoot, new Vector3(0f, 0.84f, 0.04f), new Vector3(4.06f, 0.08f, 0.30f), _textures.TarnishedBrassMaterial);
+
+            // Cage lamp fixture
+            AddCylinder("BulkheadCageBase", _rearStationRoot, new Vector3(0f, 2.52f, -0.05f), new Vector3(90f, 0f, 0f), 0.22f, 0.14f, _textures.DarkBrassMaterial);
+            AddCylinder("BulkheadCageBulb", _rearStationRoot, new Vector3(0f, 2.52f, -0.14f), new Vector3(90f, 0f, 0f), 0.11f, 0.14f, _bulbEmissiveMat);
+
+            _breakerStatusLabel = AddFramedWorldLabel(
+                "BreakerStatusStrip",
+                _rearStationRoot,
+                new Vector3(0f, 2.08f, -0.06f),
+                Vector3.zero,
+                new Vector2(1.84f, 0.22f),
+                "FUSES: 0/3 FOUND | 0/3 SEATED",
+                0.38f,
+                DeadpressPalette.LampHot,
+                0.012f);
+
+            // 3 Archive Fuse Sockets
+            _breakerFuses = new BreakerFuseVisual[PressConstants.TotalFusesForEscape];
+            for (int i = 0; i < PressConstants.TotalFusesForEscape; i++)
+            {
+                float fx = -1.18f + i * 0.78f;
+                GameObject fGo = new GameObject("BreakerFuseSocket_" + i);
+                fGo.transform.SetParent(_rearStationRoot, false);
+                fGo.transform.localPosition = new Vector3(fx, 1.48f, -0.02f);
+
+                BoxCollider fbc = fGo.AddComponent<BoxCollider>();
+                fbc.size = new Vector3(0.56f, 0.72f, 0.26f);
+                InteractableMarker fm = fGo.AddComponent<InteractableMarker>();
+                fm.kind = InteractableKind.BreakerFuseSocket;
+                fm.fuseSlotIndex = i;
+
+                AddBox("FuseClipTop", fGo.transform, new Vector3(0f, 0.22f, -0.02f), new Vector3(0.24f, 0.08f, 0.14f), _textures.TarnishedBrassMaterial);
+                AddBox("FuseClipBot", fGo.transform, new Vector3(0f, -0.18f, -0.02f), new Vector3(0.24f, 0.08f, 0.14f), _textures.TarnishedBrassMaterial);
+
+                GameObject seated = new GameObject("SeatedFuseCartridge");
+                seated.transform.SetParent(fGo.transform, false);
+                AddCylinder("FuseGlass", seated.transform, new Vector3(0f, 0.02f, -0.05f), Vector3.zero, 0.075f, 0.34f, _pipAmberMat);
+                AddCylinder("FuseCapT", seated.transform, new Vector3(0f, 0.18f, -0.05f), Vector3.zero, 0.092f, 0.08f, _textures.TarnishedBrassMaterial);
+                AddCylinder("FuseCapB", seated.transform, new Vector3(0f, -0.14f, -0.05f), Vector3.zero, 0.092f, 0.08f, _textures.TarnishedBrassMaterial);
+                seated.SetActive(false);
+
+                MeshRenderer fPip = AddDomedIndicatorLens("FuseLens", fGo.transform, new Vector3(0f, 0.34f, -0.05f), new Vector3(-90f, 0f, 0f), 0.85f, _pipOffMat);
+                TextMeshPro fLbl = AddFramedWorldLabel(
+                    "FuseLabel",
+                    fGo.transform,
+                    new Vector3(0f, -0.36f, -0.06f),
+                    Vector3.zero,
+                    new Vector2(0.50f, 0.18f),
+                    "FUSE " + RomanCols[i] + "\nOPEN",
+                    0.42f,
+                    DeadpressPalette.AgedNewsprint,
+                    0.009f);
+
+                _breakerFuses[i] = new BreakerFuseVisual
+                {
+                    seatedFuseGo = seated,
+                    statusPip = fPip,
+                    label = fLbl,
+                    marker = fm
+                };
+            }
+
+            // Master Override Knife-Switch
+            GameObject ovGo = new GameObject("BreakerOverrideSwitch");
+            ovGo.transform.SetParent(_rearStationRoot, false);
+            ovGo.transform.localPosition = new Vector3(1.36f, 1.48f, -0.02f);
+
+            BoxCollider obc = ovGo.AddComponent<BoxCollider>();
+            obc.size = new Vector3(0.68f, 0.86f, 0.38f);
+            _breakerOverrideMarker = ovGo.AddComponent<InteractableMarker>();
+            _breakerOverrideMarker.kind = InteractableKind.BreakerOverrideSwitch;
+
+            AddBox("OverridePlate", ovGo.transform, Vector3.zero, new Vector3(0.56f, 0.68f, 0.08f), _textures.DarkBrassMaterial);
+            _breakerOverridePivot = NewGroup("OverrideKnifePivot", ovGo.transform);
+            _breakerOverridePivot.localPosition = new Vector3(0f, -0.10f, -0.06f);
+            _breakerOverridePivot.localRotation = Quaternion.Euler(_breakerOverrideCurrentAngle, 0f, 0f);
+            AddBox("KnifeArmL", _breakerOverridePivot, new Vector3(-0.11f, 0.18f, -0.06f), new Vector3(0.04f, 0.38f, 0.06f), _textures.TarnishedBrassMaterial);
+            AddBox("KnifeArmR", _breakerOverridePivot, new Vector3(0.11f, 0.18f, -0.06f), new Vector3(0.04f, 0.38f, 0.06f), _textures.TarnishedBrassMaterial);
+            AddCylinder("KnifeHandle", _breakerOverridePivot, new Vector3(0f, 0.36f, -0.08f), new Vector3(0f, 0f, 90f), 0.055f, 0.36f, _textures.CensorRedMaterial);
+
+            _breakerOverridePip = AddDomedIndicatorLens("OverrideBeacon", ovGo.transform, new Vector3(0f, 0.36f, -0.06f), new Vector3(-90f, 0f, 0f), 1.05f, _pipOffMat);
+            _breakerOverrideLabel = AddFramedWorldLabel(
+                "OverrideLabel",
+                ovGo.transform,
+                new Vector3(0f, -0.40f, -0.06f),
+                Vector3.zero,
+                new Vector2(0.60f, 0.20f),
+                "OVERRIDE\nLOCKED",
+                0.42f,
+                DeadpressPalette.AgedNewsprint,
+                0.009f);
+
+            // 3 Starting Shift Loadout Plaques + Endless Overtime Lever along lower shelf
+            AddPointLight(
+                "LoadoutShelfWarmFill",
+                _rearStationRoot,
+                new Vector3(-0.15f, 0.72f, -0.78f),
+                DeadpressPalette.TungstenAmber,
+                2.6f,
+                3.6f);
+            AddFramedWorldLabel(
+                "LoadoutShelfTitle",
+                _rearStationRoot,
+                new Vector3(-0.36f, 0.96f, -0.06f),
+                Vector3.zero,
+                new Vector2(2.60f, 0.15f),
+                "STARTING SHIFT LOADOUTS",
+                0.44f,
+                DeadpressPalette.LampHot,
+                0.008f);
+
+            ShiftLoadoutId[] loadoutIds =
+            {
+                ShiftLoadoutId.NightDeskStandard,
+                ShiftLoadoutId.IronHandVeteran,
+                ShiftLoadoutId.UndergroundSaboteur
+            };
+            string[] loadoutNames = { "NIGHT-DESK\nSTANDARD", "IRON-HAND\nVETERAN", "UNDERGROUND\nSABOTEUR" };
+            _loadoutPlaques = new LoadoutPlaqueVisual[3];
+            for (int i = 0; i < 3; i++)
+            {
+                float lx = -1.32f + i * 0.96f;
+                GameObject lGo = new GameObject("ShiftLoadoutPlaque_" + loadoutIds[i]);
+                lGo.transform.SetParent(_rearStationRoot, false);
+                lGo.transform.localPosition = new Vector3(lx, 0.60f, -0.10f);
+
+                BoxCollider lbc = lGo.AddComponent<BoxCollider>();
+                lbc.size = new Vector3(0.82f, 0.36f, 0.22f);
+                InteractableMarker lm = lGo.AddComponent<InteractableMarker>();
+                lm.kind = InteractableKind.ShiftLoadoutPlaque;
+                lm.loadoutId = loadoutIds[i];
+
+                AddCylinder("LoadoutLensCollar", lGo.transform, new Vector3(0f, 0.19f, -0.025f), new Vector3(90f, 0f, 0f), 0.074f, 0.024f, _textures.TarnishedBrassMaterial);
+                MeshRenderer lPip = AddDomedIndicatorLens("LoadoutLens", lGo.transform, new Vector3(0f, 0.19f, -0.04f), new Vector3(-90f, 0f, 0f), 0.90f, _loadoutLensOffMat);
+                MeshRenderer lFrame;
+                TextMeshPro lLbl = AddFramedWorldLabelWithFrame(
+                    "LoadoutLabel",
+                    lGo.transform,
+                    new Vector3(0f, -0.02f, -0.03f),
+                    Vector3.zero,
+                    new Vector2(0.76f, 0.22f),
+                    loadoutNames[i],
+                    0.38f,
+                    DeadpressPalette.AgedNewsprint,
+                    0.011f,
+                    out lFrame);
+
+                _loadoutPlaques[i] = new LoadoutPlaqueVisual
+                {
+                    loadoutId = loadoutIds[i],
+                    statusPip = lPip,
+                    frameRenderer = lFrame,
+                    label = lLbl,
+                    marker = lm
+                };
+            }
+
+            // Endless Overtime Lever
+            GameObject endGo = new GameObject("EndlessOvertimeLever");
+            endGo.transform.SetParent(_rearStationRoot, false);
+            endGo.transform.localPosition = new Vector3(1.52f, 0.60f, -0.10f);
+
+            BoxCollider ebc = endGo.AddComponent<BoxCollider>();
+            ebc.size = new Vector3(0.68f, 0.38f, 0.26f);
+            _endlessLeverMarker = endGo.AddComponent<InteractableMarker>();
+            _endlessLeverMarker.kind = InteractableKind.EndlessOvertimeLever;
+            _endlessLeverMarker.hoverTitle = "ENDLESS OVERTIME";
+            _endlessLeverMarker.hoverDetail = "ENGAGE AFTER CLEARING EDITION 8";
+
+            AddCylinder("EndlessLensCollar", endGo.transform, new Vector3(0f, 0.19f, -0.025f), new Vector3(90f, 0f, 0f), 0.074f, 0.024f, _textures.TarnishedBrassMaterial);
+            _endlessLeverPip = AddDomedIndicatorLens("EndlessLens", endGo.transform, new Vector3(0f, 0.19f, -0.04f), new Vector3(-90f, 0f, 0f), 0.90f, _loadoutLensOffMat);
+            _endlessLeverLabel = AddFramedWorldLabel(
+                "EndlessLabel",
+                endGo.transform,
+                new Vector3(0f, -0.02f, -0.03f),
+                Vector3.zero,
+                new Vector2(0.60f, 0.22f),
+                "ENDLESS\nSTANDBY",
+                0.38f,
+                DeadpressPalette.AgedNewsprint,
+                0.009f);
+        }
+
+        private MeshRenderer AddPlaqueBacking(string name, Transform parent, Vector3 localPos, Vector3 localEuler, Vector2 size, float borderThickness = 0.016f)
         {
             Transform plaque = NewGroup(name, parent);
             plaque.localPosition = localPos;
@@ -3554,8 +4896,9 @@ namespace Deadpress.Presentation
 
             const float plateDepth = 0.018f;
             const float frameDepth = 0.014f;
-            AddBox("Frame", plaque, new Vector3(0f, 0f, 0.004f), new Vector3(size.x + borderThickness * 2f, size.y + borderThickness * 2f, frameDepth), _textures.TarnishedBrassMaterial);
+            MeshRenderer frameMr = AddBox("Frame", plaque, new Vector3(0f, 0f, 0.004f), new Vector3(size.x + borderThickness * 2f, size.y + borderThickness * 2f, frameDepth), _textures.TarnishedBrassMaterial);
             AddBox("Plate", plaque, Vector3.zero, new Vector3(size.x, size.y, plateDepth), _textures.CharcoalIronMaterial);
+            return frameMr;
         }
 
         private TextMeshPro AddFramedWorldLabel(
@@ -3569,9 +4912,71 @@ namespace Deadpress.Presentation
             Color color,
             float borderThickness = 0.016f)
         {
+            MeshRenderer unusedFrame;
+            return AddFramedWorldLabelWithFrame(name, parent, localPos, localEuler, rectSize, text, fontSize, color, borderThickness, out unusedFrame);
+        }
+
+        private TextMeshPro AddFramedWorldLabelWithFrame(
+            string name,
+            Transform parent,
+            Vector3 localPos,
+            Vector3 localEuler,
+            Vector2 rectSize,
+            string text,
+            float fontSize,
+            Color color,
+            float borderThickness,
+            out MeshRenderer frameRenderer)
+        {
             Vector3 backingOffset = Quaternion.Euler(localEuler) * new Vector3(0f, 0f, 0.016f);
-            AddPlaqueBacking(name + "Plaque", parent, localPos + backingOffset, localEuler, rectSize, borderThickness);
+            frameRenderer = AddPlaqueBacking(name + "Plaque", parent, localPos + backingOffset, localEuler, rectSize, borderThickness);
             return AddWorldLabel(name, parent, localPos, localEuler, rectSize, text, fontSize, color, false);
+        }
+
+        private static string FormatCompactDieRackLabel(string rawName)
+        {
+            if (string.IsNullOrEmpty(rawName)) return "DIE";
+            string upper = rawName.Trim().ToUpperInvariant();
+            switch (upper)
+            {
+                case "PNEUMATIC ACCUMULATOR": return "PNEUMATIC\nACCUM.";
+                case "GILDED MASTHEAD BLOCK": return "GILDED\nMASTHEAD";
+                case "SMUGGLER'S CHASE": return "SMUGGLER'S\nCHASE";
+                case "UNDERGROUND PAMPHLET": return "UNDERGND\nPAMPHLET";
+                case "SEDITIONIST'S QUOIN": return "SEDITION.\nQUOIN";
+                case "DOUBLE-STRIKE ROLLER": return "DOUBLE-\nSTRIKE";
+                case "PROOFREADER'S LOUPE": return "PROOF.\nLOUPE";
+                case "BLACKOUT CONDENSER": return "BLACKOUT\nCONDENS.";
+                case "CARBON-PAPER MATRIX": return "CARBON\nMATRIX";
+                case "IRON KNUCKLE BLOCK": return "IRON\nKNUCKLE";
+                case "TOURNIQUET CLAMP": return "TOURNIQ.\nCLAMP";
+                case "REDACTOR'S PRISM": return "REDACTOR\nPRISM";
+                case "STEAM REGULATOR": return "STEAM\nREGUL.";
+                case "BOILER GOVERNOR": return "BOILER\nGOVERN.";
+                case "CRIMSON FOUNTAIN": return "CRIMSON\nFOUNT.";
+                case "HALFTONE SCREEN": return "HALFTONE\nSCREEN";
+                case "LEAD TYPE-CASE": return "LEAD\nTYPE-CASE";
+                case "ROTARY CAMSHAFT": return "ROTARY\nCAMSHAFT";
+                case "HEAVY FLYWHEEL": return "HEAVY\nFLYWHEEL";
+                case "BRASS CALIPER": return "BRASS\nCALIPER";
+                case "HOT-LEAD MOLD": return "HOT-LEAD\nMOLD";
+                case "BONE-SAW GAUGE": return "BONE-SAW\nGAUGE";
+                case "CENSOR'S RAZOR": return "CENSOR'S\nRAZOR";
+                case "SLAG LADLE": return "SLAG\nLADLE";
+                default:
+                    int sp = upper.IndexOf(' ');
+                    if (sp > 0)
+                    {
+                        string w1 = upper.Substring(0, sp);
+                        string w2 = upper.Substring(sp + 1);
+                        int sp2 = w2.IndexOf(' ');
+                        if (sp2 > 0) w2 = w2.Substring(0, sp2);
+                        if (w1.Length > 10) w1 = w1.Substring(0, 9) + ".";
+                        if (w2.Length > 10) w2 = w2.Substring(0, 9) + ".";
+                        return w1 + "\n" + w2;
+                    }
+                    return upper.Length > 10 ? upper.Substring(0, 9) + "." : upper;
+            }
         }
 
         private TextMeshPro AddWorldLabel(
@@ -3679,6 +5084,21 @@ namespace Deadpress.Presentation
             StopAllCoroutines();
             _activeSequence = null;
             ClearBloodStains();
+            if (_lineHitFx != null)
+            {
+                _lineHitFx.ResetAllFx();
+            }
+            if (_leftHandMeshSet != null)
+            {
+                _leftHandMeshSet.Dispose();
+                _leftHandMeshSet = null;
+            }
+            if (_rightHandMeshSet != null)
+            {
+                _rightHandMeshSet.Dispose();
+                _rightHandMeshSet = null;
+            }
+            _sundryPropMeshes.Clear();
 
             if (_rigRoot != null)
             {
@@ -3699,9 +5119,14 @@ namespace Deadpress.Presentation
             _centerWorldLabels.Clear();
             _leftWorldLabels.Clear();
             _rightWorldLabels.Clear();
+            _dispatchWorldLabels.Clear();
+            _rearWorldLabels.Clear();
             _activeLabelBucket = null;
             _worldPlaqueTmpMat = null;
             _worldPaperInkTmpMat = null;
+            _loadoutLensOffMat = null;
+            _lensBezelMesh = null;
+            _lensDomeMesh = null;
 
             _drums = null;
             _proofPlates = null;
@@ -3712,12 +5137,30 @@ namespace Deadpress.Presentation
             _rightHand = null;
             _rackDies = null;
             _drumSockets = null;
+            _dualGraftButtons = null;
+            _blessingButtons = null;
             _moldVisuals = null;
             _stumpTargets = null;
             _shopUpgrades = null;
             _shopTypeDies = null;
+            _shopSundries = null;
+            _dispatchLanes = null;
+            _centerSundrySlots = null;
+            _tickerTapeLabel = null;
+            _breakerFuses = null;
+            _breakerOverridePip = null;
+            _breakerOverrideLabel = null;
+            _breakerOverrideMarker = null;
+            _breakerStatusLabel = null;
+            _loadoutPlaques = null;
+            _endlessLeverPip = null;
+            _endlessLeverLabel = null;
+            _endlessLeverMarker = null;
             _leftStationRoot = null;
             _rightStationRoot = null;
+            _rearStationRoot = null;
+            _dispatchManifoldRoot = null;
+            _breakerOverridePivot = null;
             _overheadLampRoot = null;
             _guillotineRoot = null;
             _guillotineBlade = null;
@@ -3729,6 +5172,72 @@ namespace Deadpress.Presentation
             _hoveredMarker = null;
             _rigBuilt = false;
             _isAnimating = false;
+        }
+
+        private MeshRenderer AddDomedIndicatorLens(
+            string name,
+            Transform parent,
+            Vector3 localPos,
+            Vector3 localEuler,
+            float uniformScale,
+            Material lensMat)
+        {
+            Transform grp = NewGroup(name, parent);
+            grp.localPosition = localPos;
+            grp.localRotation = Quaternion.Euler(localEuler);
+            grp.localScale = Vector3.one * uniformScale;
+
+            AddMeshGameObject("Bezel", grp, Vector3.zero, Quaternion.identity, _lensBezelMesh, _textures.TarnishedBrassMaterial);
+            GameObject domeGo = AddMeshGameObject("Dome", grp, new Vector3(0f, 0.008f, 0f), Quaternion.identity, _lensDomeMesh, lensMat);
+            return domeGo.GetComponent<MeshRenderer>();
+        }
+
+        private Mesh CreateDomeMesh(float radius, float height, int segments)
+        {
+            int segs = Mathf.Max(8, segments);
+            const int rings = 4;
+            List<Vector3> verts = new List<Vector3>((rings + 1) * (segs + 1));
+            List<Vector2> uvs = new List<Vector2>((rings + 1) * (segs + 1));
+            List<int> tris = new List<int>(rings * segs * 6);
+
+            for (int r = 0; r <= rings; r++)
+            {
+                float v = r / (float)rings;
+                float phi = v * (Mathf.PI * 0.5f);
+                float ringR = Mathf.Cos(phi) * radius;
+                float y = Mathf.Sin(phi) * height;
+                for (int s = 0; s <= segs; s++)
+                {
+                    float u = s / (float)segs;
+                    float theta = u * Mathf.PI * 2f;
+                    verts.Add(new Vector3(Mathf.Cos(theta) * ringR, y, Mathf.Sin(theta) * ringR));
+                    uvs.Add(new Vector2(u, v));
+                }
+            }
+
+            int stride = segs + 1;
+            for (int r = 0; r < rings; r++)
+            {
+                for (int s = 0; s < segs; s++)
+                {
+                    int a = r * stride + s;
+                    int b = a + stride;
+                    int c = b + 1;
+                    int d = a + 1;
+                    tris.Add(a); tris.Add(b); tris.Add(c);
+                    tris.Add(a); tris.Add(c); tris.Add(d);
+                }
+            }
+
+            Mesh mesh = new Mesh();
+            mesh.name = "ProcIndicatorDome";
+            mesh.vertices = verts.ToArray();
+            mesh.uv = uvs.ToArray();
+            mesh.triangles = tris.ToArray();
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            _ownedMeshes.Add(mesh);
+            return mesh;
         }
 
         private static Transform NewGroup(string name, Transform parent)

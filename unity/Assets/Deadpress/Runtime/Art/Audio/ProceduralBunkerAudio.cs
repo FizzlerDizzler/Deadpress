@@ -15,8 +15,8 @@ namespace Deadpress.ArtAudio
         private const float MaxAmplitude = 0.92f;
         private const int SfxPoolSize = 8;
         private const float TwoPi = Mathf.PI * 2f;
-        private const float ConduitHumStartHeat = 0.55f;
-        private const float ConduitHumFullHeat = 0.86f;
+        private const float ConduitHumStartHeat = 0.27f;
+        private const float ConduitHumFullHeat = 0.79f;
         private const float ConduitHumMaxGain = 0.58f;
         private const float ConduitHumFadeSpeed = 4.0f;
 
@@ -60,6 +60,17 @@ namespace Deadpress.ArtAudio
         private AudioClip _guillotineBladeRatchet;
         private AudioClip _crucibleProstheticSmelt;
         private AudioClip _conduitHeatHumLoop;
+        private AudioClip[] _inkSplatterClips;
+        private AudioClip _lineHitRuleSweep;
+        private AudioClip _pressHornChord;
+        private AudioClip _tickerTapeBurst;
+        private AudioClip _dispatchVacuumWhoosh;
+        private AudioClip _sundryGlassClink;
+        private AudioClip _sundryClothScrub;
+        private AudioClip _sundryWaxStrike;
+        private AudioClip _sundryIronChime;
+        private AudioClip _breakerFuseThrow;
+        private AudioClip _columnBlessingChime;
 
         public float MusicVolume
         {
@@ -152,6 +163,23 @@ namespace Deadpress.ArtAudio
             _guillotineBladeRatchet = RegisterClip("GuillotineBladeRatchet", BuildGuillotineBladeRatchet());
             _crucibleProstheticSmelt = RegisterClip("CrucibleProstheticSmelt", BuildCrucibleProstheticSmelt());
             _conduitHeatHumLoop = RegisterClip("ConduitHeatHumLoop", BuildConduitHeatHumLoop());
+            _inkSplatterClips = new AudioClip[]
+            {
+                RegisterClip("InkSplatter_T1", BuildInkSplatter(1)),
+                RegisterClip("InkSplatter_T2", BuildInkSplatter(2)),
+                RegisterClip("InkSplatter_T3", BuildInkSplatter(3)),
+                RegisterClip("InkSplatter_T4", BuildInkSplatter(4))
+            };
+            _lineHitRuleSweep = RegisterClip("LineHitRuleSweep", BuildLineHitRuleSweep());
+            _pressHornChord = RegisterClip("PressHornChord", BuildPressHornChord());
+            _tickerTapeBurst = RegisterClip("TickerTapeBurst", BuildTickerTapeBurst());
+            _dispatchVacuumWhoosh = RegisterClip("DispatchVacuumWhoosh", BuildDispatchVacuumWhoosh());
+            _sundryGlassClink = RegisterClip("SundryGlassClink", BuildSundryGlassClink());
+            _sundryClothScrub = RegisterClip("SundryClothScrub", BuildSundryClothScrub());
+            _sundryWaxStrike = RegisterClip("SundryWaxStrike", BuildSundryWaxStrike());
+            _sundryIronChime = RegisterClip("SundryIronChime", BuildSundryIronChime());
+            _breakerFuseThrow = RegisterClip("BreakerFuseThrow", BuildBreakerFuseThrow());
+            _columnBlessingChime = RegisterClip("ColumnBlessingChime", BuildColumnBlessingChime());
 
             if (_ambientSource != null)
             {
@@ -294,12 +322,95 @@ namespace Deadpress.ArtAudio
             PlayClip(_crucibleProstheticSmelt, 0.92f, 1.0f);
         }
 
+        public void PlayInkSplatter(int comboTier)
+        {
+            EnsureInitialized();
+            if (_inkSplatterClips == null || _inkSplatterClips.Length == 0) return;
+            int idx = Mathf.Clamp(comboTier - 1, 0, _inkSplatterClips.Length - 1);
+            float gain = 0.72f + idx * 0.09f;
+            PlayClip(_inkSplatterClips[idx], gain, 1.0f);
+        }
+
+        public void PlayLineHitRuleSweep(int comboIndex)
+        {
+            int clamped = Mathf.Clamp(comboIndex, 0, 14);
+            float pitch = Mathf.Pow(1.06f, clamped);
+            PlayClip(_lineHitRuleSweep, 0.78f, pitch);
+        }
+
+        public void PlayPressHornChord()
+        {
+            PlayClip(_pressHornChord, 0.94f, 1.0f);
+        }
+
+        public void PlayTickerTapeBurst()
+        {
+            PlayClip(_tickerTapeBurst, 0.84f, 1.0f);
+        }
+
+        public void PlayDispatchVacuumWhoosh()
+        {
+            PlayClip(_dispatchVacuumWhoosh, 0.92f, 1.0f);
+        }
+
+        public void PlaySundryUse(string sundryId)
+        {
+            string key = NormalizeKey(sundryId);
+            if (key == "keroseneflask" || key == "kerosene" || key == "flask")
+            {
+                PlayClip(_sundryGlassClink, 0.86f, 1.0f);
+                return;
+            }
+            if (key == "benzinerag" || key == "benzine" || key == "rag")
+            {
+                PlayClip(_sundryClothScrub, 0.86f, 1.0f);
+                return;
+            }
+            if (key == "smuggledragpaper" || key == "ragpaper" || key == "paperroll" || key == "scroll")
+            {
+                PlayClip(_sundryClothScrub, 0.82f, 1.24f);
+                return;
+            }
+            if (key == "bloodtallowtaper" || key == "tallowtaper" || key == "taper" || key == "candle")
+            {
+                PlayClip(_sundryWaxStrike, 0.88f, 1.0f);
+                return;
+            }
+            if (key == "boneburnisher" || key == "burnisher" || key == "bonefolder")
+            {
+                PlayClip(_sundryIronChime, 0.80f, 1.22f);
+                return;
+            }
+            if (key == "pneumaticbribe" || key == "bribe" || key == "capsule")
+            {
+                PlayClip(_sundryIronChime, 0.86f, 0.88f);
+                return;
+            }
+            if (key == "rosinchalk" || key == "rosin" || key == "chalk")
+            {
+                PlayClip(_sundryClothScrub, 0.78f, 0.82f);
+                return;
+            }
+            PlayClip(_sundryIronChime, 0.88f, 1.0f);
+        }
+
+        public void PlayBreakerFuseThrow()
+        {
+            PlayClip(_breakerFuseThrow, 0.96f, 1.0f);
+        }
+
+        public void PlayColumnBlessingChime()
+        {
+            PlayClip(_columnBlessingChime, 0.90f, 1.0f);
+        }
+
         public void SetConduitHeatHum(float heat01)
         {
             EnsureInitialized();
             _conduitHeatLevel = Mathf.Clamp01(heat01);
             float ramp = Mathf.InverseLerp(ConduitHumStartHeat, ConduitHumFullHeat, _conduitHeatLevel);
-            _targetConduitGain = ramp * ramp * (3f - 2f * ramp);
+            // Smooth gentle cubic ramp matching the -7% hold-jam curve (0.27 -> 0.79).
+            _targetConduitGain = ramp * ramp * ramp;
 
             if (!Application.isPlaying)
             {
@@ -982,6 +1093,347 @@ namespace Deadpress.ArtAudio
                 buf[i] = buzz * pulse + lp * 0.08f;
             }
             return buf;
+        }
+
+        private static float[] BuildInkSplatter(int tier)
+        {
+            // Tier 1: tiny wet dab -> 2: sharp slap -> 3: pressurized heavy splash -> 4: broadsheet eruption.
+            float dur = tier == 1 ? 0.095f : (tier == 2 ? 0.16f : (tier == 3 ? 0.28f : 0.44f));
+            int len = Mathf.RoundToInt(SampleRate * dur);
+            float[] buf = new float[len];
+            uint rng = (uint)(0x19260000 + tier * 7919);
+            float lp = 0f;
+            float prev = 0f;
+
+            for (int i = 0; i < len; i++)
+            {
+                float t = i / (float)SampleRate;
+                float n = NextSigned(ref rng);
+                float hp = n - prev * 0.55f;
+                prev = n;
+
+                float sample = 0f;
+                if (tier == 1)
+                {
+                    float plip = Mathf.Sin(TwoPi * Mathf.Lerp(280f, 720f, Mathf.Clamp01(t / 0.04f)) * t) * Mathf.Exp(-t * 48f) * 0.52f;
+                    lp += (hp - lp) * 0.30f;
+                    sample = plip + lp * Mathf.Exp(-t * 42f) * 0.48f;
+                }
+                else if (tier == 2)
+                {
+                    float slap = Mathf.Sin(TwoPi * Mathf.Lerp(210f, 78f, Mathf.Clamp01(t / 0.06f)) * t) * Mathf.Exp(-t * 28f) * 0.68f;
+                    lp += (hp - lp) * 0.38f;
+                    float wet = lp * Mathf.Exp(-t * 24f) * 0.72f;
+                    float drip = t > 0.06f ? Mathf.Sin(TwoPi * 640f * (t - 0.06f)) * Mathf.Exp(-(t - 0.06f) * 44f) * 0.20f : 0f;
+                    sample = slap + wet + drip;
+                }
+                else if (tier == 3)
+                {
+                    float thump = Mathf.Sin(TwoPi * Mathf.Lerp(155f, 44f, Mathf.Clamp01(t / 0.11f)) * t) * Mathf.Exp(-t * 15f) * 0.82f;
+                    lp += (hp - lp) * Mathf.Lerp(0.46f, 0.12f, Mathf.Clamp01(t / dur));
+                    float spray = lp * Mathf.Exp(-t * 9.5f) * 0.78f;
+                    float sputter = (Mathf.Sin(TwoPi * 48f * t) > 0.2f ? 1f : 0.4f);
+                    sample = thump + spray * sputter;
+                }
+                else
+                {
+                    float slam = Mathf.Sin(TwoPi * Mathf.Lerp(142f, 28f, Mathf.Clamp01(t / 0.18f)) * t) * Mathf.Exp(-t * 6.5f) * 0.90f;
+                    lp += (hp - lp) * Mathf.Lerp(0.52f, 0.10f, Mathf.Clamp01(t / dur));
+                    float roar = lp * Mathf.Exp(-t * 5.2f) * 0.85f;
+                    float bubblePhase = (t * 22f) % 1f;
+                    float droplets = bubblePhase < 0.22f
+                        ? Mathf.Sin(TwoPi * Mathf.Lerp(320f, 890f, bubblePhase / 0.22f) * t) * (1f - t / dur) * 0.18f
+                        : 0f;
+                    sample = slam + roar + droplets;
+                }
+                buf[i] = sample;
+            }
+            return buf;
+        }
+
+        private static float[] BuildLineHitRuleSweep()
+        {
+            int len = Mathf.RoundToInt(SampleRate * 0.19f);
+            float[] buf = new float[len];
+            uint rng = 0x19261111u;
+            float prev = 0f;
+            float phase = 0f;
+
+            for (int i = 0; i < len; i++)
+            {
+                float t = i / (float)SampleRate;
+                float p = t / 0.19f;
+                float freq = Mathf.Lerp(420f, 1340f, p * p);
+                phase += TwoPi * freq / SampleRate;
+                float zip = (Mathf.Sin(phase) * 0.46f + Mathf.Sin(phase * 2.02f) * 0.18f) * Mathf.Sin(Mathf.PI * p);
+                float n = NextSigned(ref rng);
+                float hp = n - prev * 0.80f;
+                prev = n;
+                buf[i] = zip + hp * Mathf.Sin(Mathf.PI * p) * 0.20f;
+            }
+            return buf;
+        }
+
+        private static float[] BuildPressHornChord()
+        {
+            int len = Mathf.RoundToInt(SampleRate * 1.15f);
+            float[] buf = new float[len];
+            uint rng = 0x19262222u;
+            float lp = 0f;
+            float prev = 0f;
+            float[] freqs = { 110.0f, 164.81f, 220.0f }; // Resonant A2/E3/A3 factory steam-horn chord.
+
+            for (int i = 0; i < len; i++)
+            {
+                float t = i / (float)SampleRate;
+                float attack = Mathf.Min(1f, t / 0.045f);
+                float decay = Mathf.Exp(-t * 1.9f);
+                float env = attack * decay;
+
+                float chord = 0f;
+                for (int k = 0; k < freqs.Length; k++)
+                {
+                    float f = freqs[k] * (1f + 0.004f * Mathf.Sin(TwoPi * 4.5f * t + k));
+                    chord += Mathf.Sin(TwoPi * f * t) * 0.26f
+                           + Mathf.Sin(TwoPi * f * 2f * t) * 0.12f
+                           + Mathf.Sin(TwoPi * f * 3f * t) * 0.06f;
+                }
+                float warmBrass = Mathf.Clamp(chord * 1.4f, -0.82f, 0.82f) * 0.80f * env;
+
+                float n = NextSigned(ref rng);
+                float hp = n - prev * 0.62f;
+                prev = n;
+                lp += (hp - lp) * 0.24f;
+                float steam = lp * Mathf.Min(1f, t / 0.06f) * Mathf.Exp(-t * 2.8f) * 0.34f;
+                buf[i] = warmBrass + steam;
+            }
+            return buf;
+        }
+
+        private static float[] BuildTickerTapeBurst()
+        {
+            int len = Mathf.RoundToInt(SampleRate * 0.38f);
+            float[] buf = new float[len];
+            uint rng = 0x19263333u;
+            float prev = 0f;
+            float[] clackTimes = { 0.000f, 0.046f, 0.088f, 0.142f, 0.190f, 0.248f };
+
+            for (int i = 0; i < len; i++)
+            {
+                float t = i / (float)SampleRate;
+                float n = NextSigned(ref rng);
+                float hp = n - prev * 0.82f;
+                prev = n;
+                float sample = 0f;
+
+                for (int k = 0; k < clackTimes.Length; k++)
+                {
+                    float ct = t - clackTimes[k];
+                    if (ct >= 0f && ct < 0.042f)
+                    {
+                        float env = Mathf.Exp(-ct * 105f);
+                        float brass = Mathf.Sin(TwoPi * (1480f + (k % 3) * 190f) * ct) * 0.36f
+                                    + Mathf.Sin(TwoPi * (2960f + (k % 2) * 240f) * ct) * 0.18f;
+                        sample += (brass + hp * 0.50f) * env;
+                    }
+                }
+                if (t >= 0.29f)
+                {
+                    float bellT = t - 0.29f;
+                    sample += Mathf.Sin(TwoPi * 1760f * bellT) * Mathf.Exp(-bellT * 28f) * 0.22f;
+                }
+                buf[i] = sample;
+            }
+            return buf;
+        }
+
+        private static float[] BuildDispatchVacuumWhoosh()
+        {
+            int len = Mathf.RoundToInt(SampleRate * 0.62f);
+            float[] buf = new float[len];
+            uint rng = 0x19264444u;
+            float lp = 0f;
+            float prev = 0f;
+
+            for (int i = 0; i < len; i++)
+            {
+                float t = i / (float)SampleRate;
+                float n = NextSigned(ref rng);
+                float sample = 0f;
+
+                // Initial hollow brass tube thwump (0.00 - 0.14s).
+                if (t < 0.18f)
+                {
+                    sample += Mathf.Sin(TwoPi * Mathf.Lerp(180f, 52f, Mathf.Clamp01(t / 0.09f)) * t)
+                            * Mathf.Exp(-t * 24f) * 0.78f;
+                }
+                // Suction vacuum rush (0.06 - 0.52s).
+                if (t >= 0.05f && t < 0.54f)
+                {
+                    float p = (t - 0.05f) / 0.49f;
+                    float hp = n - prev * 0.55f;
+                    prev = n;
+                    lp += (hp - lp) * Mathf.Lerp(0.12f, 0.54f, Mathf.Sin(Mathf.PI * p));
+                    float env = Mathf.Sin(Mathf.PI * p);
+                    float tubeRes = Mathf.Sin(TwoPi * Mathf.Lerp(130f, 340f, p) * t) * 0.18f;
+                    sample += (lp * 0.90f + tubeRes) * env;
+                }
+                // Closing valve thud at 0.46s.
+                if (t >= 0.46f)
+                {
+                    float vt = t - 0.46f;
+                    sample += Mathf.Sin(TwoPi * Mathf.Lerp(145f, 40f, Mathf.Clamp01(vt / 0.08f)) * vt)
+                            * Mathf.Exp(-vt * 30f) * 0.70f;
+                }
+                buf[i] = sample;
+            }
+            return buf;
+        }
+
+        private static float[] BuildSundryGlassClink()
+        {
+            int len = Mathf.RoundToInt(SampleRate * 0.28f);
+            float[] buf = new float[len];
+            for (int i = 0; i < len; i++)
+            {
+                float t = i / (float)SampleRate;
+                float ping = Mathf.Sin(TwoPi * 1920f * t) * 0.44f * Mathf.Exp(-t * 14f)
+                           + Mathf.Sin(TwoPi * 3180f * t) * 0.26f * Mathf.Exp(-t * 18f)
+                           + Mathf.Sin(TwoPi * 4420f * t) * 0.14f * Mathf.Exp(-t * 24f);
+                float second = t >= 0.075f
+                    ? (Mathf.Sin(TwoPi * 2140f * (t - 0.075f)) * 0.30f * Mathf.Exp(-(t - 0.075f) * 18f))
+                    : 0f;
+                buf[i] = ping + second;
+            }
+            return buf;
+        }
+
+        private static float[] BuildSundryClothScrub()
+        {
+            int len = Mathf.RoundToInt(SampleRate * 0.34f);
+            float[] buf = new float[len];
+            uint rng = 0x19265555u;
+            float lp = 0f;
+            float prev = 0f;
+            for (int i = 0; i < len; i++)
+            {
+                float t = i / (float)SampleRate;
+                float n = NextSigned(ref rng);
+                float hp = n - prev * 0.68f;
+                prev = n;
+                lp += (hp - lp) * 0.36f;
+                float scrubEnv = Mathf.Abs(Mathf.Sin(TwoPi * 3.0f * t)) * Mathf.Sin(Mathf.PI * (t / 0.34f));
+                buf[i] = lp * scrubEnv * 0.90f;
+            }
+            return buf;
+        }
+
+        private static float[] BuildSundryWaxStrike()
+        {
+            int len = Mathf.RoundToInt(SampleRate * 0.32f);
+            float[] buf = new float[len];
+            uint rng = 0x19266666u;
+            float lp = 0f;
+            float prev = 0f;
+            for (int i = 0; i < len; i++)
+            {
+                float t = i / (float)SampleRate;
+                float n = NextSigned(ref rng);
+                float hp = n - prev * 0.78f;
+                prev = n;
+                lp += (hp - lp) * 0.44f;
+                float scratch = t < 0.09f ? hp * Mathf.Sin(Mathf.PI * (t / 0.09f)) * 0.65f : 0f;
+                float flare = t >= 0.07f
+                    ? lp * Mathf.Exp(-(t - 0.07f) * 8.5f) * 0.78f
+                    + Mathf.Sin(TwoPi * 260f * (t - 0.07f)) * Mathf.Exp(-(t - 0.07f) * 18f) * 0.24f
+                    : 0f;
+                buf[i] = scratch + flare;
+            }
+            return buf;
+        }
+
+        private static float[] BuildSundryIronChime()
+        {
+            int len = Mathf.RoundToInt(SampleRate * 0.36f);
+            float[] buf = new float[len];
+            for (int i = 0; i < len; i++)
+            {
+                float t = i / (float)SampleRate;
+                float body = Mathf.Sin(TwoPi * Mathf.Lerp(210f, 82f, Mathf.Clamp01(t / 0.06f)) * t) * Mathf.Exp(-t * 28f) * 0.56f;
+                float chime = Mathf.Sin(TwoPi * 660f * t) * 0.34f * Mathf.Exp(-t * 9.5f)
+                            + Mathf.Sin(TwoPi * 1348f * t) * 0.22f * Mathf.Exp(-t * 14f)
+                            + Mathf.Sin(TwoPi * 2040f * t) * 0.12f * Mathf.Exp(-t * 20f);
+                buf[i] = body + chime;
+            }
+            return buf;
+        }
+
+        private static float[] BuildBreakerFuseThrow()
+        {
+            int len = Mathf.RoundToInt(SampleRate * 0.48f);
+            float[] buf = new float[len];
+            uint rng = 0x19267777u;
+            float prev = 0f;
+
+            for (int i = 0; i < len; i++)
+            {
+                float t = i / (float)SampleRate;
+                float n = NextSigned(ref rng);
+                float hp = n - prev * 0.85f;
+                prev = n;
+
+                // Heavy ceramic knife-switch clunk.
+                float clunk = Mathf.Sin(TwoPi * Mathf.Lerp(230f, 54f, Mathf.Clamp01(t / 0.07f)) * t)
+                            * Mathf.Exp(-t * 24f) * 0.82f;
+                float ceramic = Mathf.Sin(TwoPi * 940f * t) * Mathf.Exp(-t * 48f) * 0.30f;
+
+                // 60 Hz power arc snap from 0.045s onward.
+                float arc = 0f;
+                if (t >= 0.045f)
+                {
+                    float at = t - 0.045f;
+                    float hum = Mathf.Sin(TwoPi * 60f * at) * 0.48f
+                              + Mathf.Sin(TwoPi * 120f * at) * 0.34f
+                              + Mathf.Sin(TwoPi * 180f * at) * 0.20f;
+                    float snapEnv = Mathf.Exp(-at * 6.8f);
+                    arc = (Mathf.Clamp(hum * 1.6f, -0.8f, 0.8f) * 0.62f + hp * 0.48f * Mathf.Exp(-at * 22f)) * snapEnv;
+                }
+                buf[i] = clunk + ceramic + arc;
+            }
+            return buf;
+        }
+
+        private static float[] BuildColumnBlessingChime()
+        {
+            int len = Mathf.RoundToInt(SampleRate * 0.68f);
+            float[] buf = new float[len];
+            for (int i = 0; i < len; i++)
+            {
+                float t = i / (float)SampleRate;
+                float strike = Mathf.Sin(TwoPi * Mathf.Lerp(260f, 92f, Mathf.Clamp01(t / 0.05f)) * t)
+                             * Mathf.Exp(-t * 26f) * 0.44f;
+                float anvil = Mathf.Sin(TwoPi * 587.33f * t) * 0.42f * Mathf.Exp(-t * 4.2f)
+                            + Mathf.Sin(TwoPi * 1174.66f * t) * 0.26f * Mathf.Exp(-t * 6.2f)
+                            + Mathf.Sin(TwoPi * 1760.0f * t) * 0.16f * Mathf.Exp(-t * 8.6f)
+                            + Mathf.Sin(TwoPi * 2650.0f * t) * 0.08f * Mathf.Exp(-t * 13.0f);
+                buf[i] = strike + anvil;
+            }
+            return buf;
+        }
+
+        private static string NormalizeKey(string raw)
+        {
+            if (string.IsNullOrEmpty(raw)) return string.Empty;
+            char[] buf = new char[raw.Length];
+            int len = 0;
+            for (int i = 0; i < raw.Length; i++)
+            {
+                char c = raw[i];
+                if (c == '_' || c == '-' || c == ' ' || c == '.') continue;
+                if (c >= 'A' && c <= 'Z') c = (char)(c + 32);
+                buf[len++] = c;
+            }
+            return new string(buf, 0, len);
         }
 
         private static float NextSigned(ref uint state)

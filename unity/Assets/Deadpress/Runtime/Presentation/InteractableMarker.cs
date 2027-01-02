@@ -18,11 +18,20 @@ namespace Deadpress.Presentation
         DrumGraftSocket = 10,
         ProstheticMold = 11,
         CrucibleStumpTarget = 12,
-        DecreeSlip = 13
+        DecreeSlip = 13,
+        SundrySlot = 14,
+        ShopSundry = 15,
+        DispatchLane = 16,
+        BreakerFuseSocket = 17,
+        BreakerOverrideSwitch = 18,
+        ShiftLoadoutPlaque = 19,
+        EndlessOvertimeLever = 20,
+        ColumnBlessingButton = 21,
+        DualGraftTarget = 22
     }
 
     /// <summary>
-    /// Collider metadata tagging diegetic 3D controls across all three bunker stations.
+    /// Collider metadata tagging diegetic 3D controls across all four bunker stations.
     /// </summary>
     public sealed class InteractableMarker : MonoBehaviour
     {
@@ -33,6 +42,11 @@ namespace Deadpress.Presentation
         public int digitIndex = -1;
         public string itemId = string.Empty;
         public ProstheticKind prostheticKind = ProstheticKind.None;
+        public SundryId sundryId = SundryId.KeroseneFlask;
+        public int sundrySlotIndex = -1;
+        public int fuseSlotIndex = -1;
+        public ShiftLoadoutId loadoutId = ShiftLoadoutId.NightDeskStandard;
+        public ColumnBlessingKind blessingKind = ColumnBlessingKind.None;
         public string hoverTitle = string.Empty;
         public string hoverDetail = string.Empty;
     }

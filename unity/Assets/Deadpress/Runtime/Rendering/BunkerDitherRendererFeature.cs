@@ -8,6 +8,9 @@ namespace Deadpress.Rendering
     {
         public static float RedFlash { get; set; } = 0f;
         public static float HeatLevel { get; set; } = 0f;
+        public static float InkSplatterIntensity { get; set; } = 0f;
+        public static float InkSplatterSeed { get; set; } = 0f;
+        public static float AmberBurstFlash { get; set; } = 0f;
         public static RenderTexture CrispUiOverlayTexture { get; set; }
         public static RenderTexture CrispWorldTextOverlayTexture { get; set; }
         public static bool CrispUiOverlayPremultiplied { get; set; } = false;
@@ -131,9 +134,14 @@ namespace Deadpress.Rendering
             private static readonly int GrainStrengthId = Shader.PropertyToID("_GrainStrength");
             private static readonly int HeatLevelId = Shader.PropertyToID("_HeatLevel");
             private static readonly int RedFlashId = Shader.PropertyToID("_RedFlash");
+            private static readonly int InkSplatterIntensityId = Shader.PropertyToID("_InkSplatterIntensity");
+            private static readonly int InkSplatterSeedId = Shader.PropertyToID("_InkSplatterSeed");
+            private static readonly int AmberBurstFlashId = Shader.PropertyToID("_AmberBurstFlash");
             private static readonly int VoidColorId = Shader.PropertyToID("_VoidColor");
             private static readonly int FlashColorId = Shader.PropertyToID("_FlashColor");
             private static readonly int BloodColorId = Shader.PropertyToID("_BloodColor");
+            private static readonly int InkColorId = Shader.PropertyToID("_InkColor");
+            private static readonly int AmberColorId = Shader.PropertyToID("_AmberColor");
             private static readonly int WorldTextOverlayTexId = Shader.PropertyToID("_WorldTextOverlayTex");
             private static readonly int HasWorldTextOverlayId = Shader.PropertyToID("_HasWorldTextOverlay");
             private static readonly int UiOverlayTexId = Shader.PropertyToID("_UiOverlayTex");
@@ -187,9 +195,14 @@ namespace Deadpress.Rendering
                 _material.SetFloat(GrainStrengthId, _feature.grainStrength);
                 _material.SetFloat(HeatLevelId, Mathf.Clamp01(HeatLevel));
                 _material.SetFloat(RedFlashId, Mathf.Clamp01(RedFlash));
+                _material.SetFloat(InkSplatterIntensityId, Mathf.Clamp01(InkSplatterIntensity));
+                _material.SetFloat(InkSplatterSeedId, InkSplatterSeed);
+                _material.SetFloat(AmberBurstFlashId, Mathf.Clamp01(AmberBurstFlash));
                 _material.SetColor(VoidColorId, DeadpressPalette.BunkerVoid);
                 _material.SetColor(FlashColorId, DeadpressPalette.CensorRed);
                 _material.SetColor(BloodColorId, DeadpressPalette.BloodInk);
+                _material.SetColor(InkColorId, DeadpressPalette.CharcoalIron);
+                _material.SetColor(AmberColorId, DeadpressPalette.TungstenAmber);
                 _material.SetTexture(WorldTextOverlayTexId, hasWorldTextOverlay ? (Texture)worldTextOverlay : Texture2D.blackTexture);
                 _material.SetFloat(HasWorldTextOverlayId, hasWorldTextOverlay ? 1f : 0f);
                 _material.SetTexture(UiOverlayTexId, hasUiOverlay ? (Texture)uiOverlay : Texture2D.blackTexture);

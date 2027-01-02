@@ -32,6 +32,8 @@ namespace Deadpress.Presentation
         private CycleMode _pendingCycleMode = CycleMode.FullPress;
         private string _selectedUnassignedDieId = string.Empty;
         private ProstheticKind _selectedProstheticMold = ProstheticKind.None;
+        private int _selectedCrucibleColumn;
+        private RunPhase _lastSeenPhase = RunPhase.Title;
         private bool _initialized;
 
         public VerticalSliceRunController Controller
@@ -119,6 +121,9 @@ namespace Deadpress.Presentation
             Time.timeScale = 1f;
             BunkerDitherRendererFeature.RedFlash = 0f;
             BunkerDitherRendererFeature.HeatLevel = 0f;
+            BunkerDitherRendererFeature.InkSplatterIntensity = 0f;
+            BunkerDitherRendererFeature.InkSplatterSeed = 0f;
+            BunkerDitherRendererFeature.AmberBurstFlash = 0f;
 
             if (bunkerAudio != null)
             {
@@ -132,6 +137,31 @@ namespace Deadpress.Presentation
             }
         }
 
+        public void ForceTriggerComboFxForTest(int comboTier)
+        {
+            InitializeIfNeeded();
+            if (rig == null || rig.LineHitFx == null) return;
+            int tier = Mathf.Clamp(comboTier, 1, 4);
+            int hits = tier == 1 ? 1 : (tier == 2 ? 3 : (tier == 3 ? 6 : 9));
+            int imp = tier * 42;
+            rig.LineHitFx.TriggerComboEruption(
+                tier,
+                hits,
+                imp,
+                defaultSeed + (uint)(tier * 31),
+                rig.AddShake,
+                rig.AddLampSwingImpulse);
+            if (bunkerAudio != null)
+            {
+                bunkerAudio.PlayInkSplatter(tier);
+                if (tier >= 4) bunkerAudio.PlayPressHornChord();
+            }
+            if (hud != null)
+            {
+                hud.RenderCrispUiNow();
+            }
+        }
+
         public void StartRunImmediate(uint seed)
         {
             InitializeIfNeeded();
@@ -140,8 +170,13 @@ namespace Deadpress.Presentation
             _pendingCycleMode = CycleMode.FullPress;
             _selectedUnassignedDieId = string.Empty;
             _selectedProstheticMold = ProstheticKind.None;
+            _selectedCrucibleColumn = 0;
+            _lastSeenPhase = RunPhase.Title;
             Time.timeScale = 1f;
             BunkerDitherRendererFeature.RedFlash = 0f;
+            BunkerDitherRendererFeature.InkSplatterIntensity = 0f;
+            BunkerDitherRendererFeature.InkSplatterSeed = 0f;
+            BunkerDitherRendererFeature.AmberBurstFlash = 0f;
 
             if (bunkerAudio != null)
             {
@@ -155,10 +190,13 @@ namespace Deadpress.Presentation
                 rig.ResetVisuals();
                 rig.SetCycleModePreview(_pendingCycleMode);
                 rig.SetSelectedDieAndMold(_selectedUnassignedDieId, _selectedProstheticMold);
+                rig.SetSelectedCrucibleColumn(_selectedCrucibleColumn);
+                if (rig.LineHitFx != null) rig.LineHitFx.SetPaused(false);
                 rig.SnapToStation(BunkerStation.CenterPress, true);
             }
 
             _controller.StartNewRun(seed);
+            _lastSeenPhase = _controller.Phase;
             if (hud != null)
             {
                 hud.SetScreen(ShellScreen.Playing, true);
@@ -194,6 +232,7 @@ namespace Deadpress.Presentation
             }
             if (_controller.Phase == RunPhase.Title
                 || _controller.Phase == RunPhase.Victory
+                || _controller.Phase == RunPhase.TrueVictory
                 || _controller.Phase == RunPhase.GameOver
                 || _controller.Phase == RunPhase.GuillotineChoice)
             {
@@ -237,7 +276,7 @@ namespace Deadpress.Presentation
             }
             if (hud != null)
             {
-                if (snap.Phase == RunPhase.Victory || snap.Phase == RunPhase.GameOver)
+                if (snap.Phase == RunPhase.Victory || snap.Phase == RunPhase.TrueVictory || snap.Phase == RunPhase.GameOver)
                 {
                     hud.SetScreen(ShellScreen.Ended, true);
                 }
@@ -328,6 +367,12 @@ namespace Deadpress.Presentation
                 _controller.ProstheticCrafted += OnProstheticCrafted;
                 _controller.EarlyDispatchLockedIn += OnEarlyDispatchLockedIn;
                 _controller.RunEnded += OnRunEnded;
+                _controller.TickerLineEmitted += OnTickerLineEmitted;
+                _controller.SundryUsed += OnSundryUsed;
+                _controller.DispatchRouteChosen += OnDispatchRouteChosen;
+                _controller.LivingSlugAcquired += OnLivingSlugAcquired;
+                _controller.BreakerFuseSlotted += OnBreakerFuseSlotted;
+                _controller.TrueEndingTriggered += OnTrueEndingTriggered;
             }
 
             if (inputController != null)
@@ -359,6 +404,9 @@ namespace Deadpress.Presentation
                 hud.MusicVolumeChanged += OnMusicVolumeChanged;
                 hud.SfxVolumeChanged += OnSfxVolumeChanged;
                 hud.DitherToggled += OnDitherToggled;
+                hud.LoadoutSelected += OnLoadoutSelected;
+                hud.EndlessOvertimeClicked += OnEndlessOvertimeClicked;
+                hud.SundryClicked += OnSundryClicked;
             }
         }
 
@@ -375,6 +423,12 @@ namespace Deadpress.Presentation
                 _controller.ProstheticCrafted -= OnProstheticCrafted;
                 _controller.EarlyDispatchLockedIn -= OnEarlyDispatchLockedIn;
                 _controller.RunEnded -= OnRunEnded;
+                _controller.TickerLineEmitted -= OnTickerLineEmitted;
+                _controller.SundryUsed -= OnSundryUsed;
+                _controller.DispatchRouteChosen -= OnDispatchRouteChosen;
+                _controller.LivingSlugAcquired -= OnLivingSlugAcquired;
+                _controller.BreakerFuseSlotted -= OnBreakerFuseSlotted;
+                _controller.TrueEndingTriggered -= OnTrueEndingTriggered;
             }
 
             if (inputController != null)
@@ -406,6 +460,9 @@ namespace Deadpress.Presentation
                 hud.MusicVolumeChanged -= OnMusicVolumeChanged;
                 hud.SfxVolumeChanged -= OnSfxVolumeChanged;
                 hud.DitherToggled -= OnDitherToggled;
+                hud.LoadoutSelected -= OnLoadoutSelected;
+                hud.EndlessOvertimeClicked -= OnEndlessOvertimeClicked;
+                hud.SundryClicked -= OnSundryClicked;
             }
         }
 
@@ -505,6 +562,7 @@ namespace Deadpress.Presentation
             }
             if (_controller.Phase == RunPhase.Title
                 || _controller.Phase == RunPhase.Victory
+                || _controller.Phase == RunPhase.TrueVictory
                 || _controller.Phase == RunPhase.GameOver)
             {
                 return;
@@ -521,6 +579,10 @@ namespace Deadpress.Presentation
         private void SetPaused(bool paused)
         {
             _isPaused = paused;
+            if (rig != null && rig.LineHitFx != null)
+            {
+                rig.LineHitFx.SetPaused(paused);
+            }
             Time.timeScale = paused ? 0f : 1f;
             if (bunkerAudio != null)
             {
@@ -537,6 +599,9 @@ namespace Deadpress.Presentation
             Time.timeScale = 1f;
             BunkerDitherRendererFeature.RedFlash = 0f;
             BunkerDitherRendererFeature.HeatLevel = 0f;
+            BunkerDitherRendererFeature.InkSplatterIntensity = 0f;
+            BunkerDitherRendererFeature.InkSplatterSeed = 0f;
+            BunkerDitherRendererFeature.AmberBurstFlash = 0f;
             if (bunkerAudio != null)
             {
                 bunkerAudio.SetPausedDuck(false);
@@ -608,6 +673,15 @@ namespace Deadpress.Presentation
             if (_controller.Phase == RunPhase.EditionCleared)
             {
                 TriggerAdvanceEdition();
+                return;
+            }
+            if (_controller.Phase == RunPhase.DispatchBoard)
+            {
+                SnapToStation(BunkerStation.RightDumbwaiter, false);
+                if (hud != null)
+                {
+                    hud.SetHoverTooltip("DISPATCH BOARD", "CLICK ONE OF 3 PNEUMATIC LANES ON DUMBWAITER", true);
+                }
                 return;
             }
             if (_controller.Phase == RunPhase.CycleSelect)
@@ -693,6 +767,7 @@ namespace Deadpress.Presentation
             }
             if (_controller.Phase == RunPhase.Title
                 || _controller.Phase == RunPhase.Victory
+                || _controller.Phase == RunPhase.TrueVictory
                 || _controller.Phase == RunPhase.GameOver)
             {
                 rig.SetHoveredMarker(null, null);
@@ -739,6 +814,7 @@ namespace Deadpress.Presentation
             }
             if (_controller.Phase == RunPhase.Title
                 || _controller.Phase == RunPhase.Victory
+                || _controller.Phase == RunPhase.TrueVictory
                 || _controller.Phase == RunPhase.GameOver)
             {
                 return;
@@ -811,6 +887,45 @@ namespace Deadpress.Presentation
                     {
                         bunkerAudio.PlayStampConfirm();
                     }
+                    break;
+
+                case InteractableKind.SundrySlot:
+                    OnSundryClicked(marker.sundrySlotIndex);
+                    break;
+
+                case InteractableKind.ShopSundry:
+                    _controller.BuySundry(marker.sundryId);
+                    break;
+
+                case InteractableKind.DispatchLane:
+                    if (!string.IsNullOrEmpty(marker.itemId) && _controller.SelectDispatchRoute(marker.itemId))
+                    {
+                        SnapToStation(BunkerStation.CenterPress, false);
+                    }
+                    break;
+
+                case InteractableKind.BreakerFuseSocket:
+                    _controller.SlotBreakerFuse(marker.fuseSlotIndex);
+                    break;
+
+                case InteractableKind.BreakerOverrideSwitch:
+                    _controller.TriggerBreakerOverride();
+                    break;
+
+                case InteractableKind.ShiftLoadoutPlaque:
+                    OnLoadoutSelected(marker.loadoutId);
+                    break;
+
+                case InteractableKind.EndlessOvertimeLever:
+                    OnEndlessOvertimeClicked();
+                    break;
+
+                case InteractableKind.ColumnBlessingButton:
+                    TryApplyColumnBlessing(marker.blessingKind);
+                    break;
+
+                case InteractableKind.DualGraftTarget:
+                    TryDualGraftOnColumn(marker.columnIndex);
                     break;
             }
         }
@@ -886,15 +1001,113 @@ namespace Deadpress.Presentation
 
         private void TryGraftSelectedDie(int col)
         {
+            _selectedCrucibleColumn = Mathf.Clamp(col, 0, PressConstants.Cols - 1);
+            if (rig != null)
+            {
+                rig.SetSelectedCrucibleColumn(_selectedCrucibleColumn);
+            }
             if (string.IsNullOrEmpty(_selectedUnassignedDieId))
             {
                 if (hud != null)
                 {
                     hud.SetHoverTooltip("DRUM SOCKET", "Select an unassigned Type-Die from the oak rack first.", false);
                 }
+                RefreshHudAndRig();
                 return;
             }
             _controller.GraftTypeDieToColumn(_selectedUnassignedDieId, col);
+        }
+
+        private void TryDualGraftOnColumn(int col)
+        {
+            _selectedCrucibleColumn = Mathf.Clamp(col, 0, PressConstants.Cols - 1);
+            if (rig != null)
+            {
+                rig.SetSelectedCrucibleColumn(_selectedCrucibleColumn);
+            }
+            if (string.IsNullOrEmpty(_selectedUnassignedDieId))
+            {
+                if (hud != null)
+                {
+                    hud.SetHoverTooltip("2/2 ETCH", "Select an unassigned Type-Die from the oak rack first.", false);
+                }
+                return;
+            }
+            SliceSnapshot snap = _controller.GetSnapshot();
+            if (snap.GraftedDies != null)
+            {
+                for (int i = 0; i < snap.GraftedDies.Count; i++)
+                {
+                    GraftedDieSlot g = snap.GraftedDies[i];
+                    if (g.Col == col && !g.IsDualEtched)
+                    {
+                        _controller.GraftDieOntoDie(_selectedUnassignedDieId, g.Col, g.DrumSlot);
+                        return;
+                    }
+                }
+            }
+            if (hud != null)
+            {
+                hud.SetHoverTooltip("2/2 ETCH", "No single-etched die found on Drum " + (col + 1) + ".", false);
+            }
+        }
+
+        private void TryApplyColumnBlessing(ColumnBlessingKind kind)
+        {
+            if (string.IsNullOrEmpty(_selectedUnassignedDieId))
+            {
+                if (hud != null)
+                {
+                    hud.SetHoverTooltip("COLUMN BLESSING", "Select an unassigned Type-Die first.", false);
+                }
+                return;
+            }
+            if (_controller.ApplyColumnBlessing(_selectedUnassignedDieId, _selectedCrucibleColumn, kind))
+            {
+                _selectedUnassignedDieId = string.Empty;
+                if (bunkerAudio != null)
+                {
+                    bunkerAudio.PlayColumnBlessingChime();
+                }
+                RefreshHudAndRig();
+            }
+        }
+
+        private void OnLoadoutSelected(ShiftLoadoutId loadoutId)
+        {
+            if (_controller == null) return;
+            if (_controller.SelectShiftLoadout(loadoutId))
+            {
+                if (bunkerAudio != null)
+                {
+                    bunkerAudio.PlayStampConfirm();
+                }
+                RefreshHudAndRig();
+            }
+        }
+
+        private void OnEndlessOvertimeClicked()
+        {
+            if (_controller == null) return;
+            if (_controller.EnterEndlessOvertime())
+            {
+                if (bunkerAudio != null)
+                {
+                    bunkerAudio.PlayPressHornChord();
+                }
+                if (hud != null)
+                {
+                    hud.SetScreen(ShellScreen.Playing, false);
+                }
+                SnapToStation(BunkerStation.CenterPress, false);
+                RefreshHudAndRig();
+            }
+        }
+
+        private void OnSundryClicked(int slotIndex)
+        {
+            if (_controller == null || _isPaused || IsBusy()) return;
+            _controller.UseSundry(slotIndex);
         }
 
         private void SelectProstheticMold(ProstheticKind kind)
@@ -1002,12 +1215,21 @@ namespace Deadpress.Presentation
 
         private void OnControllerStateChanged(SliceSnapshot snap)
         {
+            RunPhase prevPhase = _lastSeenPhase;
+            _lastSeenPhase = snap.Phase;
+
             PushHeatAtmosphere(snap);
             ValidateSelectionsAgainstSnapshot(snap);
+
+            if (snap.Phase == RunPhase.DispatchBoard && prevPhase != RunPhase.DispatchBoard && rig != null)
+            {
+                rig.SnapToStation(BunkerStation.RightDumbwaiter, false);
+            }
 
             if (rig != null)
             {
                 rig.SetSelectedDieAndMold(_selectedUnassignedDieId, _selectedProstheticMold);
+                rig.SetSelectedCrucibleColumn(_selectedCrucibleColumn);
                 rig.UpdateFromSnapshot(snap);
             }
             if (hud != null)
@@ -1097,7 +1319,11 @@ namespace Deadpress.Presentation
         {
             if (bunkerAudio != null)
             {
-                if (endPhase == RunPhase.Victory)
+                if (endPhase == RunPhase.TrueVictory)
+                {
+                    bunkerAudio.PlayPressHornChord();
+                }
+                else if (endPhase == RunPhase.Victory)
                 {
                     bunkerAudio.PlayVictoryChord();
                 }
@@ -1109,6 +1335,55 @@ namespace Deadpress.Presentation
             if (hud != null)
             {
                 hud.SetScreen(ShellScreen.Ended, false);
+            }
+        }
+
+        private void OnTickerLineEmitted(string line)
+        {
+            if (bunkerAudio != null)
+            {
+                bunkerAudio.PlayTickerTapeBurst();
+            }
+        }
+
+        private void OnSundryUsed(SundryId sundryId)
+        {
+            if (bunkerAudio != null)
+            {
+                SundryDef def = CampaignCatalog.GetSundry(sundryId);
+                bunkerAudio.PlaySundryUse(def != null ? def.Key : sundryId.ToString());
+            }
+        }
+
+        private void OnDispatchRouteChosen(DispatchNodeOffer offer)
+        {
+            if (bunkerAudio != null)
+            {
+                bunkerAudio.PlayDispatchVacuumWhoosh();
+            }
+        }
+
+        private void OnLivingSlugAcquired(LivingSlugInstance slug)
+        {
+            if (bunkerAudio != null)
+            {
+                bunkerAudio.PlayTickerTapeBurst();
+            }
+        }
+
+        private void OnBreakerFuseSlotted(int slotIndex)
+        {
+            if (bunkerAudio != null)
+            {
+                bunkerAudio.PlayBreakerFuseThrow();
+            }
+        }
+
+        private void OnTrueEndingTriggered()
+        {
+            if (bunkerAudio != null)
+            {
+                bunkerAudio.PlayPressHornChord();
             }
         }
 

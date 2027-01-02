@@ -4,11 +4,11 @@ using System.Collections.Generic;
 namespace Deadpress.Core
 {
     /// <summary>
-    /// State machine owning the 3-Edition DEADPRESS vertical slice loop:
-    /// Cycle select, 5x3 press pulls with 5x12 drum slot grafting, Censor Decrees,
-    /// clamp heat & near-miss, Proof Checks, Mid-Cycle Early Dispatch Lock-In,
-    /// Guillotine finger loss, Crucible Prosthetics, Blood-Ink Overdrive,
-    /// Cycle 3 Overtime, Brass Stamp upgrades, Victory, and 0-finger Game Over.
+    /// State machine owning the 3-Act, 8-Edition DEADPRESS campaign loop (plus Endless Overtime
+    /// and Station 4 Breaker Escape True Ending): Cycle select, 5x3 press pulls with 5x12 drum
+    /// slot grafting (2/2 dual-etching and Column Blessings), 24 Type-Dies, 8 Pressman's Sundries,
+    /// 5 Living Slugs &amp; ticker-tape, 8 Censor Decrees, 3-lane Pneumatic Dispatch routes,
+    /// 3 Shift Loadouts, Crucible Prosthetics, Blood-Ink Overdrive, and 0-finger Game Over.
     /// </summary>
     public sealed class VerticalSliceRunController
     {
@@ -16,18 +16,33 @@ namespace Deadpress.Core
         private readonly bool[] _heldColumns = new bool[PressConstants.Cols];
         private readonly int[] _drumStopOffsets = new int[PressConstants.Cols];
         private readonly GraftedDieSlot[,] _graftMatrix = new GraftedDieSlot[PressConstants.Cols, PressConstants.DrumSlotCount];
+        private readonly ColumnBlessingKind[] _columnBlessings = new ColumnBlessingKind[PressConstants.Cols];
         private readonly List<TypeDieDef> _unassignedDies = new List<TypeDieDef>();
         private readonly HashSet<string> _purchasedDieIdsThisEdition = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private readonly List<SundryDef> _ownedSundries = new List<SundryDef>();
+        private readonly HashSet<SundryId> _purchasedSundriesThisEdition = new HashSet<SundryId>();
+        private readonly List<LivingSlugInstance> _activeSlugs = new List<LivingSlugInstance>();
+        private readonly bool[] _breakerSlottedFuses = new bool[PressConstants.TotalFusesForEscape];
+        private readonly List<int> _breakerSlottedOrder = new List<int>(PressConstants.TotalFusesForEscape);
 
         private CensorDecreeDef[] _runDecrees = Array.Empty<CensorDecreeDef>();
         private CensorDecreeDef _activeDecree;
         private TypeDieDef[] _editionTypeDieDefs = Array.Empty<TypeDieDef>();
+        private SundryDef[] _editionSundryDefs = Array.Empty<SundryDef>();
+        private DispatchNodeOffer[] _dispatchOffers = Array.Empty<DispatchNodeOffer>();
+        private int[] _breakerExpectedSequence = { 0, 1, 2 };
 
         private SeededRng _rng = new SeededRng(1u);
+        private ShiftLoadoutId _selectedLoadout = ShiftLoadoutId.NightDeskStandard;
         private RunPhase _phase = RunPhase.Title;
         private int _editionNumber = 1;
         private int _cycleNumber = 1;
         private bool _isOvertime;
+        private bool _isEndlessOvertime;
+        private bool _isTrueEnding;
+        private bool _dispatchSelectionPending;
+        private int _breakerFusesRecovered;
+        private bool _breakerOverrideTriggered;
         private bool _pendingOvertimeAfterGuillotine;
         private CycleMode _selectedMode = CycleMode.FullPress;
         private EditionQuota _quota = StarterCatalog.GetEditionQuota(1);
@@ -42,9 +57,21 @@ namespace Deadpress.Core
         private int _pressure = PressConstants.DefaultPressure;
         private float _editionMult = 1.0f;
         private int _clampsOwned = PressConstants.MinClamps;
+        private int _tempExtraClamps;
         private float _redactedWeightBonus;
+        private float _cycleRedactedWeightBonus;
         private bool _bypassFuseArmed;
         private bool _bypassFuseUsedThisEdition;
+        private bool _freeCrucibleActionArmed;
+        private bool _decreeSuspendedThisCycle;
+        private bool _keroseneArmed;
+        private bool _burnisherArmed;
+        private bool _rosinChalkActive;
+        private bool _leadRationCycleMultActive;
+        private int _bloodTallowPullsRemaining;
+        private bool _blackoutCondenserUsedThisCycle;
+        private int _proofreaderPendingPressureBonus;
+        private int _widowPendingPityBonus;
         private int _pendingGuillotineChops;
         private int _consecutiveMisses;
         private int _consecutiveHits;
@@ -52,6 +79,7 @@ namespace Deadpress.Core
         private int _editionsCleared;
         private int _bestPullScore;
         private PullResult _lastPull;
+        private string _lastTickerLine = string.Empty;
         private string _lastStatusMessage = "Press awaits operator.";
 
         public event Action<SliceSnapshot> StateChanged;
@@ -73,6 +101,12 @@ namespace Deadpress.Core
         public event Action<CensorDecreeDef> DecreeActivated;
         public event Action<int> EditionCleared;
         public event Action<RunPhase> RunEnded;
+        public event Action<string> TickerLineEmitted;
+        public event Action<SundryId> SundryUsed;
+        public event Action<DispatchNodeOffer> DispatchRouteChosen;
+        public event Action<LivingSlugInstance> LivingSlugAcquired;
+        public event Action<int> BreakerFuseSlotted;
+        public event Action TrueEndingTriggered;
 
         public RunPhase Phase
         {
@@ -121,7 +155,26 @@ namespace Deadpress.Core
 
         public int EarlyLockInBonusStamps
         {
-            get { return CanLockInEarly ? _pullsRemaining : 0; }
+            get { return CanLockInEarly ? Math.Min(2, _pullsRemaining) : 0; }
+        }
+
+        public bool SelectShiftLoadout(ShiftLoadoutId loadoutId)
+        {
+            if (_phase != RunPhase.Title
+                && !(_phase == RunPhase.CycleSelect && _totalPullsThisRun == 0 && _editionNumber == 1 && _cycleNumber == 1))
+            {
+                return false;
+            }
+            _selectedLoadout = loadoutId;
+            if (_phase == RunPhase.CycleSelect)
+            {
+                StartNewRun(_rng.Seed);
+                return true;
+            }
+            ShiftLoadoutDef def = CampaignCatalog.GetShiftLoadout(loadoutId);
+            _lastStatusMessage = "Shift Loadout armed: " + def.Name + ".";
+            EmitStateChanged();
+            return true;
         }
 
         public void StartNewRun(uint seed)
@@ -130,14 +183,28 @@ namespace Deadpress.Core
             _hands.Reset();
             Array.Clear(_heldColumns, 0, _heldColumns.Length);
             Array.Clear(_drumStopOffsets, 0, _drumStopOffsets.Length);
+            Array.Clear(_columnBlessings, 0, _columnBlessings.Length);
             ClearGraftMatrix();
             _unassignedDies.Clear();
             _purchasedDieIdsThisEdition.Clear();
+            _ownedSundries.Clear();
+            _purchasedSundriesThisEdition.Clear();
+            _activeSlugs.Clear();
+            Array.Clear(_breakerSlottedFuses, 0, _breakerSlottedFuses.Length);
+            _breakerSlottedOrder.Clear();
+            _breakerExpectedSequence = CampaignCatalog.RollBreakerSequence(seed);
+            _breakerFusesRecovered = 0;
+            _breakerOverrideTriggered = false;
+            _dispatchOffers = Array.Empty<DispatchNodeOffer>();
+            _dispatchSelectionPending = false;
+            _isTrueEnding = false;
+            _isEndlessOvertime = false;
 
             _runDecrees = StarterCatalog.RollRunDecrees(seed);
             _editionNumber = 1;
             _activeDecree = _runDecrees.Length > 0 ? _runDecrees[0] : null;
             _editionTypeDieDefs = StarterCatalog.RollTypeDieDefsForEdition(seed, 1);
+            _editionSundryDefs = CampaignCatalog.RollSundryDefsForEdition(seed, 1);
 
             _cycleNumber = 1;
             _isOvertime = false;
@@ -158,6 +225,8 @@ namespace Deadpress.Core
             _redactedWeightBonus = 0f;
             _bypassFuseArmed = false;
             _bypassFuseUsedThisEdition = false;
+            _freeCrucibleActionArmed = false;
+            ResetCycleTransientModifiers();
             _pendingGuillotineChops = 0;
             _consecutiveMisses = 0;
             _consecutiveHits = 0;
@@ -165,8 +234,13 @@ namespace Deadpress.Core
             _editionsCleared = 0;
             _bestPullScore = 0;
             _lastPull = null;
+            _lastTickerLine = string.Empty;
+
+            ApplySelectedLoadout();
+
             _phase = RunPhase.CycleSelect;
-            _lastStatusMessage = "Edition 1 opened. Decree: "
+            _lastStatusMessage = "Edition 1 opened (" + CampaignCatalog.GetShiftLoadout(_selectedLoadout).Name
+                + "). Decree: "
                 + (_activeDecree != null ? _activeDecree.Title : "NONE")
                 + ". Choose Full Press or Short Edition.";
 
@@ -191,8 +265,9 @@ namespace Deadpress.Core
 
             CycleModeConfig config = StarterCatalog.GetCycleModeConfig(mode);
             int modePulls = config.Pulls;
-            if (_activeDecree != null
-                && _activeDecree.Id == CensorDecreeId.ShortShiftMandate
+            CensorDecreeDef effDecree = EffectiveActiveDecree;
+            if (effDecree != null
+                && effDecree.Id == CensorDecreeId.ShortShiftMandate
                 && mode == CycleMode.FullPress)
             {
                 modePulls = 5;
@@ -233,19 +308,20 @@ namespace Deadpress.Core
             {
                 return false;
             }
-            if (_hands.GetPenalties().ColumnHoldDisabled)
+            if (_hands.GetPenalties().ColumnHoldDisabled && !_rosinChalkActive)
             {
                 _lastStatusMessage = "Right hand injury locks cylinder clamps.";
                 EmitStateChanged();
                 return false;
             }
 
+            int effClamps = GetEffectiveClampsOwned();
             if (!_heldColumns[col])
             {
                 int held = PressResolver.CountHeld(_heldColumns);
-                if (held >= _clampsOwned)
+                if (held >= effClamps)
                 {
-                    _lastStatusMessage = "CLAMP LIMIT: " + _clampsOwned;
+                    _lastStatusMessage = "CLAMP LIMIT: " + effClamps;
                     EmitStateChanged();
                     return false;
                 }
@@ -255,11 +331,13 @@ namespace Deadpress.Core
             GraftedDieSlot[] grafted = GetGraftedDiesArray();
             PressResolver.ComputeDieAdjacency(grafted, out _, out _, out float adjJamReduction);
             ClampJamState jamState = PressResolver.GetClampJamState(
-                _clampsOwned,
+                effClamps,
                 _heldColumns,
                 false,
-                _activeDecree,
-                adjJamReduction);
+                EffectiveActiveDecree,
+                adjJamReduction,
+                _columnBlessings,
+                _keroseneArmed);
 
             _lastStatusMessage = _heldColumns[col]
                 ? "Column " + (col + 1) + " clamped (+" + Math.Round(jamState.JamChance * 100f) + "% jam)."
@@ -282,17 +360,28 @@ namespace Deadpress.Core
             }
 
             HandPenaltyState penalties = _hands.GetPenalties();
-            if (penalties.ColumnHoldDisabled)
+            if (penalties.ColumnHoldDisabled && !_rosinChalkActive)
             {
                 Array.Clear(_heldColumns, 0, _heldColumns.Length);
             }
 
             _totalPullsThisRun += 1;
+            CensorDecreeDef effDecree = EffectiveActiveDecree;
             int effectivePressure = GetEffectivePressure();
+            int effClamps = GetEffectiveClampsOwned();
             bool tourniquetActive = HasGraftedEffect(TypeDieEffectKind.TourniquetClamp);
-            int bypassBonusPulls = (_activeDecree != null && _activeDecree.Id == CensorDecreeId.OverheatedInkRail)
+            int bypassBonusPulls = (effDecree != null && effDecree.Id == CensorDecreeId.OverheatedInkRail)
                 ? 1
                 : 2;
+
+            bool bloodTallowActive = _bloodTallowPullsRemaining > 0;
+            float effBloodInk = _hands.GetBloodInkMult(tourniquetActive) + (bloodTallowActive ? 0.60f : 0f);
+            float effRedactedBonus = _redactedWeightBonus
+                + _cycleRedactedWeightBonus
+                + (bloodTallowActive ? 1.5f : 0f);
+            float extraJam = _rosinChalkActive
+                ? ComputeLeftOnlyLeverJamDrift(_hands.LeftFunctionalCount)
+                : penalties.LeverJamChance;
 
             PressPullRequest request = new PressPullRequest
             {
@@ -302,28 +391,51 @@ namespace Deadpress.Core
                 Pressure = effectivePressure,
                 ConsecutiveMisses = _consecutiveMisses,
                 ConsecutiveHits = _consecutiveHits,
-                BloodInkMult = _hands.GetBloodInkMult(tourniquetActive),
+                BloodInkMult = effBloodInk,
                 EditionMult = _editionMult,
                 UnbankedImpressions = _unbankedImpressions,
-                ClampsOwned = _clampsOwned,
+                ClampsOwned = effClamps,
                 HeldColumns = (bool[])_heldColumns.Clone(),
                 PreviousGrid = _lastPull != null ? _lastPull.ToFlatGridCopy() : null,
                 PreviousDrumStopOffsets = (int[])_drumStopOffsets.Clone(),
-                RedactedWeightBonus = _redactedWeightBonus,
-                ExtraLeverJamChance = penalties.LeverJamChance,
+                RedactedWeightBonus = effRedactedBonus,
+                ExtraLeverJamChance = extraJam,
                 BlackoutBypassArmed = _bypassFuseArmed,
                 BonusPullsOnBypass = bypassBonusPulls,
                 FunctionalFingersRemaining = _hands.TotalFunctionalDigits,
                 SeveredDigitCount = _hands.SeveredCount,
                 GraftedDies = GetGraftedDiesArray(),
-                ActiveDecree = _activeDecree,
+                ActiveDecree = effDecree,
                 BrassThimbleColumns = _hands.GetBrassThimbleColumnMask(),
                 JamShieldChargesRemaining = _hands.JamShieldChargesRemaining,
                 BloodNibActive = _hands.HasProsthetic(ProstheticKind.BloodNib),
-                BloodNibThresholdRaiseAvailable = _hands.BloodNibThresholdAvailable
+                BloodNibThresholdRaiseAvailable = _hands.BloodNibThresholdAvailable,
+                KeroseneArmed = _keroseneArmed,
+                BurnisherArmed = _burnisherArmed,
+                LeadRationCycleMultActive = _leadRationCycleMultActive,
+                BloodTallowActive = bloodTallowActive,
+                BlackoutCondenserAvailable = !_blackoutCondenserUsedThisCycle,
+                ProstheticDigitCount = CountAllProstheticDigits(),
+                IsBloodInkOverdrive = _hands.IsBloodInkOverdrive,
+                ProofreaderPendingPressureBonus = _proofreaderPendingPressureBonus,
+                WidowPendingPityBonus = _widowPendingPityBonus,
+                ActiveSlugs = Array.AsReadOnly(_activeSlugs.ToArray()),
+                ColumnBlessings = Array.AsReadOnly((ColumnBlessingKind[])_columnBlessings.Clone()),
+                BreakerExpectedSequence = Array.AsReadOnly((int[])_breakerExpectedSequence.Clone())
             };
 
             PullResult result = PressResolver.ResolvePull(request);
+
+            // Consume single-pull armed sundry charges.
+            _keroseneArmed = false;
+            _burnisherArmed = false;
+            _proofreaderPendingPressureBonus = 0;
+            _widowPendingPityBonus = 0;
+            if (_bloodTallowPullsRemaining > 0)
+            {
+                _bloodTallowPullsRemaining -= 1;
+            }
+
             _lastPull = result;
             for (int col = 0; col < PressConstants.Cols; col++)
             {
@@ -337,6 +449,30 @@ namespace Deadpress.Core
             if (result.BloodNibThresholdConsumed)
             {
                 _hands.MarkBloodNibThresholdUsed();
+            }
+            if (result.BlackoutCondenserTriggered)
+            {
+                _blackoutCondenserUsedThisCycle = true;
+            }
+            if (result.SeditiousAmpTriggered)
+            {
+                _cycleRedactedWeightBonus += 0.35f;
+            }
+            if (result.ProofreaderTriggered)
+            {
+                _proofreaderPendingPressureBonus = 2;
+            }
+            if (result.WidowTriggered)
+            {
+                _widowPendingPityBonus = 2;
+            }
+            if (result.BonusStampsEarned > 0)
+            {
+                _brassStamps += result.BonusStampsEarned;
+            }
+            if (!string.IsNullOrEmpty(result.ActiveSlugSpeechLine))
+            {
+                EmitTickerLine(result.ActiveSlugSpeechLine);
             }
 
             _pullsUsed += 1;
@@ -391,7 +527,9 @@ namespace Deadpress.Core
                 else if (result.ImpressionsEarned > 0)
                 {
                     _lastStatusMessage = "Stamped +" + result.ImpressionsEarned + " IMP ("
-                        + result.PatternHits.Count + " hit" + (result.PatternHits.Count == 1 ? "" : "s") + ").";
+                        + result.PatternHits.Count + " hit" + (result.PatternHits.Count == 1 ? "" : "s")
+                        + (result.BurnisherRetriggered ? ", BURNISHED" : string.Empty)
+                        + (result.MoleConvertedCount > 0 ? ", MOLE x" + result.MoleConvertedCount : string.Empty) + ").";
                 }
                 else if (result.RedactedWarning)
                 {
@@ -441,7 +579,7 @@ namespace Deadpress.Core
                 return false;
             }
 
-            int bonusStamps = _pullsRemaining;
+            int bonusStamps = Math.Min(2, _pullsRemaining);
             _brassStamps += bonusStamps;
             _pullsRemaining = 0;
             Array.Clear(_heldColumns, 0, _heldColumns.Length);
@@ -591,13 +729,270 @@ namespace Deadpress.Core
             return false;
         }
 
+        public bool BuySundry(SundryId sundryId)
+        {
+            if (!IsManagementPhase())
+            {
+                return false;
+            }
+            if (_hands.GetPenalties().ShopDisabled)
+            {
+                _lastStatusMessage = "Left hand unusable. Sundries requisition locked.";
+                EmitStateChanged();
+                return false;
+            }
+            if (_ownedSundries.Count >= PressConstants.MaxSundrySlots)
+            {
+                _lastStatusMessage = "Sundries tray full (3/3). Use an item first.";
+                EmitStateChanged();
+                return false;
+            }
+
+            SundryDef chosen = null;
+            for (int i = 0; i < _editionSundryDefs.Length; i++)
+            {
+                if (_editionSundryDefs[i].Id == sundryId)
+                {
+                    chosen = _editionSundryDefs[i];
+                    break;
+                }
+            }
+
+            if (chosen == null || _purchasedSundriesThisEdition.Contains(chosen.Id))
+            {
+                return false;
+            }
+            if (_brassStamps < chosen.StampCost)
+            {
+                return false;
+            }
+
+            _brassStamps -= chosen.StampCost;
+            _purchasedSundriesThisEdition.Add(chosen.Id);
+            _ownedSundries.Add(chosen);
+            _lastStatusMessage = "Stowed sundry: " + chosen.Name + ".";
+            EmitStateChanged();
+            return true;
+        }
+
+        public bool UseSundry(int slotIndex)
+        {
+            if (slotIndex < 0 || slotIndex >= _ownedSundries.Count)
+            {
+                return false;
+            }
+            if (_phase == RunPhase.Title || _phase == RunPhase.GameOver || _phase == RunPhase.Victory || _phase == RunPhase.TrueVictory)
+            {
+                return false;
+            }
+
+            SundryDef item = _ownedSundries[slotIndex];
+            bool consumed = false;
+
+            switch (item.Id)
+            {
+                case SundryId.KeroseneFlask:
+                    if (!_keroseneArmed && (_phase == RunPhase.ReadyToPull || _phase == RunPhase.Overtime || _phase == RunPhase.CycleSelect))
+                    {
+                        _keroseneArmed = true;
+                        _lastStatusMessage = "Kerosene Lamp Flask lit. Next pull: -25% jam heat, +2 Pressure.";
+                        consumed = true;
+                    }
+                    break;
+                case SundryId.BenzineRag:
+                    if (_lastPull != null && (_phase == RunPhase.ReadyToPull || _phase == RunPhase.Overtime))
+                    {
+                        int scrubbed = ScrubLastPullRedactedBars();
+                        if (scrubbed > 0)
+                        {
+                            _lastStatusMessage = "Benzine Rag scrubbed " + scrubbed + " Redacted Bar" + (scrubbed == 1 ? "" : "s") + ".";
+                            consumed = true;
+                        }
+                    }
+                    break;
+                case SundryId.LeadRation:
+                    if (_phase == RunPhase.ReadyToPull || _phase == RunPhase.Overtime)
+                    {
+                        if (!_leadRationCycleMultActive)
+                        {
+                            _leadRationCycleMultActive = true;
+                            _lastStatusMessage = "Lead Ingot Ration burned mid-cycle: +25% Pattern Mult this cycle.";
+                            consumed = true;
+                        }
+                    }
+                    else if (!_freeCrucibleActionArmed)
+                    {
+                        _freeCrucibleActionArmed = true;
+                        _lastStatusMessage = "Lead Ingot Ration loaded: next Crucible Prosthetic or Etching Graft is free.";
+                        consumed = true;
+                    }
+                    break;
+                case SundryId.BoneBurnisher:
+                    if (!_burnisherArmed && (_phase == RunPhase.ReadyToPull || _phase == RunPhase.Overtime || _phase == RunPhase.CycleSelect))
+                    {
+                        _burnisherArmed = true;
+                        _lastStatusMessage = "Bone-Folder Burnisher armed: top horizontal/diagonal pattern retriggers +1.";
+                        consumed = true;
+                    }
+                    break;
+                case SundryId.SmuggledRagPaper:
+                    if (_unbankedImpressions > 0 && (_phase == RunPhase.ReadyToPull || _phase == RunPhase.Overtime))
+                    {
+                        int secured = (int)Math.Round(_unbankedImpressions * 0.60, MidpointRounding.AwayFromZero);
+                        secured = Math.Min(_unbankedImpressions, Math.Max(1, secured));
+                        _unbankedImpressions -= secured;
+                        _bankedImpressions += secured;
+                        _lastStatusMessage = "Smuggled Rag-Paper Roll banked +" + secured + " IMP safely.";
+                        consumed = true;
+                    }
+                    break;
+                case SundryId.PneumaticBribe:
+                    if (!_decreeSuspendedThisCycle && _activeDecree != null
+                        && (_phase == RunPhase.ReadyToPull || _phase == RunPhase.Overtime || _phase == RunPhase.CycleSelect))
+                    {
+                        _decreeSuspendedThisCycle = true;
+                        _lastStatusMessage = "Pneumatic Bribe Capsule dispatched. Decree suspended this cycle.";
+                        consumed = true;
+                    }
+                    break;
+                case SundryId.BloodTallowTaper:
+                    if (_phase == RunPhase.ReadyToPull || _phase == RunPhase.Overtime || _phase == RunPhase.CycleSelect)
+                    {
+                        _bloodTallowPullsRemaining = 2;
+                        _lastStatusMessage = "Blood-Tallow Taper lit: +0.60x Blood-Ink for 2 pulls (+1.5 Redacted weight).";
+                        consumed = true;
+                    }
+                    break;
+                case SundryId.RosinChalk:
+                    if (!_rosinChalkActive && (_phase == RunPhase.ReadyToPull || _phase == RunPhase.Overtime || _phase == RunPhase.CycleSelect))
+                    {
+                        _rosinChalkActive = true;
+                        _tempExtraClamps = 1;
+                        _lastStatusMessage = "Rosin Grip Chalk applied: Right-Hand drag cleared, +1 temp Clamp this cycle.";
+                        consumed = true;
+                    }
+                    break;
+            }
+
+            if (!consumed)
+            {
+                return false;
+            }
+
+            _ownedSundries.RemoveAt(slotIndex);
+            SundryUsed?.Invoke(item.Id);
+            EmitStateChanged();
+            return true;
+        }
+
+        public bool GraftDieOntoDie(string unassignedDieId, int col, int drumSlot)
+        {
+            if (string.IsNullOrEmpty(unassignedDieId) || !IsManagementPhase())
+            {
+                return false;
+            }
+            if (col < 0 || col >= PressConstants.Cols || drumSlot < 0 || drumSlot >= PressConstants.DrumSlotCount)
+            {
+                return false;
+            }
+            GraftedDieSlot target = _graftMatrix[col, drumSlot];
+            if (target == null || target.IsDualEtched)
+            {
+                return false;
+            }
+            if (!_freeCrucibleActionArmed && _brassStamps < PressConstants.CrucibleGraftStampCost)
+            {
+                _lastStatusMessage = "Need 1 Brass Stamp (or Lead Ingot Ration) for 2/2 Etching Graft.";
+                EmitStateChanged();
+                return false;
+            }
+
+            int unassignedIndex = FindUnassignedDieIndex(unassignedDieId);
+            if (unassignedIndex < 0)
+            {
+                return false;
+            }
+
+            if (_freeCrucibleActionArmed)
+            {
+                _freeCrucibleActionArmed = false;
+            }
+            else
+            {
+                _brassStamps -= PressConstants.CrucibleGraftStampCost;
+            }
+
+            TypeDieDef def = _unassignedDies[unassignedIndex];
+            _unassignedDies.RemoveAt(unassignedIndex);
+
+            GraftedDieSlot dual = new GraftedDieSlot(
+                target.Col,
+                target.DrumSlot,
+                target.DieId,
+                target.Name,
+                target.Archetype,
+                target.EffectKind,
+                target.Description + " | 2/2: " + def.Description,
+                def.EffectKind,
+                def.Name);
+            _graftMatrix[col, drumSlot] = dual;
+
+            _lastStatusMessage = "Dual-etched " + def.Name + " onto " + target.Name + " (2/2) at Col "
+                + (col + 1) + " Slot " + (drumSlot + 1) + ".";
+            TypeDieGrafted?.Invoke(dual);
+            EmitStateChanged();
+            return true;
+        }
+
+        public bool ApplyColumnBlessing(string unassignedDieId, int col, ColumnBlessingKind kind)
+        {
+            if (string.IsNullOrEmpty(unassignedDieId) || kind == ColumnBlessingKind.None || !IsManagementPhase())
+            {
+                return false;
+            }
+            if (col < 0 || col >= PressConstants.Cols)
+            {
+                return false;
+            }
+            if (!_freeCrucibleActionArmed && _brassStamps < PressConstants.CrucibleGraftStampCost)
+            {
+                _lastStatusMessage = "Need 1 Brass Stamp (or Lead Ingot Ration) for Column Blessing.";
+                EmitStateChanged();
+                return false;
+            }
+
+            int unassignedIndex = FindUnassignedDieIndex(unassignedDieId);
+            if (unassignedIndex < 0)
+            {
+                return false;
+            }
+
+            if (_freeCrucibleActionArmed)
+            {
+                _freeCrucibleActionArmed = false;
+            }
+            else
+            {
+                _brassStamps -= PressConstants.CrucibleGraftStampCost;
+            }
+
+            TypeDieDef def = _unassignedDies[unassignedIndex];
+            _unassignedDies.RemoveAt(unassignedIndex);
+            _columnBlessings[col] = kind;
+
+            _lastStatusMessage = "Smelted " + def.Name + " into Drum " + (col + 1) + " Blessing (" + kind + ").";
+            EmitStateChanged();
+            return true;
+        }
+
         public bool CraftCrucibleProsthetic(HandSide side, int digitIndex, ProstheticKind kind)
         {
             if (kind == ProstheticKind.None || !IsManagementPhase())
             {
                 return false;
             }
-            if (_brassStamps < PressConstants.ProstheticStampCost)
+            int cost = _freeCrucibleActionArmed ? 0 : PressConstants.ProstheticStampCost;
+            if (_brassStamps < cost)
             {
                 return false;
             }
@@ -607,7 +1002,15 @@ namespace Deadpress.Core
                 return false;
             }
 
-            _brassStamps -= PressConstants.ProstheticStampCost;
+            if (_freeCrucibleActionArmed)
+            {
+                _freeCrucibleActionArmed = false;
+            }
+            else
+            {
+                _brassStamps -= cost;
+            }
+
             int ladleCount = CountGraftedEffect(TypeDieEffectKind.SlagLadle);
             int refund = ladleCount * 2;
             if (refund > 0)
@@ -616,6 +1019,7 @@ namespace Deadpress.Core
             }
 
             _lastStatusMessage = "Forged " + kind + " on " + side + " digit " + (digitIndex + 1)
+                + (cost == 0 ? " (Lead Ration waived cost)" : string.Empty)
                 + (refund > 0 ? " (Slag Ladle +" + refund + " Stamps)." : ".");
             ProstheticCrafted?.Invoke(side, digitIndex, kind);
             EmitStateChanged();
@@ -780,32 +1184,126 @@ namespace Deadpress.Core
             return true;
         }
 
+        public bool SelectDispatchRoute(string nodeId)
+        {
+            if (_phase != RunPhase.DispatchBoard || !_dispatchSelectionPending || _dispatchOffers.Length == 0)
+            {
+                return false;
+            }
+
+            DispatchNodeOffer chosen = null;
+            for (int i = 0; i < _dispatchOffers.Length; i++)
+            {
+                if (string.Equals(_dispatchOffers[i].NodeId, nodeId, StringComparison.OrdinalIgnoreCase))
+                {
+                    chosen = _dispatchOffers[i];
+                    break;
+                }
+            }
+            if (chosen == null)
+            {
+                return false;
+            }
+
+            ApplyDispatchReward(chosen);
+            _dispatchSelectionPending = false;
+            _dispatchOffers = Array.Empty<DispatchNodeOffer>();
+            DispatchRouteChosen?.Invoke(chosen);
+
+            AdvanceToNextEdition("Route: " + chosen.Title + ". ");
+            return true;
+        }
+
+        public bool SlotBreakerFuse(int fuseSlot)
+        {
+            if (fuseSlot < 0 || fuseSlot >= PressConstants.TotalFusesForEscape)
+            {
+                return false;
+            }
+            if (_phase == RunPhase.Title || _phase == RunPhase.GameOver || _breakerOverrideTriggered)
+            {
+                return false;
+            }
+            if (_breakerSlottedFuses[fuseSlot])
+            {
+                return false;
+            }
+            if (_breakerSlottedOrder.Count >= _breakerFusesRecovered)
+            {
+                _lastStatusMessage = "Recover more Archive Fuse Ciphers via Pneumatic Dispatch.";
+                EmitStateChanged();
+                return false;
+            }
+
+            _breakerSlottedFuses[fuseSlot] = true;
+            _breakerSlottedOrder.Add(fuseSlot);
+            BreakerFuseSlotted?.Invoke(fuseSlot);
+
+            if (_breakerSlottedOrder.Count >= PressConstants.TotalFusesForEscape)
+            {
+                bool seqMatch = IsBreakerSequenceCorrect();
+                _lastStatusMessage = seqMatch
+                    ? "CLEAN CIPHER LOCK! All 3 Archive Fuses seated. Master Override armed."
+                    : "All 3 Archive Fuses seated. Master Override switch armed on Wall 4.";
+                EmitTickerLine(_lastStatusMessage);
+            }
+            else
+            {
+                _lastStatusMessage = "Seated Archive Fuse " + (fuseSlot + 1) + " (" + _breakerSlottedOrder.Count + "/3).";
+            }
+
+            EmitStateChanged();
+            return true;
+        }
+
+        public bool TriggerBreakerOverride()
+        {
+            if (_phase == RunPhase.Title || _phase == RunPhase.GameOver || _breakerOverrideTriggered)
+            {
+                return false;
+            }
+            if (_breakerSlottedOrder.Count < PressConstants.TotalFusesForEscape)
+            {
+                _lastStatusMessage = "Master Override requires 3 seated Archive Fuses.";
+                EmitStateChanged();
+                return false;
+            }
+
+            _breakerOverrideTriggered = true;
+            _isTrueEnding = true;
+            _phase = RunPhase.TrueVictory;
+            string note = IsBreakerSequenceCorrect()
+                ? "UNREDACTED EDITION TRANSMITTED. Clean cipher override complete."
+                : "UNREDACTED EDITION TRANSMITTED. Wall 4 Breaker Override forced.";
+            _lastStatusMessage = note;
+            EmitTickerLine(note);
+            TrueEndingTriggered?.Invoke();
+            RunEnded?.Invoke(RunPhase.TrueVictory);
+            EmitStateChanged();
+            return true;
+        }
+
+        public bool EnterEndlessOvertime()
+        {
+            if (_phase != RunPhase.Victory && _phase != RunPhase.TrueVictory)
+            {
+                return false;
+            }
+            _isEndlessOvertime = true;
+            AdvanceToNextEdition("ENDLESS OVERTIME engaged. ");
+            return true;
+        }
+
         public bool ContinueAfterProofCheck()
         {
+            if (_phase == RunPhase.DispatchBoard && _dispatchOffers.Length > 0)
+            {
+                return SelectDispatchRoute(_dispatchOffers[0].NodeId);
+            }
+
             if (_phase == RunPhase.EditionCleared)
             {
-                _editionNumber += 1;
-                _cycleNumber = 1;
-                _isOvertime = false;
-                _pendingOvertimeAfterGuillotine = false;
-                _bypassFuseArmed = false;
-                _bypassFuseUsedThisEdition = false;
-                _purchasedDieIdsThisEdition.Clear();
-                _activeDecree = (_editionNumber - 1 >= 0 && _editionNumber - 1 < _runDecrees.Length)
-                    ? _runDecrees[_editionNumber - 1]
-                    : null;
-                _editionTypeDieDefs = StarterCatalog.RollTypeDieDefsForEdition(_rng.Seed, _editionNumber);
-                _quota = StarterCatalog.GetEditionQuota(_editionNumber);
-                _hands.BeginCycle();
-                Array.Clear(_heldColumns, 0, _heldColumns.Length);
-                _phase = RunPhase.CycleSelect;
-                _lastStatusMessage = _quota.Title + ". Final quota: " + _quota.FinalQuota
-                    + (_activeDecree != null ? " | Decree: " + _activeDecree.Title + "." : ".");
-                if (_activeDecree != null)
-                {
-                    DecreeActivated?.Invoke(_activeDecree);
-                }
-                EmitStateChanged();
+                AdvanceToNextEdition(string.Empty);
                 return true;
             }
 
@@ -822,27 +1320,48 @@ namespace Deadpress.Core
             HandPenaltyState penalties = _hands.GetPenalties();
             GraftedDieSlot[] grafted = GetGraftedDiesArray();
             PressResolver.ComputeDieAdjacency(grafted, out _, out _, out float adjJamReduction);
+            int effClamps = GetEffectiveClampsOwned();
+            CensorDecreeDef effDecree = EffectiveActiveDecree;
             ClampJamState jamState = PressResolver.GetClampJamState(
-                _clampsOwned,
+                effClamps,
                 _heldColumns,
                 false,
-                _activeDecree,
-                adjJamReduction);
+                effDecree,
+                adjJamReduction,
+                _columnBlessings,
+                _keroseneArmed);
 
             bool canPull = (_phase == RunPhase.ReadyToPull || _phase == RunPhase.Overtime)
                 && _pullsRemaining > 0
                 && !_hands.IsGameOver;
             bool canToggleClamp = (_phase == RunPhase.ReadyToPull || _phase == RunPhase.Overtime)
-                && !penalties.ColumnHoldDisabled;
+                && (!penalties.ColumnHoldDisabled || _rosinChalkActive);
 
             bool tourniquetActive = HasGraftedEffect(TypeDieEffectKind.TourniquetClamp);
+            float effBloodInk = _hands.GetBloodInkMult(tourniquetActive) + (_bloodTallowPullsRemaining > 0 ? 0.60f : 0f);
             string[] visibleDieIds = PressResolver.BuildVisibleDieMap(grafted, _drumStopOffsets);
             TypeDieOffer[] dieOffers = StarterCatalog.CreateTypeDieOffers(
                 _editionTypeDieDefs,
                 _brassStamps,
                 _purchasedDieIdsThisEdition);
+            SundryOffer[] sundryOffers = CampaignCatalog.CreateSundryOffers(
+                _editionSundryDefs,
+                _brassStamps,
+                _ownedSundries.Count,
+                _purchasedSundriesThisEdition);
             int unSplintedStubs = _hands.UnSplintedStubCount;
-            ProstheticOffer[] prostheticOffers = StarterCatalog.CreateProstheticOffers(_brassStamps, unSplintedStubs);
+            ProstheticOffer[] prostheticOffers = StarterCatalog.CreateProstheticOffers(
+                _freeCrucibleActionArmed ? Math.Max(_brassStamps, PressConstants.ProstheticStampCost) : _brassStamps,
+                unSplintedStubs);
+
+            BreakerPuzzleState breakerState = new BreakerPuzzleState(
+                _breakerFusesRecovered,
+                Array.AsReadOnly((bool[])_breakerSlottedFuses.Clone()),
+                Array.AsReadOnly((int[])_breakerExpectedSequence.Clone()),
+                Array.AsReadOnly(_breakerSlottedOrder.ToArray()),
+                IsBreakerSequenceCorrect(),
+                _breakerSlottedOrder.Count >= PressConstants.TotalFusesForEscape && !_breakerOverrideTriggered,
+                _breakerOverrideTriggered);
 
             return new SliceSnapshot(
                 _phase,
@@ -861,13 +1380,13 @@ namespace Deadpress.Core
                 _bankedImpressions,
                 _brassStamps,
                 GetEffectivePressure(),
-                PressResolver.ComputePityBonus(_consecutiveMisses),
+                PressResolver.ComputePityBonus(_consecutiveMisses) + _widowPendingPityBonus,
                 _editionMult,
-                _hands.GetBloodInkMult(tourniquetActive),
-                _clampsOwned,
+                effBloodInk,
+                effClamps,
                 Array.AsReadOnly((bool[])_heldColumns.Clone()),
                 jamState.JamChance,
-                _redactedWeightBonus,
+                _redactedWeightBonus + _cycleRedactedWeightBonus,
                 _bypassFuseArmed,
                 _pendingGuillotineChops,
                 _hands.LeftFunctionalCount,
@@ -899,7 +1418,32 @@ namespace Deadpress.Core
                 _hands.IsBloodInkOverdrive,
                 _hands.JamShieldChargesRemaining,
                 CanLockInEarly,
-                EarlyLockInBonusStamps);
+                EarlyLockInBonusStamps,
+                Array.AsReadOnly(_ownedSundries.ToArray()),
+                Array.AsReadOnly(sundryOffers),
+                Array.AsReadOnly(_activeSlugs.ToArray()),
+                _lastTickerLine,
+                Array.AsReadOnly((DispatchNodeOffer[])_dispatchOffers.Clone()),
+                _selectedLoadout,
+                CampaignCatalog.ShiftLoadouts,
+                breakerState,
+                Array.AsReadOnly((ColumnBlessingKind[])_columnBlessings.Clone()),
+                _isTrueEnding,
+                _isEndlessOvertime,
+                CampaignCatalog.GetActNumber(_editionNumber),
+                CampaignCatalog.GetActTitle(_editionNumber),
+                _dispatchSelectionPending,
+                _freeCrucibleActionArmed,
+                _decreeSuspendedThisCycle,
+                _burnisherArmed,
+                _rosinChalkActive,
+                _bloodTallowPullsRemaining,
+                _keroseneArmed);
+        }
+
+        private CensorDecreeDef EffectiveActiveDecree
+        {
+            get { return _decreeSuspendedThisCycle ? null : _activeDecree; }
         }
 
         private int CurrentCheckpointTarget
@@ -907,13 +1451,33 @@ namespace Deadpress.Core
             get { return _quota.GetTargetForCycle(_cycleNumber); }
         }
 
+        private int GetEffectiveClampsOwned()
+        {
+            int cap = Math.Min(PressConstants.MaxClamps, _clampsOwned + _tempExtraClamps);
+            CensorDecreeDef eff = EffectiveActiveDecree;
+            if (eff != null && eff.Id == CensorDecreeId.MartialLockdownSeal)
+            {
+                cap = Math.Min(cap, 3);
+            }
+            return cap;
+        }
+
         private int GetEffectivePressure()
         {
             int bonus = 0;
-            if (_activeDecree != null
-                && _activeDecree.Id == CensorDecreeId.ShortShiftMandate
+            CensorDecreeDef eff = EffectiveActiveDecree;
+            if (eff != null
+                && eff.Id == CensorDecreeId.ShortShiftMandate
                 && _selectedMode == CycleMode.ShortEdition
                 && (_phase == RunPhase.ReadyToPull || _phase == RunPhase.Overtime))
+            {
+                bonus += 1;
+            }
+            if (_keroseneArmed && (_phase == RunPhase.ReadyToPull || _phase == RunPhase.Overtime))
+            {
+                bonus += 2;
+            }
+            if (eff != null && eff.Id == CensorDecreeId.MartialLockdownSeal)
             {
                 bonus += 1;
             }
@@ -924,8 +1488,21 @@ namespace Deadpress.Core
         {
             return _phase == RunPhase.CycleSelect
                 || _phase == RunPhase.EditionCleared
+                || _phase == RunPhase.DispatchBoard
                 || _phase == RunPhase.ReadyToPull
                 || _phase == RunPhase.Overtime;
+        }
+
+        private int FindUnassignedDieIndex(string dieId)
+        {
+            for (int i = 0; i < _unassignedDies.Count; i++)
+            {
+                if (string.Equals(_unassignedDies[i].Id, dieId, StringComparison.OrdinalIgnoreCase))
+                {
+                    return i;
+                }
+            }
+            return -1;
         }
 
         private bool HasGraftedEffect(TypeDieEffectKind kind)
@@ -941,13 +1518,309 @@ namespace Deadpress.Core
                 for (int slot = 0; slot < PressConstants.DrumSlotCount; slot++)
                 {
                     GraftedDieSlot grafted = _graftMatrix[col, slot];
-                    if (grafted != null && grafted.EffectKind == kind)
+                    if (grafted != null)
                     {
-                        count += 1;
+                        if (grafted.EffectKind == kind)
+                        {
+                            count += 1;
+                        }
+                        if (grafted.SecondaryEffectKind.HasValue && grafted.SecondaryEffectKind.Value == kind)
+                        {
+                            count += 1;
+                        }
                     }
                 }
             }
             return count;
+        }
+
+        private int CountAllProstheticDigits()
+        {
+            return _hands.CountProsthetic(ProstheticKind.BrassThimble)
+                + _hands.CountProsthetic(ProstheticKind.IronKnuckleSplint)
+                + _hands.CountProsthetic(ProstheticKind.BloodNib);
+        }
+
+        private static float ComputeLeftOnlyLeverJamDrift(int effLeft)
+        {
+            switch (effLeft)
+            {
+                case 4: return 0.03f;
+                case 3: return 0.06f;
+                case 2: return 0.10f;
+                case 1: return 0.14f;
+                case 0: return 0.18f;
+                default: return 0f;
+            }
+        }
+
+        private bool IsBreakerSequenceCorrect()
+        {
+            if (_breakerSlottedOrder.Count != PressConstants.TotalFusesForEscape || _breakerExpectedSequence == null || _breakerExpectedSequence.Length < 3)
+            {
+                return false;
+            }
+            for (int i = 0; i < PressConstants.TotalFusesForEscape; i++)
+            {
+                if (_breakerSlottedOrder[i] != _breakerExpectedSequence[i])
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        private void ApplySelectedLoadout()
+        {
+            ShiftLoadoutDef def = CampaignCatalog.GetShiftLoadout(_selectedLoadout);
+            _clampsOwned = def.StartingClamps;
+            _redactedWeightBonus = def.StartingRedactedWeight;
+
+            if (def.StartsWithIronKnuckleSplint)
+            {
+                _hands.SeverDigit(HandSide.Left, 4, 0, 0);
+                _hands.ApplyProsthetic(HandSide.Left, 4, ProstheticKind.IronKnuckleSplint);
+                _hands.BeginCycle();
+            }
+
+            if (def.StartingSundry.HasValue)
+            {
+                _ownedSundries.Add(CampaignCatalog.GetSundry(def.StartingSundry.Value));
+            }
+
+            if (!string.IsNullOrEmpty(def.StartingDieId) && StarterCatalog.TryGetTypeDie(def.StartingDieId, out TypeDieDef startDie))
+            {
+                GraftedDieSlot grafted = new GraftedDieSlot(
+                    2,
+                    0,
+                    startDie.Id,
+                    startDie.Name,
+                    startDie.Archetype,
+                    startDie.EffectKind,
+                    startDie.Description);
+                _graftMatrix[2, 0] = grafted;
+            }
+        }
+
+        private void ApplyDispatchReward(DispatchNodeOffer offer)
+        {
+            if (offer.BonusStamps > 0)
+            {
+                _brassStamps += offer.BonusStamps;
+            }
+            if (offer.BonusPressure > 0)
+            {
+                _pressure += offer.BonusPressure;
+            }
+            if (offer.BonusEditionMult > 0f)
+            {
+                _editionMult = (float)Math.Round(_editionMult + offer.BonusEditionMult, 2);
+            }
+            if (offer.RedactedWeightDelta != 0f)
+            {
+                _redactedWeightBonus = Math.Max(0f, _redactedWeightBonus + offer.RedactedWeightDelta);
+            }
+            if (offer.GrantsFreeCrucibleAction)
+            {
+                _freeCrucibleActionArmed = true;
+            }
+            if (offer.GrantedSundry.HasValue)
+            {
+                if (_ownedSundries.Count < PressConstants.MaxSundrySlots)
+                {
+                    _ownedSundries.Add(CampaignCatalog.GetSundry(offer.GrantedSundry.Value));
+                }
+                else
+                {
+                    _brassStamps += 1;
+                }
+            }
+            if (offer.GrantsArchiveFuse && _breakerFusesRecovered < PressConstants.TotalFusesForEscape)
+            {
+                _breakerFusesRecovered += 1;
+                EmitTickerLine("ARCHIVE FUSE " + _breakerFusesRecovered + "/3 RECOVERED. SLOT AT WALL 4.");
+            }
+            if (offer.GrantsLivingSlug)
+            {
+                TryAcquireRandomLivingSlug();
+            }
+        }
+
+        private bool TryAcquireRandomLivingSlug()
+        {
+            List<LivingSlugDef> available = new List<LivingSlugDef>();
+            IReadOnlyList<LivingSlugDef> all = CampaignCatalog.LivingSlugs;
+            for (int i = 0; i < all.Count; i++)
+            {
+                bool owned = false;
+                for (int j = 0; j < _activeSlugs.Count; j++)
+                {
+                    if (_activeSlugs[j].Id == all[i].Id)
+                    {
+                        owned = true;
+                        break;
+                    }
+                }
+                if (!owned)
+                {
+                    available.Add(all[i]);
+                }
+            }
+            if (available.Count == 0)
+            {
+                return false;
+            }
+            LivingSlugDef picked = available[_rng.NextInt(available.Count)];
+            string speech = CampaignCatalog.PickTickerLine(picked.Id, _rng, _breakerExpectedSequence, _breakerFusesRecovered);
+            LivingSlugInstance inst = new LivingSlugInstance(
+                picked.Id,
+                picked.Key,
+                picked.Name,
+                picked.Description,
+                -1,
+                -1,
+                0,
+                speech);
+            _activeSlugs.Add(inst);
+            EmitTickerLine(speech);
+            LivingSlugAcquired?.Invoke(inst);
+            return true;
+        }
+
+        private void AdvanceToNextEdition(string prefix)
+        {
+            _editionNumber += 1;
+            _cycleNumber = 1;
+            _isOvertime = false;
+            _pendingOvertimeAfterGuillotine = false;
+            _bypassFuseArmed = false;
+            _bypassFuseUsedThisEdition = false;
+            _purchasedDieIdsThisEdition.Clear();
+            _purchasedSundriesThisEdition.Clear();
+            ResetCycleTransientModifiers();
+
+            if (_editionNumber <= _runDecrees.Length)
+            {
+                _activeDecree = _runDecrees[_editionNumber - 1];
+            }
+            else
+            {
+                CensorDecreeDef[] act3 = CampaignCatalog.ActThreeDecrees;
+                _activeDecree = act3[(_editionNumber - _runDecrees.Length - 1) % act3.Length];
+            }
+
+            _editionTypeDieDefs = StarterCatalog.RollTypeDieDefsForEdition(_rng.Seed, _editionNumber);
+            _editionSundryDefs = CampaignCatalog.RollSundryDefsForEdition(_rng.Seed, _editionNumber);
+            _quota = StarterCatalog.GetEditionQuota(_editionNumber);
+            _hands.BeginCycle();
+            Array.Clear(_heldColumns, 0, _heldColumns.Length);
+
+            _phase = RunPhase.CycleSelect;
+            _lastStatusMessage = prefix + _quota.Title + ". Final quota: " + _quota.FinalQuota
+                + (_activeDecree != null ? " | Decree: " + _activeDecree.Title + "." : ".");
+            if (_activeDecree != null)
+            {
+                DecreeActivated?.Invoke(_activeDecree);
+            }
+            EmitStateChanged();
+        }
+
+        private void ResetCycleTransientModifiers()
+        {
+            _decreeSuspendedThisCycle = false;
+            _keroseneArmed = false;
+            _burnisherArmed = false;
+            _rosinChalkActive = false;
+            _tempExtraClamps = 0;
+            _leadRationCycleMultActive = false;
+            _bloodTallowPullsRemaining = 0;
+            _blackoutCondenserUsedThisCycle = false;
+            _cycleRedactedWeightBonus = 0f;
+            _proofreaderPendingPressureBonus = 0;
+            _widowPendingPityBonus = 0;
+        }
+
+        private int ScrubLastPullRedactedBars()
+        {
+            GlyphId[] grid = _lastPull.ToFlatGridCopy();
+            int scrubbed = 0;
+            for (int i = 0; i < grid.Length; i++)
+            {
+                if (grid[i] == GlyphId.RedactedBar)
+                {
+                    grid[i] = (scrubbed % 2 == 0) ? GlyphId.SectionMark : GlyphId.Ampersand;
+                    scrubbed += 1;
+                }
+            }
+            if (scrubbed <= 0)
+            {
+                return 0;
+            }
+
+            int[] offsets = _lastPull.ToDrumStopOffsetsCopy();
+            string[] visibleDies = PressResolver.BuildVisibleDieMap(GetGraftedDiesArray(), offsets);
+            _lastPull = new PullResult(
+                _lastPull.PullIndex,
+                _lastPull.SeedStep,
+                grid,
+                _lastPull.ToHeldColumnsCopy(),
+                new bool[PressConstants.CellCount],
+                _lastPull.PressureApplied,
+                _lastPull.PityValveBonus,
+                _lastPull.PressureTarget,
+                _lastPull.PatternHits,
+                _lastPull.NearMissPatterns,
+                _lastPull.IsCol5NearMiss,
+                0,
+                false,
+                false,
+                _lastPull.BlackoutBypassed,
+                _lastPull.RawImpressions,
+                _lastPull.ImpressionsEarned,
+                _lastPull.ImpressionsBurned,
+                _lastPull.BonusPullsGranted,
+                _lastPull.LeverJammed,
+                _lastPull.ClampJam,
+                _lastPull.BloodInkMult,
+                _lastPull.EditionMult,
+                _lastPull.ConsecutiveMisses,
+                _lastPull.ConsecutiveHits,
+                offsets,
+                visibleDies,
+                _lastPull.AdjacentDiePairCount,
+                _lastPull.AdjacencyPressureBonus,
+                _lastPull.AdjacencyJamReduction,
+                _lastPull.DiePressureBonus,
+                _lastPull.FlatDieBonusImpressions,
+                _lastPull.HalftoneTriggered,
+                _lastPull.DoubleStrikeTriggered,
+                _lastPull.BloodNibBonusImpressions,
+                _lastPull.RedactedConvertedCount,
+                _lastPull.BloodNibThresholdConsumed,
+                _lastPull.JamShieldAbsorbed,
+                _lastPull.GagOrderConvertedManicule,
+                _lastPull.AutoHeldDaggerCells,
+                _lastPull.ComboTier,
+                _lastPull.TotalCellsScored,
+                _lastPull.ActiveSlugSpeechLine,
+                _lastPull.BurnisherRetriggered,
+                _lastPull.MoleConvertedCount,
+                _lastPull.SeditiousAmpTriggered,
+                _lastPull.WidowTriggered,
+                _lastPull.BlackoutCondenserTriggered,
+                _lastPull.BonusStampsEarned,
+                _lastPull.ProofreaderTriggered);
+            return scrubbed;
+        }
+
+        private void EmitTickerLine(string line)
+        {
+            if (string.IsNullOrEmpty(line))
+            {
+                return;
+            }
+            _lastTickerLine = line;
+            TickerLineEmitted?.Invoke(line);
         }
 
         private GraftedDieSlot[] GetGraftedDiesArray()
@@ -988,7 +1861,9 @@ namespace Deadpress.Core
                   + (earlyDispatchBonusStamps == 1 ? "" : "s") + ". "
                 : string.Empty;
 
+            CensorDecreeDef effDecreeForReward = EffectiveActiveDecree;
             ProofCheckResolved?.Invoke(checkedCycle, target, passed);
+            ResetCycleTransientModifiers();
 
             if (passed)
             {
@@ -999,8 +1874,8 @@ namespace Deadpress.Core
                     stampReward = 1;
                 }
                 else if (_selectedMode == CycleMode.ShortEdition
-                    && _activeDecree != null
-                    && _activeDecree.Id == CensorDecreeId.ShortShiftMandate)
+                    && effDecreeForReward != null
+                    && effDecreeForReward.Id == CensorDecreeId.ShortShiftMandate)
                 {
                     stampReward = 4;
                 }
@@ -1020,18 +1895,24 @@ namespace Deadpress.Core
                     _editionsCleared += 1;
                     EditionCleared?.Invoke(_editionNumber);
 
-                    if (_editionNumber >= PressConstants.TotalEditions)
+                    if (!_isEndlessOvertime && _editionNumber == PressConstants.TotalEditions)
                     {
                         _phase = RunPhase.Victory;
-                        _lastStatusMessage = earlyPrefix + "ALL THREE EDITIONS CLEARED. Press stands down.";
+                        _lastStatusMessage = earlyPrefix + "ALL EIGHT EDITIONS CLEARED. Press stands down (or enter Endless Overtime).";
                         RunEnded?.Invoke(RunPhase.Victory);
                         EmitStateChanged();
                         return;
                     }
 
-                    _phase = RunPhase.EditionCleared;
+                    _dispatchOffers = CampaignCatalog.RollDispatchOffers(
+                        _rng.Seed,
+                        _editionNumber,
+                        _breakerFusesRecovered,
+                        _activeSlugs.Count);
+                    _dispatchSelectionPending = true;
+                    _phase = RunPhase.DispatchBoard;
                     _lastStatusMessage = earlyPrefix + "Edition " + _editionNumber + " cleared! Spent " + target
-                        + ", surplus " + surplus + ", +" + stampReward + " Stamps.";
+                        + ", surplus " + surplus + ", +" + stampReward + " Stamps. Choose Pneumatic Dispatch route.";
                     EmitStateChanged();
                     return;
                 }

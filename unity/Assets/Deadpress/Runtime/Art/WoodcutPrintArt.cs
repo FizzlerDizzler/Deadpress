@@ -7,8 +7,9 @@ using UnityEngine.Rendering;
 namespace Deadpress.ArtAudio
 {
     /// <summary>
-    /// Deterministic procedural 2.5D woodcut hand cutouts, crisp 64x64 proof-sheet glyph plates
-    /// (standard and Type-Die grafted variants), and station print prop assets.
+    /// Deterministic procedural 2.5D woodcut hand cutouts (128x128 palm / 96x128 digits),
+    /// crisp 96x96 two-tone proof-sheet glyph plates (standard and Type-Die grafted variants),
+    /// alpha-clipped ink splatter blotches, compact 48x48 Sundry emblems, and station print props.
     /// Every pixel color derives exclusively from DeadpressPalette and uses FilterMode.Point.
     /// </summary>
     public sealed class WoodcutPrintArt : IDisposable
@@ -26,15 +27,28 @@ namespace Deadpress.ArtAudio
         public const string ArchetypeCrucibleFlesh = "CrucibleFlesh";
         public const string ArchetypeSabotage = "Sabotage";
 
-        private const int PalmWidth = 96;
-        private const int PalmHeight = 96;
-        private const int DigitWidth = 64;
-        private const int DigitHeight = 96;
-        private const int ProofPlateSize = 64;
+        public const string SundryKeroseneFlask = "kerosene_flask";
+        public const string SundryBenzineRag = "benzine_rag";
+        public const string SundryLeadRation = "lead_ration";
+        public const string SundryBoneBurnisher = "bone_burnisher";
+        public const string SundrySmuggledRagPaper = "smuggled_rag_paper";
+        public const string SundryPneumaticBribe = "pneumatic_bribe";
+        public const string SundryBloodTallowTaper = "blood_tallow_taper";
+        public const string SundryRosinChalk = "rosin_chalk";
+
+        public const int InkSplatterVariantCount = 4;
+
+        private const int PalmWidth = 128;
+        private const int PalmHeight = 128;
+        private const int DigitWidth = 96;
+        private const int DigitHeight = 128;
+        private const int ProofPlateSize = 96;
         private const int DecreeWidth = 128;
         private const int DecreeHeight = 160;
         private const int StainSize = 128;
         private const int FaceplateSize = 96;
+        private const int InkSplatterSize = 96;
+        private const int SundrySize = 48;
         private const float DefaultCutoff = 0.40f;
 
         private static readonly string[] OrderedHandKeys =
@@ -54,6 +68,18 @@ namespace Deadpress.ArtAudio
             ArchetypeInkScaling,
             ArchetypeCrucibleFlesh,
             ArchetypeSabotage
+        };
+
+        private static readonly string[] OrderedSundryKeys =
+        {
+            SundryKeroseneFlask,
+            SundryBenzineRag,
+            SundryLeadRation,
+            SundryBoneBurnisher,
+            SundrySmuggledRagPaper,
+            SundryPneumaticBribe,
+            SundryBloodTallowTaper,
+            SundryRosinChalk
         };
 
         private static readonly int[] Bayer4x4 =
@@ -111,6 +137,16 @@ namespace Deadpress.ArtAudio
         private readonly Dictionary<string, Material> _faceplateMaterials = new Dictionary<string, Material>(4);
         private readonly Dictionary<string, string> _archetypeAliases = new Dictionary<string, string>(24);
 
+        private readonly Texture2D[] _inkSplatterTextures = new Texture2D[InkSplatterVariantCount];
+        private readonly Sprite[] _inkSplatterSprites = new Sprite[InkSplatterVariantCount];
+        private readonly Material[] _inkSplatterMaterials = new Material[InkSplatterVariantCount];
+
+        private readonly Dictionary<string, Texture2D> _sundryTextures = new Dictionary<string, Texture2D>(8);
+        private readonly Dictionary<string, Sprite> _sundrySprites = new Dictionary<string, Sprite>(8);
+        private readonly Dictionary<string, Material> _sundryMaterials = new Dictionary<string, Material>(8);
+        private readonly Dictionary<string, string> _sundryAliases = new Dictionary<string, string>(32);
+
+        private int _inkSplatterCount;
         private bool _disposed;
 
         public Sprite WoodcutLeftPalmSprite { get; private set; }
@@ -144,11 +180,14 @@ namespace Deadpress.ArtAudio
 
         public static IReadOnlyList<string> HandKeys { get { return OrderedHandKeys; } }
         public static IReadOnlyList<string> ArchetypeKeys { get { return OrderedArchetypeKeys; } }
+        public static IReadOnlyList<string> SundryKeys { get { return OrderedSundryKeys; } }
 
         public int HandCount { get { return _handSprites.Count; } }
         public int HandHoverCount { get { return _handHoverMaterials.Count; } }
         public int ProofPlateCount { get { return _proofStdMaterials.Count + _proofGraftMaterials.Count; } }
         public int TypeDieFaceplateCount { get { return _faceplateMaterials.Count; } }
+        public int InkSplatterCount { get { return _inkSplatterCount; } }
+        public int SundryCount { get { return _sundryMaterials.Count; } }
         public int StationPropCount { get { return 2 + _faceplateMaterials.Count; } }
         public int OwnedTextureCount { get { return _ownedTextures.Count; } }
         public int OwnedSpriteCount { get { return _ownedSprites.Count; } }
@@ -174,6 +213,8 @@ namespace Deadpress.ArtAudio
             BuildWoodcutHands();
             BuildProofPlates();
             BuildStationPrintProps();
+            BuildInkSplatters();
+            BuildSundryEmblems();
         }
 
         public Sprite GetHandSprite(string key)
@@ -291,6 +332,63 @@ namespace Deadpress.ArtAudio
             return _faceplateMaterials[ArchetypePressure];
         }
 
+        public Texture2D GetInkSplatterTexture(int variant)
+        {
+            int idx = WrapSplatterVariant(variant);
+            return _inkSplatterTextures[idx];
+        }
+
+        public Sprite GetInkSplatterSprite(int variant)
+        {
+            int idx = WrapSplatterVariant(variant);
+            return _inkSplatterSprites[idx];
+        }
+
+        public Material GetInkSplatterMaterial(int variant)
+        {
+            int idx = WrapSplatterVariant(variant);
+            return _inkSplatterMaterials[idx];
+        }
+
+        public Texture2D GetSundryTexture(string key)
+        {
+            string normalized = NormalizeSundryKey(key);
+            Texture2D tex;
+            if (_sundryTextures.TryGetValue(normalized, out tex)) return tex;
+            return _sundryTextures[SundryKeroseneFlask];
+        }
+
+        public Sprite GetSundrySprite(string key)
+        {
+            string normalized = NormalizeSundryKey(key);
+            Sprite spr;
+            if (_sundrySprites.TryGetValue(normalized, out spr)) return spr;
+            return _sundrySprites[SundryKeroseneFlask];
+        }
+
+        public Material GetSundryMaterial(string key)
+        {
+            string normalized = NormalizeSundryKey(key);
+            Material mat;
+            if (_sundryMaterials.TryGetValue(normalized, out mat)) return mat;
+            return _sundryMaterials[SundryKeroseneFlask];
+        }
+
+        public string NormalizeSundryKey(string key)
+        {
+            if (string.IsNullOrEmpty(key)) return SundryKeroseneFlask;
+            string compact = CompactKey(key);
+            string canonical;
+            if (_sundryAliases.TryGetValue(compact, out canonical)) return canonical;
+            return SundryKeroseneFlask;
+        }
+
+        private static int WrapSplatterVariant(int variant)
+        {
+            int m = variant % InkSplatterVariantCount;
+            return m < 0 ? m + InkSplatterVariantCount : m;
+        }
+
         public string NormalizeHandKey(string key)
         {
             if (string.IsNullOrEmpty(key)) return HandLeftPalm;
@@ -345,6 +443,16 @@ namespace Deadpress.ArtAudio
             _faceplateTextures.Clear();
             _faceplateSprites.Clear();
             _faceplateMaterials.Clear();
+            _sundryTextures.Clear();
+            _sundrySprites.Clear();
+            _sundryMaterials.Clear();
+            for (int i = 0; i < _inkSplatterTextures.Length; i++)
+            {
+                _inkSplatterTextures[i] = null;
+                _inkSplatterSprites[i] = null;
+                _inkSplatterMaterials[i] = null;
+            }
+            _inkSplatterCount = 0;
         }
 
         private string NormalizeGlyph(string glyphKey)
@@ -380,6 +488,15 @@ namespace Deadpress.ArtAudio
             AddAlias(_archetypeAliases, ArchetypeInkScaling, "inkscaling", "ink", "scaling", "halftone", "roller");
             AddAlias(_archetypeAliases, ArchetypeCrucibleFlesh, "crucibleflesh", "crucible", "flesh", "smelt", "prosthetic");
             AddAlias(_archetypeAliases, ArchetypeSabotage, "sabotage", "censor", "razor", "hazard", "pamphlet");
+
+            AddAlias(_sundryAliases, SundryKeroseneFlask, "keroseneflask", "kerosene", "flask");
+            AddAlias(_sundryAliases, SundryBenzineRag, "benzinerag", "benzine", "rag");
+            AddAlias(_sundryAliases, SundryLeadRation, "leadration", "lead", "ingot", "ration");
+            AddAlias(_sundryAliases, SundryBoneBurnisher, "boneburnisher", "burnisher", "bonefolder");
+            AddAlias(_sundryAliases, SundrySmuggledRagPaper, "smuggledragpaper", "ragpaper", "paperroll", "scroll");
+            AddAlias(_sundryAliases, SundryPneumaticBribe, "pneumaticbribe", "bribe", "capsule");
+            AddAlias(_sundryAliases, SundryBloodTallowTaper, "bloodtallowtaper", "tallowtaper", "taper", "candle");
+            AddAlias(_sundryAliases, SundryRosinChalk, "rosinchalk", "rosin", "chalk");
         }
 
         private static void AddAlias(Dictionary<string, string> map, string canonical, params string[] names)
@@ -578,6 +695,298 @@ namespace Deadpress.ArtAudio
         }
 
         // -----------------------------------------------------------------
+        // 4 Alpha-Clipped Ink Splatter Blotches & 8 Compact 48x48 Sundries
+        // -----------------------------------------------------------------
+
+        private void BuildInkSplatters()
+        {
+            _inkSplatterCount = 0;
+            for (int v = 0; v < InkSplatterVariantCount; v++)
+            {
+                Color[] px = RasterizeInkSplatter(v, _seed ^ (0xD200 + v * 419));
+                Texture2D tex = MakeTexture("TEX_InkSplatter_" + v, InkSplatterSize, InkSplatterSize, px, false, TextureWrapMode.Clamp);
+                Texture2D norm = BuildReliefNormal("TEX_InkSplatter_" + v + "_Nrm", px, InkSplatterSize, InkSplatterSize, 1.05f);
+                Sprite spr = CreateSprite("SPR_InkSplatter_" + v, tex, InkSplatterSize, InkSplatterSize, new Vector2(0.5f, 0.5f), InkSplatterSize);
+
+                Color? emCol = null;
+                Texture2D emTex = null;
+                float smoothness = 0.72f;
+                if (v == 2)
+                {
+                    Color g = DeadpressPalette.TungstenAmber * 0.65f;
+                    g.a = 1f;
+                    emCol = g;
+                    emTex = BuildColorMask("TEX_InkSplatter_" + v + "_Em", px, InkSplatterSize, InkSplatterSize, DeadpressPalette.TungstenAmber, 0.35f);
+                    smoothness = 0.64f;
+                }
+                else if (v == 3)
+                {
+                    Color g = DeadpressPalette.CensorRed * 0.42f;
+                    g.a = 1f;
+                    emCol = g;
+                    emTex = BuildColorMask("TEX_InkSplatter_" + v + "_Em", px, InkSplatterSize, InkSplatterSize, DeadpressPalette.CensorRed, 0.35f);
+                    smoothness = 0.68f;
+                }
+                else if (v == 1)
+                {
+                    smoothness = 0.78f;
+                }
+
+                Material mat = CreateCutoutLitMaterial(
+                    "MAT_InkSplatter_" + v,
+                    tex,
+                    norm,
+                    0.32f,
+                    0.06f,
+                    smoothness,
+                    DefaultCutoff,
+                    emCol,
+                    emTex);
+
+                _inkSplatterTextures[v] = tex;
+                _inkSplatterSprites[v] = spr;
+                _inkSplatterMaterials[v] = mat;
+                _inkSplatterCount++;
+            }
+        }
+
+        private Color[] RasterizeInkSplatter(int variant, int localSeed)
+        {
+            const int n = InkSplatterSize;
+            Color[] buf = CreateTransparentBuffer(n, n);
+
+            Color coreCol;
+            Color bodyCol;
+            Color edgeCol;
+            if (variant == 0)
+            {
+                coreCol = DeadpressPalette.BunkerVoid;
+                bodyCol = DeadpressPalette.CharcoalIron;
+                edgeCol = DeadpressPalette.PittedIron;
+            }
+            else if (variant == 1)
+            {
+                coreCol = DeadpressPalette.BunkerVoid;
+                bodyCol = DeadpressPalette.BloodInk;
+                edgeCol = DeadpressPalette.CensorRed;
+            }
+            else if (variant == 2)
+            {
+                coreCol = DeadpressPalette.LampHot;
+                bodyCol = DeadpressPalette.TungstenAmber;
+                edgeCol = DeadpressPalette.DarkBrass;
+            }
+            else
+            {
+                coreCol = DeadpressPalette.BloodInk;
+                bodyCol = DeadpressPalette.CensorRed;
+                edgeCol = DeadpressPalette.BunkerVoid;
+            }
+
+            float lobes = 5f + (variant % 3);
+            float phase = variant * 1.15f;
+            for (int y = 0; y < n; y++)
+            {
+                for (int x = 0; x < n; x++)
+                {
+                    float dx = (x - 48f) / 28f;
+                    float dy = (y - 48f) / 28f;
+                    float dist = Mathf.Sqrt(dx * dx + dy * dy);
+                    float ang = Mathf.Atan2(dy, dx);
+                    float wave = Mathf.Sin(ang * lobes + phase) * 0.22f + Mathf.Cos(ang * 3f - phase * 0.7f) * 0.16f;
+                    float warp = (ValueNoise(x * 0.12f, y * 0.12f, localSeed) - 0.5f) * 0.55f;
+                    float field = dist + wave + warp;
+
+                    if (field <= 0.80f)
+                    {
+                        Color c = bodyCol;
+                        if (field < 0.34f) c = coreCol;
+                        else if (field > 0.64f && BayerThreshold(x, y) < 0.48f) c = edgeCol;
+                        buf[y * n + x] = c;
+                    }
+                }
+            }
+
+            // Radiating streaks and satellite ink droplets.
+            for (int i = 0; i < 12; i++)
+            {
+                float ang = (i / 12f) * Mathf.PI * 2f + Hash01(i, variant, localSeed) * 0.45f;
+                float rDist = 25f + Hash01(i + 5, variant, localSeed + 13) * 19f;
+                float dr = 2.0f + Hash01(i + 11, variant, localSeed + 29) * 3.6f;
+                float sx = 48f + Mathf.Cos(ang) * rDist;
+                float sy = 48f + Mathf.Sin(ang) * rDist;
+                if (i < 7)
+                {
+                    DrawLine(buf, n, n, 48f + Mathf.Cos(ang) * 15f, 48f + Mathf.Sin(ang) * 15f, sx, sy, 2.2f + (i % 2), bodyCol);
+                }
+                FillDisk(buf, n, n, sx, sy, dr, (i % 3 == 0) ? edgeCol : bodyCol);
+                if (dr > 3.6f)
+                {
+                    FillDisk(buf, n, n, sx - 0.8f, sy + 0.8f, dr * 0.38f, coreCol);
+                }
+            }
+
+            return buf;
+        }
+
+        private void BuildSundryEmblems()
+        {
+            for (int i = 0; i < OrderedSundryKeys.Length; i++)
+            {
+                string key = OrderedSundryKeys[i];
+                Color[] px = RasterizeSundryEmblem(key, _seed ^ (0xE400 + i * 313));
+                Texture2D tex = MakeTexture("TEX_Sundry_" + key, SundrySize, SundrySize, px, false, TextureWrapMode.Clamp);
+                Texture2D norm = BuildReliefNormal("TEX_Sundry_" + key + "_Nrm", px, SundrySize, SundrySize, 1.0f);
+                Sprite spr = CreateSprite("SPR_Sundry_" + key, tex, SundrySize, SundrySize, new Vector2(0.5f, 0.5f), SundrySize);
+
+                Color? emCol = null;
+                Texture2D emTex = null;
+                if (key == SundryBloodTallowTaper)
+                {
+                    Color g = DeadpressPalette.TungstenAmber * 0.45f;
+                    g.a = 1f;
+                    emCol = g;
+                    emTex = BuildColorMask("TEX_Sundry_" + key + "_Em", px, SundrySize, SundrySize, DeadpressPalette.LampHot, 0.25f);
+                }
+
+                Material mat = CreateOpaqueDoubleSidedLitMaterial(
+                    "MAT_Sundry_" + key,
+                    tex,
+                    norm,
+                    0.34f,
+                    0.22f,
+                    0.26f,
+                    emCol,
+                    emTex);
+
+                _sundryTextures[key] = tex;
+                _sundrySprites[key] = spr;
+                _sundryMaterials[key] = mat;
+            }
+        }
+
+        private static Color[] RasterizeSundryEmblem(string key, int localSeed)
+        {
+            const int n = SundrySize;
+            Color[] buf = CreateTransparentBuffer(n, n);
+
+            Color voidCol = DeadpressPalette.BunkerVoid;
+            Color ink = DeadpressPalette.CharcoalIron;
+            Color iron = DeadpressPalette.PittedIron;
+            Color oak = DeadpressPalette.StainedOak;
+            Color brass = DeadpressPalette.TarnishedBrass;
+            Color darkBrass = DeadpressPalette.DarkBrass;
+            Color amber = DeadpressPalette.TungstenAmber;
+            Color hot = DeadpressPalette.LampHot;
+            Color paper = DeadpressPalette.AgedNewsprint;
+            Color red = DeadpressPalette.CensorRed;
+            Color blood = DeadpressPalette.BloodInk;
+
+            bool darkBg = key == SundryBloodTallowTaper || key == SundryLeadRation;
+            Color bg = darkBg ? ink : paper;
+            Color rim = darkBg ? brass : darkBrass;
+
+            for (int y = 0; y < n; y++)
+            {
+                for (int x = 0; x < n; x++)
+                {
+                    int dx = Mathf.Min(x, n - 1 - x);
+                    int dy = Mathf.Min(y, n - 1 - y);
+                    if (dx == 0 || dy == 0) buf[y * n + x] = voidCol;
+                    else if (dx <= 2 || dy <= 2) buf[y * n + x] = rim;
+                    else if (dx == 3 || dy == 3) buf[y * n + x] = voidCol;
+                    else buf[y * n + x] = (Hash01(x, y, localSeed) > 0.96f) ? (darkBg ? iron : brass) : bg;
+                }
+            }
+
+            if (key == SundryKeroseneFlask)
+            {
+                // bulbous glass/brass flask with amber fuel & side handle
+                FillRect(buf, n, n, 29, 15, 7, 15, ink);
+                FillRect(buf, n, n, 31, 18, 3, 9, bg);
+                FillEllipse(buf, n, n, 22f, 18f, 12.0f, 10.5f, ink);
+                FillEllipse(buf, n, n, 22f, 18f, 9.0f, 7.6f, amber);
+                FillEllipse(buf, n, n, 22f, 14f, 8.2f, 4.2f, darkBrass);
+                FillRect(buf, n, n, 18, 27, 8, 10, ink);
+                FillRect(buf, n, n, 20, 29, 4, 6, brass);
+                FillRect(buf, n, n, 16, 36, 12, 4, ink);
+                FillRect(buf, n, n, 18, 37, 8, 2, hot);
+                FillDisk(buf, n, n, 18f, 20f, 2.2f, hot);
+            }
+            else if (key == SundryBenzineRag)
+            {
+                // folded draped cloth + red/dark solvent stain corner
+                FillQuad(buf, n, n, 9f, 14f, 39f, 14f, 36f, 32f, 12f, 32f, ink);
+                FillQuad(buf, n, n, 12f, 17f, 36f, 17f, 33f, 29f, 15f, 29f, paper);
+                DrawLine(buf, n, n, 14f, 26f, 34f, 20f, 3.0f, darkBrass);
+                DrawLine(buf, n, n, 15f, 20f, 32f, 27f, 2.4f, ink);
+                FillDisk(buf, n, n, 30f, 20f, 5.2f, blood);
+                FillDisk(buf, n, n, 31f, 20f, 3.0f, red);
+            }
+            else if (key == SundryLeadRation)
+            {
+                // cast-lead ingot bar with beveled rim and twin foundry ribs
+                FillQuad(buf, n, n, 8f, 14f, 40f, 14f, 35f, 32f, 13f, 32f, voidCol);
+                FillQuad(buf, n, n, 11f, 17f, 37f, 17f, 33f, 29f, 15f, 29f, iron);
+                FillRect(buf, n, n, 15, 25, 18, 4, paper);
+                FillRect(buf, n, n, 17, 19, 4, 8, brass);
+                FillRect(buf, n, n, 27, 19, 4, 8, brass);
+            }
+            else if (key == SundryBoneBurnisher)
+            {
+                // angled bone-folder knife silhouette
+                DrawLine(buf, n, n, 10f, 14f, 38f, 36f, 10.5f, ink);
+                DrawLine(buf, n, n, 12f, 16f, 36f, 34f, 6.0f, paper);
+                DrawLine(buf, n, n, 14f, 18f, 28f, 29f, 2.4f, hot);
+                FillDisk(buf, n, n, 37f, 35f, 3.8f, ink);
+                FillDisk(buf, n, n, 37f, 35f, 1.8f, brass);
+            }
+            else if (key == SundrySmuggledRagPaper)
+            {
+                // rolled newsprint scroll tied with crimson twine
+                FillRect(buf, n, n, 9, 16, 30, 16, ink);
+                FillRect(buf, n, n, 12, 19, 24, 10, paper);
+                DrawRing(buf, n, n, 13f, 24f, 5.2f, 2.4f, ink);
+                FillDisk(buf, n, n, 13f, 24f, 2.6f, darkBrass);
+                FillRect(buf, n, n, 22, 14, 5, 20, blood);
+                FillRect(buf, n, n, 23, 15, 3, 18, red);
+                FillTriangle(buf, n, n, 24f, 33f, 19f, 39f, 29f, 39f, red);
+            }
+            else if (key == SundryPneumaticBribe)
+            {
+                // cylindrical brass dispatch capsule with wax seal collar
+                FillRect(buf, n, n, 14, 10, 20, 28, ink);
+                FillRect(buf, n, n, 17, 13, 14, 22, brass);
+                FillRect(buf, n, n, 12, 10, 24, 6, darkBrass);
+                FillRect(buf, n, n, 12, 32, 24, 6, darkBrass);
+                FillRect(buf, n, n, 16, 21, 16, 6, red);
+                FillDisk(buf, n, n, 24f, 24f, 3.0f, hot);
+            }
+            else if (key == SundryBloodTallowTaper)
+            {
+                // crimson wax candle with glowing amber flame
+                FillRect(buf, n, n, 18, 9, 12, 20, voidCol);
+                FillRect(buf, n, n, 20, 11, 8, 16, blood);
+                FillRect(buf, n, n, 20, 20, 3, 7, red);
+                FillRect(buf, n, n, 26, 15, 2, 11, red);
+                FillRect(buf, n, n, 23, 28, 2, 4, paper);
+                FillEllipse(buf, n, n, 24f, 35f, 4.6f, 6.4f, amber);
+                FillEllipse(buf, n, n, 24f, 34f, 2.4f, 4.0f, hot);
+            }
+            else
+            {
+                // rosin_chalk: hexagonal chamfered chalk cake
+                FillDiamond(buf, n, n, 24f, 24f, 15.0f, ink);
+                FillDiamond(buf, n, n, 24f, 24f, 11.4f, paper);
+                FillDiamond(buf, n, n, 24f, 24f, 6.8f, brass);
+                FillRect(buf, n, n, 17, 22, 14, 4, hot);
+                FillDisk(buf, n, n, 24f, 14f, 2.2f, oak);
+            }
+
+            return buf;
+        }
+
+        // -----------------------------------------------------------------
         // 2.5D Woodcut Cutout Hand Rasterizers
         // -----------------------------------------------------------------
 
@@ -592,81 +1001,87 @@ namespace Deadpress.ArtAudio
             Color deep = DeadpressPalette.BunkerVoid;
             Color sleeveMid = DeadpressPalette.PittedIron;
             Color cuffPaper = DeadpressPalette.AgedNewsprint;
-            Color skinDark = Color.Lerp(DeadpressPalette.StainedOak, DeadpressPalette.CharcoalIron, 0.32f);
-            Color skinMid = Color.Lerp(DeadpressPalette.StainedOak, DeadpressPalette.DarkBrass, 0.52f);
-            Color skinWarm = Color.Lerp(DeadpressPalette.DarkBrass, DeadpressPalette.TarnishedBrass, 0.56f);
-            Color skinLit = Color.Lerp(DeadpressPalette.TarnishedBrass, DeadpressPalette.AgedNewsprint, 0.68f);
+            Color skinDark = DeadpressPalette.StainedOak;
+            Color skinMid = DeadpressPalette.DarkBrass;
+            Color skinWarm = DeadpressPalette.TarnishedBrass;
+            Color skinLit = DeadpressPalette.AgedNewsprint;
 
-            // Coat sleeve base with bold woodcut outline.
-            FillQuad(buf, w, h, 10f, 1f, 86f, 1f, 80f, 29f, 16f, 29f, ink);
-            FillQuad(buf, w, h, 14f, 4f, 82f, 4f, 77f, 26f, 19f, 26f, deep);
-            for (int y = 5; y < 26; y++)
+            // Coat sleeve base (V: 0.00..0.28) with bold woodcut outline and herringbone wool weave.
+            FillQuad(buf, w, h, 14f, 1f, 114f, 1f, 106f, 38f, 22f, 38f, ink);
+            FillQuad(buf, w, h, 19f, 5f, 109f, 5f, 102f, 34f, 26f, 34f, deep);
+            for (int y = 6; y < 35; y++)
             {
-                for (int x = 16; x < 80; x++)
+                for (int x = 21; x < 107; x++)
                 {
                     if (buf[y * w + x].a < 0.5f || buf[y * w + x] == ink) continue;
-                    // Vertical tweed / woodcut sleeve ridges.
-                    bool stripe = ((x + (y / 4)) % 5 == 0) || ((x + (y / 4)) % 5 == 1);
-                    if (x < 34 && stripe) buf[y * w + x] = sleeveMid;
-                    else if (y > 20 && ((x + y) % 3 == 0)) buf[y * w + x] = sleeveMid;
-                    else if (x > 64 && BayerThreshold(x, y) < 0.4f) buf[y * w + x] = deep;
-                    else if (stripe && x < 58) buf[y * w + x] = Color.Lerp(ink, sleeveMid, 0.72f);
+                    int zig = ((x / 4) & 1) == 0 ? (x + y) : (x - y + 256);
+                    bool herring = (zig % 4 == 0);
+                    bool heavyFold = (x == 38 || x == 39 || x == 62 || x == 84 || x == 85);
+                    if (heavyFold) buf[y * w + x] = deep;
+                    else if (x < 52 && herring) buf[y * w + x] = sleeveMid;
+                    else if (y > 26 && ((x + y) % 3 == 0)) buf[y * w + x] = sleeveMid;
+                    else if (x > 84 && BayerThreshold(x, y) < 0.35f) buf[y * w + x] = deep;
+                    else if (herring && x < 78) buf[y * w + x] = BayerThreshold(x, y) < 0.55f ? sleeveMid : ink;
                 }
             }
+            // Sleeve hem stitch line.
+            DrawLine(buf, w, h, 24f, 30f, 104f, 30f, 1.8f, DeadpressPalette.DarkBrass);
 
-            // Crisp AgedNewsprint shirt cuff + woodcut fold hatching + brass cufflink.
-            FillQuad(buf, w, h, 17f, 26f, 79f, 26f, 76f, 41f, 20f, 41f, ink);
-            FillQuad(buf, w, h, 20f, 29f, 76f, 29f, 73f, 38f, 23f, 38f, cuffPaper);
-            for (int y = 29; y < 38; y++)
+            // Crisp AgedNewsprint shirt cuff (V: 0.28..0.42) + stitched buttonhole + brass cufflink.
+            FillQuad(buf, w, h, 22f, 35f, 106f, 35f, 101f, 55f, 27f, 55f, ink);
+            FillQuad(buf, w, h, 26f, 38f, 102f, 38f, 97f, 51f, 31f, 51f, cuffPaper);
+            for (int y = 39; y < 51; y++)
             {
-                for (int x = 52; x < 76; x++)
+                for (int x = 68; x < 101; x++)
                 {
-                    if (buf[y * w + x] == cuffPaper && ((x + y) % 3 == 0))
+                    if (buf[y * w + x] == cuffPaper && (((x + y) % 3 == 0) || BayerThreshold(x, y) < 0.28f))
                     {
                         buf[y * w + x] = DeadpressPalette.DarkBrass;
                     }
                 }
             }
-            DrawLine(buf, w, h, 22f, 32f, 74f, 32f, 1.4f, DeadpressPalette.DarkBrass);
-            // Brass cufflink.
-            FillDisk(buf, w, h, 30f, 33.5f, 4.4f, ink);
-            FillDisk(buf, w, h, 30f, 33.5f, 3.0f, DeadpressPalette.TarnishedBrass);
-            FillDisk(buf, w, h, 29f, 34.5f, 1.2f, DeadpressPalette.LampHot);
+            DrawLine(buf, w, h, 29f, 43f, 99f, 43f, 1.8f, DeadpressPalette.DarkBrass);
+            DrawLine(buf, w, h, 29f, 48f, 97f, 48f, 1.2f, DeadpressPalette.PittedIron);
+            // Ink grime thumbprint along lower cuff corner.
+            FillEllipse(buf, w, h, 86f, 44f, 7.5f, 3.8f, ink);
+            // Buttoned cufflink stud & thread cross.
+            FillDisk(buf, w, h, 40f, 45f, 6.0f, ink);
+            FillDisk(buf, w, h, 40f, 45f, 4.2f, DeadpressPalette.TarnishedBrass);
+            FillDisk(buf, w, h, 38.5f, 46.5f, 1.8f, DeadpressPalette.LampHot);
 
-            // Dorsal palm silhouette + subtle wrist taper.
-            FillQuad(buf, w, h, 24f, 39f, 72f, 39f, 80f, 64f, 16f, 64f, ink);
-            FillEllipse(buf, w, h, 48f, 62f, 33f, 22f, ink);
-            FillQuad(buf, w, h, 27f, 41f, 69f, 41f, 76f, 63f, 20f, 63f, skinMid);
-            FillEllipse(buf, w, h, 48f, 62f, 29.5f, 19f, skinMid);
+            // Dorsal palm silhouette (V: 0.42..0.95) with angled thumb-thenar shoulder.
+            FillQuad(buf, w, h, 32f, 52f, 96f, 52f, 107f, 86f, 21f, 86f, ink);
+            FillEllipse(buf, w, h, 64f, 83f, 44f, 29f, ink);
+            FillQuad(buf, w, h, 36f, 55f, 92f, 55f, 102f, 84f, 26f, 84f, skinMid);
+            FillEllipse(buf, w, h, 64f, 83f, 39.5f, 25f, skinMid);
 
-            // Sculpted light plane across left-upper knuckles vs hatched right-lower shadow.
-            for (int y = 41; y < 82; y++)
+            // Sculpted chiaroscuro engraving across dorsal metacarpals using strict palette + Bayer dithering.
+            for (int y = 55; y < 110; y++)
             {
-                for (int x = 16; x < 82; x++)
+                for (int x = 22; x < 108; x++)
                 {
                     int idx = y * w + x;
                     if (buf[idx].a < 0.5f || buf[idx] == ink || buf[idx] == deep) continue;
-                    float nx = (x - 48f) / 30f;
-                    float ny = (y - 60f) / 22f;
-                    float dist = nx * nx + ny * ny;
-                    if (dist > 0.96f && y >= 50) continue;
+                    float nx = (x - 64f) / 40f;
+                    float ny = (y - 80f) / 30f;
+                    if (nx * nx + ny * ny > 0.96f && y >= 67) continue;
 
-                    float lum = 0.56f - nx * 0.36f + ny * 0.32f;
+                    float lum = 0.58f - nx * 0.36f + ny * 0.30f;
+                    float bt = BayerThreshold(x, y);
                     bool diagA = ((x + y) % 4 == 0);
                     bool diagB = ((x - y + 256) % 5 == 0);
 
-                    if (lum > 0.72f)
+                    if (lum > 0.78f)
                     {
-                        buf[idx] = diagB ? skinWarm : skinLit;
+                        buf[idx] = bt < 0.35f ? skinWarm : skinLit;
                     }
-                    else if (lum > 0.50f)
+                    else if (lum > 0.52f)
                     {
-                        buf[idx] = skinWarm;
-                        if (diagA && lum < 0.60f) buf[idx] = skinMid;
+                        buf[idx] = (diagB && lum > 0.64f) ? skinLit : (diagA && lum < 0.58f ? skinMid : skinWarm);
                     }
                     else if (lum > 0.28f)
                     {
-                        buf[idx] = diagA ? skinDark : skinMid;
+                        buf[idx] = (diagA || bt < 0.25f) ? skinDark : skinMid;
                     }
                     else
                     {
@@ -675,43 +1090,44 @@ namespace Deadpress.ArtAudio
                 }
             }
 
-            // Carved dorsal tendon ridges & 4 knuckle domes with crisp woodcut cross-hatching.
-            float[] knuckleX = { 25f, 40f, 56f, 70f };
-            float[] knuckleY = { 71f, 75f, 74f, 69f };
+            // Raised dorsal extensor tendon ridges & 4 sculpted ink-stained knuckle domes.
+            float[] knuckleX = { 33f, 53f, 75f, 94f };
+            float[] knuckleY = { 95f, 101f, 99f, 92f };
             for (int k = 0; k < 4; k++)
             {
-                float bx = 30f + k * 12f;
-                DrawLine(buf, w, h, bx, 43f, knuckleX[k], knuckleY[k] - 3f, 2.2f, ink);
-                DrawLine(buf, w, h, bx - 1.6f, 45f, knuckleX[k] - 1.5f, knuckleY[k] - 4f, 1.3f, skinLit);
+                float bx = 40f + k * 16f;
+                DrawLine(buf, w, h, bx, 58f, knuckleX[k], knuckleY[k] - 4f, 3.2f, ink);
+                DrawLine(buf, w, h, bx - 2.2f, 60f, knuckleX[k] - 2.0f, knuckleY[k] - 5f, 1.8f, skinLit);
+                DrawLine(buf, w, h, bx + 2.0f, 62f, knuckleX[k] + 1.8f, knuckleY[k] - 6f, 1.4f, skinDark);
 
-                // Knuckle cap highlight & crease arcs.
-                FillEllipse(buf, w, h, knuckleX[k], knuckleY[k], 6.4f, 4.8f, ink);
-                FillEllipse(buf, w, h, knuckleX[k], knuckleY[k] + 0.3f, 4.8f, 3.3f, skinWarm);
-                DrawLine(buf, w, h, knuckleX[k] - 3.0f, knuckleY[k] + 1.8f, knuckleX[k] + 2.0f, knuckleY[k] + 2.2f, 1.3f, skinLit);
-                DrawLine(buf, w, h, knuckleX[k] - 3.5f, knuckleY[k] - 1.4f, knuckleX[k] + 3.5f, knuckleY[k] - 1.2f, 1.0f, ink);
+                FillEllipse(buf, w, h, knuckleX[k], knuckleY[k], 8.6f, 6.4f, ink);
+                FillEllipse(buf, w, h, knuckleX[k], knuckleY[k] + 0.5f, 6.4f, 4.4f, skinWarm);
+                DrawLine(buf, w, h, knuckleX[k] - 4.0f, knuckleY[k] + 2.4f, knuckleX[k] + 2.8f, knuckleY[k] + 2.8f, 1.8f, skinLit);
+                // Knuckle crease & printer's ink dust tucked in folds.
+                DrawLine(buf, w, h, knuckleX[k] - 4.8f, knuckleY[k] - 1.6f, knuckleX[k] + 4.8f, knuckleY[k] - 1.4f, 1.5f, ink);
+                FillDisk(buf, w, h, knuckleX[k] + 1.5f, knuckleY[k] - 3.6f, 1.6f, ink);
             }
 
-            // Printer's ink stains & scar detail.
-            DrawLine(buf, w, h, 30f, 53f, 49f, 59f, 2.0f, DeadpressPalette.BloodInk);
-            DrawLine(buf, w, h, 31f, 54f, 48f, 60f, 0.9f, DeadpressPalette.CensorRed);
-            FillEllipse(buf, w, h, 66f, 53f, 7.5f, 4.8f, ink);
-            FillDisk(buf, w, h, 61f, 48f, 2.4f, ink);
-            FillDisk(buf, w, h, 59f, 56f, 1.8f, ink);
+            // Printer's ink stains & scar across back of hand.
+            DrawLine(buf, w, h, 40f, 70f, 66f, 78f, 2.8f, DeadpressPalette.BloodInk);
+            DrawLine(buf, w, h, 41f, 72f, 64f, 80f, 1.3f, DeadpressPalette.CensorRed);
+            FillEllipse(buf, w, h, 88f, 70f, 10.0f, 6.4f, ink);
+            FillDisk(buf, w, h, 81f, 64f, 3.2f, ink);
+            FillDisk(buf, w, h, 78f, 74f, 2.4f, DeadpressPalette.BunkerVoid);
+
             if (!isLeft)
             {
                 FlipHorizontal(buf, w, h);
-                // Distinct asymmetric ink smudge on right hand.
-                FillEllipse(buf, w, h, 68f, 61f, 5.2f, 3.2f, ink);
-                FillDisk(buf, w, h, 63f, 66f, 1.8f, DeadpressPalette.BloodInk);
+                FillEllipse(buf, w, h, 90f, 81f, 7.0f, 4.2f, ink);
+                FillDisk(buf, w, h, 84f, 88f, 2.4f, DeadpressPalette.BloodInk);
             }
             else
             {
-                // Left hand extra woodcut hash flecks on thumb web.
-                for (int i = 0; i < 6; i++)
+                for (int i = 0; i < 8; i++)
                 {
-                    if (Hash01(i, 7, s) > 0.3f)
+                    if (Hash01(i, 7, s) > 0.25f)
                     {
-                        DrawLine(buf, w, h, 20f, 52f + i * 2.5f, 26f, 54f + i * 2.5f, 1.1f, ink);
+                        DrawLine(buf, w, h, 26f, 69f + i * 3.0f, 35f, 71.5f + i * 3.0f, 1.5f, ink);
                     }
                 }
             }
@@ -726,36 +1142,36 @@ namespace Deadpress.ArtAudio
             Color[] buf = CreateTransparentBuffer(w, h);
 
             Color ink = DeadpressPalette.CharcoalIron;
-            Color skinDark = Color.Lerp(DeadpressPalette.StainedOak, DeadpressPalette.CharcoalIron, 0.25f);
-            Color skinMid = Color.Lerp(DeadpressPalette.StainedOak, DeadpressPalette.DarkBrass, 0.50f);
-            Color skinWarm = Color.Lerp(DeadpressPalette.DarkBrass, DeadpressPalette.TarnishedBrass, 0.58f);
+            Color skinDark = DeadpressPalette.StainedOak;
+            Color skinMid = DeadpressPalette.DarkBrass;
+            Color skinWarm = DeadpressPalette.TarnishedBrass;
             Color skinLit = DeadpressPalette.AgedNewsprint;
 
-            // Bold tapered silhouette.
-            FillCapsule(buf, w, h, 32f, 9f, 32f, 78f, 15.5f, ink);
-            FillCapsule(buf, w, h, 32f, 10f, 32f, 78f, 12.2f, skinMid);
+            // Bold tapered woodcut finger silhouette.
+            FillCapsule(buf, w, h, 48f, 12f, 48f, 104f, 23.0f, ink);
+            FillCapsule(buf, w, h, 48f, 13f, 48f, 104f, 18.2f, skinMid);
 
-            // Carved chiaroscuro cylinder hatching.
-            for (int y = 4; y < h - 4; y++)
+            // Carved chiaroscuro cylinder engraving using strict palette swatches.
+            for (int y = 5; y < h - 5; y++)
             {
-                for (int x = 14; x < 50; x++)
+                for (int x = 21; x < 75; x++)
                 {
                     int idx = y * w + x;
                     if (buf[idx].a < 0.5f || buf[idx] == ink) continue;
-                    float nx = (x - 32f) / 13f;
+                    float nx = (x - 48f) / 19.5f;
                     bool hatchDiag = ((x + y) % 4 == 0);
-                    bool hatchCross = ((x - y + 128) % 5 == 0);
+                    bool hatchCross = ((x - y + 192) % 5 == 0);
 
-                    if (nx < -0.38f)
+                    if (nx < -0.36f)
                     {
-                        buf[idx] = nx < -0.62f ? skinLit : skinWarm;
-                        if (hatchCross && nx > -0.60f) buf[idx] = skinMid;
+                        buf[idx] = nx < -0.60f ? skinLit : skinWarm;
+                        if (hatchCross && nx > -0.58f) buf[idx] = skinMid;
                     }
                     else if (nx > 0.30f)
                     {
                         buf[idx] = hatchDiag ? ink : skinDark;
                     }
-                    else if (nx > 0.05f && hatchDiag)
+                    else if (nx > 0.06f && hatchDiag)
                     {
                         buf[idx] = skinDark;
                     }
@@ -766,25 +1182,26 @@ namespace Deadpress.ArtAudio
                 }
             }
 
-            // Knuckle crease woodcut lines (PIP & DIP joints).
-            float[] jointYs = { 29f, 52f };
+            // Knuckle crease woodcut lines (PIP & DIP joints) with ink-stained folds.
+            float[] jointYs = { 39f, 69f };
             for (int j = 0; j < jointYs.Length; j++)
             {
                 float jy = jointYs[j];
-                DrawLine(buf, w, h, 21f, jy - 2f, 43f, jy - 2f, 1.8f, ink);
-                DrawLine(buf, w, h, 23f, jy + 1.5f, 41f, jy + 1.5f, 1.5f, skinDark);
-                DrawLine(buf, w, h, 24f, jy + 4.2f, 40f, jy + 4.2f, 1.2f, ink);
-                DrawLine(buf, w, h, 22f, jy - 5.0f, 36f, jy - 5.0f, 1.1f, skinLit);
+                DrawLine(buf, w, h, 31f, jy - 2.6f, 65f, jy - 2.6f, 2.4f, ink);
+                DrawLine(buf, w, h, 34f, jy + 2.0f, 62f, jy + 2.0f, 2.0f, skinDark);
+                DrawLine(buf, w, h, 35f, jy + 5.6f, 61f, jy + 5.6f, 1.6f, ink);
+                DrawLine(buf, w, h, 33f, jy - 6.6f, 54f, jy - 6.6f, 1.5f, skinLit);
             }
 
-            // Heavy printer's ink smudge around tip + inked fingernail.
-            FillCapsule(buf, w, h, 32f, 70f, 32f, 80f, 11.2f, ink);
-            FillEllipse(buf, w, h, 32f, 75f, 7.6f, 9.2f, DeadpressPalette.CharcoalIron);
-            FillEllipse(buf, w, h, 32f, 75f, 6.0f, 7.6f, Color.Lerp(DeadpressPalette.AgedNewsprint, DeadpressPalette.TarnishedBrass, 0.32f));
-            // Ink stain tucked under nailbed crescent.
-            FillEllipse(buf, w, h, 32f, 79.5f, 5.4f, 3.2f, ink);
-            DrawLine(buf, w, h, 27.5f, 71f, 27.5f, 78f, 1.4f, skinLit);
-            DrawLine(buf, w, h, 35.5f, 70f, 35.5f, 77f, 1.2f, ink);
+            // Printer's ink smudge around tip + realistic nailbed cuticle & inked free-edge grime.
+            FillCapsule(buf, w, h, 48f, 94f, 48f, 108f, 16.5f, ink);
+            FillEllipse(buf, w, h, 48f, 100f, 11.4f, 12.6f, DeadpressPalette.BunkerVoid);
+            FillEllipse(buf, w, h, 48f, 100f, 9.0f, 10.4f, skinLit);
+            // Cuticle lunula crescent & dark ink stained under free edge.
+            FillEllipse(buf, w, h, 48f, 93f, 6.2f, 2.8f, skinWarm);
+            FillEllipse(buf, w, h, 48f, 106.5f, 8.2f, 4.4f, ink);
+            DrawLine(buf, w, h, 41.5f, 94f, 41.5f, 104f, 1.8f, DeadpressPalette.LampHot);
+            DrawLine(buf, w, h, 53.5f, 93f, 53.5f, 103f, 1.6f, ink);
 
             return buf;
         }
@@ -797,51 +1214,53 @@ namespace Deadpress.ArtAudio
 
             Color ink = DeadpressPalette.CharcoalIron;
             Color gauzeLit = DeadpressPalette.AgedNewsprint;
-            Color gauzeMid = Color.Lerp(DeadpressPalette.AgedNewsprint, DeadpressPalette.TarnishedBrass, 0.38f);
+            Color gauzeMid = DeadpressPalette.TarnishedBrass;
             Color gauzeShade = DeadpressPalette.DarkBrass;
             Color blood = DeadpressPalette.BloodInk;
             Color red = DeadpressPalette.CensorRed;
 
             // Truncated wrapped stump.
-            FillCapsule(buf, w, h, 32f, 9f, 32f, 44f, 16.5f, ink);
-            FillCapsule(buf, w, h, 32f, 10f, 32f, 44f, 13.2f, gauzeMid);
+            FillCapsule(buf, w, h, 48f, 12f, 48f, 59f, 24.5f, ink);
+            FillCapsule(buf, w, h, 48f, 13f, 48f, 59f, 19.6f, gauzeLit);
 
-            // Gauze shading + diagonal woodcut wrap lines.
-            for (int y = 4; y < 58; y++)
+            // Woven linen gauze grain + shading via strict Bayer dithering.
+            for (int y = 6; y < 78; y++)
             {
-                for (int x = 14; x < 50; x++)
+                for (int x = 21; x < 75; x++)
                 {
                     int idx = y * w + x;
                     if (buf[idx].a < 0.5f || buf[idx] == ink) continue;
-                    float nx = (x - 32f) / 13.5f;
-                    if (nx < -0.25f) buf[idx] = gauzeLit;
+                    float nx = (x - 48f) / 20f;
+                    bool weave = ((x % 4 == 0) || (y % 4 == 0));
+                    if (nx < -0.25f) buf[idx] = weave ? gauzeMid : gauzeLit;
                     else if (nx > 0.30f) buf[idx] = ((x + y) % 3 == 0) ? ink : gauzeShade;
+                    else buf[idx] = weave ? gauzeMid : gauzeLit;
                 }
             }
 
             // Crisp overlapping linen wrap bands.
-            DrawLine(buf, w, h, 18f, 16f, 46f, 28f, 3.0f, ink);
-            DrawLine(buf, w, h, 18f, 18f, 46f, 30f, 1.6f, gauzeLit);
-            DrawLine(buf, w, h, 46f, 18f, 18f, 34f, 2.8f, ink);
-            DrawLine(buf, w, h, 46f, 20f, 18f, 36f, 1.5f, gauzeLit);
-            DrawLine(buf, w, h, 18f, 31f, 46f, 42f, 2.6f, ink);
+            DrawLine(buf, w, h, 27f, 21f, 69f, 37f, 4.0f, ink);
+            DrawLine(buf, w, h, 27f, 24f, 69f, 40f, 2.2f, gauzeLit);
+            DrawLine(buf, w, h, 69f, 24f, 27f, 45f, 3.8f, ink);
+            DrawLine(buf, w, h, 69f, 27f, 27f, 48f, 2.0f, gauzeLit);
+            DrawLine(buf, w, h, 27f, 41f, 69f, 56f, 3.4f, ink);
 
-            // Folded knot ear sticking out on right edge.
-            FillTriangle(buf, w, h, 44f, 25f, 54f, 29f, 45f, 35f, ink);
-            FillTriangle(buf, w, h, 45f, 27f, 51f, 29.5f, 45f, 33f, gauzeLit);
+            // Folded knot ear protruding on right edge.
+            FillTriangle(buf, w, h, 66f, 33f, 81f, 39f, 67f, 47f, ink);
+            FillTriangle(buf, w, h, 68f, 36f, 77f, 39.5f, 68f, 44f, gauzeLit);
 
             // Soaked BloodInk & CensorRed crown + seeping trails.
-            FillEllipse(buf, w, h, 32f, 46f, 13.6f, 9.2f, ink);
-            FillEllipse(buf, w, h, 32f, 46f, 11.4f, 7.2f, red);
-            FillEllipse(buf, w, h, 32f, 47f, 7.6f, 4.4f, blood);
-            FillEllipse(buf, w, h, 28f, 49f, 2.6f, 1.2f, DeadpressPalette.AgedNewsprint);
+            FillEllipse(buf, w, h, 48f, 61f, 20.4f, 12.6f, ink);
+            FillEllipse(buf, w, h, 48f, 61f, 17.2f, 9.6f, red);
+            FillEllipse(buf, w, h, 48f, 62.5f, 11.4f, 6.0f, blood);
+            FillEllipse(buf, w, h, 42f, 65f, 3.8f, 1.8f, DeadpressPalette.AgedNewsprint);
 
             // Running blood drips down bandage front.
-            DrawLine(buf, w, h, 25f, 41f, 25f, 23f, 3.2f, blood);
-            FillDisk(buf, w, h, 25f, 22f, 2.2f, red);
-            DrawLine(buf, w, h, 37f, 40f, 37f, 30f, 2.6f, blood);
-            FillDisk(buf, w, h, 37f, 29f, 1.8f, red);
-            FillDisk(buf, w, h, 31f, 35f, 2.4f, red);
+            DrawLine(buf, w, h, 37f, 55f, 37f, 30f, 4.4f, blood);
+            FillDisk(buf, w, h, 37f, 29f, 3.0f, red);
+            DrawLine(buf, w, h, 56f, 54f, 56f, 40f, 3.6f, blood);
+            FillDisk(buf, w, h, 56f, 39f, 2.5f, red);
+            FillDisk(buf, w, h, 47f, 47f, 3.2f, red);
 
             return buf;
         }
@@ -859,64 +1278,46 @@ namespace Deadpress.ArtAudio
             Color hot = DeadpressPalette.LampHot;
 
             // Flared socket collar seated over stump base.
-            FillRect(buf, w, h, 16, 8, 32, 20, ink);
-            FillRect(buf, w, h, 19, 11, 26, 14, darkBrass);
-            FillRect(buf, w, h, 21, 13, 10, 10, brass);
-            FillRect(buf, w, h, 22, 13, 3, 10, hot);
-            FillDisk(buf, w, h, 24f, 18f, 2.2f, ink);
-            FillDisk(buf, w, h, 40f, 18f, 2.2f, ink);
+            FillRect(buf, w, h, 24, 10, 48, 27, ink);
+            FillRect(buf, w, h, 28, 14, 40, 19, darkBrass);
+            FillRect(buf, w, h, 31, 17, 15, 13, brass);
+            FillRect(buf, w, h, 33, 17, 5, 13, hot);
+            FillDisk(buf, w, h, 36f, 24f, 3.0f, ink);
+            FillDisk(buf, w, h, 60f, 24f, 3.0f, ink);
 
             // Ribbed conical thimble barrel + rounded dome tip.
-            FillCapsule(buf, w, h, 32f, 24f, 32f, 75f, 15.6f, ink);
-            FillCapsule(buf, w, h, 32f, 25f, 32f, 75f, 12.6f, darkBrass);
+            FillCapsule(buf, w, h, 48f, 32f, 48f, 100f, 23.4f, ink);
+            FillCapsule(buf, w, h, 48f, 33f, 48f, 100f, 19.0f, darkBrass);
 
-            for (int y = 22; y < 86; y++)
+            for (int y = 29; y < 115; y++)
             {
-                for (int x = 16; x < 48; x++)
+                for (int x = 24; x < 72; x++)
                 {
                     int idx = y * w + x;
                     if (buf[idx].a < 0.5f || buf[idx] == ink) continue;
-                    float nx = (x - 32f) / 13f;
-                    bool isRib = (y >= 28 && y <= 62 && (y % 6 == 0));
-                    bool isRibShadow = (y >= 28 && y <= 62 && (y % 6 == 1));
+                    float nx = (x - 48f) / 19.5f;
+                    bool isRib = (y >= 37 && y <= 84 && (y % 8 == 0));
+                    bool isRibShadow = (y >= 37 && y <= 84 && (y % 8 == 1 || y % 8 == 2));
 
-                    if (isRibShadow)
-                    {
-                        buf[idx] = ink;
-                    }
-                    else if (isRib)
-                    {
-                        buf[idx] = nx < 0.15f ? hot : brass;
-                    }
-                    else if (nx < -0.45f)
-                    {
-                        buf[idx] = hot;
-                    }
-                    else if (nx < -0.10f)
-                    {
-                        buf[idx] = brass;
-                    }
-                    else if (nx < 0.25f)
-                    {
-                        buf[idx] = ((x + y) % 4 == 0) ? darkBrass : brass;
-                    }
-                    else
-                    {
-                        buf[idx] = ((x + y) % 3 == 0) ? ink : darkBrass;
-                    }
+                    if (isRibShadow) buf[idx] = ink;
+                    else if (isRib) buf[idx] = nx < 0.16f ? hot : brass;
+                    else if (nx < -0.45f) buf[idx] = hot;
+                    else if (nx < -0.10f) buf[idx] = brass;
+                    else if (nx < 0.25f) buf[idx] = ((x + y) % 4 == 0) ? darkBrass : brass;
+                    else buf[idx] = ((x + y) % 3 == 0) ? ink : darkBrass;
                 }
             }
 
             // Dimpled dome tip grip grid.
-            for (int y = 66; y <= 82; y += 4)
+            for (int y = 88; y <= 110; y += 5)
             {
-                for (int x = 24; x <= 40; x += 4)
+                for (int x = 36; x <= 60; x += 5)
                 {
-                    float dx = (x - 32f) / 10f;
-                    float dy = (y - 74f) / 10f;
+                    float dx = (x - 48f) / 15f;
+                    float dy = (y - 99f) / 13f;
                     if (dx * dx + dy * dy <= 0.9f)
                     {
-                        FillDisk(buf, w, h, x, y, 1.3f, ink);
+                        FillDisk(buf, w, h, x, y, 1.8f, ink);
                         SetPx(buf, w, h, x - 1, y + 1, amber);
                     }
                 }
@@ -939,50 +1340,48 @@ namespace Deadpress.ArtAudio
             Color amber = DeadpressPalette.TungstenAmber;
 
             // Armored finger box plates with heavy rivets.
-            FillRect(buf, w, h, 17, 7, 30, 74, ink);
-            FillRect(buf, w, h, 20, 10, 24, 68, iron);
+            FillRect(buf, w, h, 25, 9, 46, 99, ink);
+            FillRect(buf, w, h, 30, 13, 36, 91, iron);
 
-            // Carved brushed steel hatching & left tungsten catchlight.
-            for (int y = 10; y < 78; y++)
+            for (int y = 13; y < 104; y++)
             {
-                for (int x = 20; x < 44; x++)
+                for (int x = 30; x < 66; x++)
                 {
                     int idx = y * w + x;
-                    if (x < 24) buf[idx] = ((y % 4 == 0) ? amber : brass);
-                    else if (x < 30 && ((x + y) % 4 == 0)) buf[idx] = DeadpressPalette.AgedNewsprint;
-                    else if (x > 36 && ((x + y) % 3 == 0)) buf[idx] = ink;
+                    if (x < 36) buf[idx] = ((y % 5 == 0) ? amber : brass);
+                    else if (x < 45 && ((x + y) % 4 == 0)) buf[idx] = DeadpressPalette.AgedNewsprint;
+                    else if (x > 54 && ((x + y) % 3 == 0)) buf[idx] = ink;
                 }
             }
 
-            // Three TarnishedBrass cross-brace straps + twin hinge barrels.
-            int[] strapYs = { 13, 37, 61 };
+            // Three TarnishedBrass cross-brace straps + twin hinge rivets.
+            int[] strapYs = { 17, 49, 81 };
             for (int i = 0; i < strapYs.Length; i++)
             {
                 int sy = strapYs[i];
-                FillRect(buf, w, h, 15, sy, 34, 9, ink);
-                FillRect(buf, w, h, 18, sy + 2, 28, 5, i == 1 ? brass : darkBrass);
-                FillRect(buf, w, h, 19, sy + 5, 16, 2, hot);
+                FillRect(buf, w, h, 22, sy, 52, 12, ink);
+                FillRect(buf, w, h, 27, sy + 3, 42, 6, i == 1 ? brass : darkBrass);
+                FillRect(buf, w, h, 28, sy + 7, 24, 2, hot);
 
-                // Brass rivets on each brace ear.
-                FillDisk(buf, w, h, 21f, sy + 4.5f, 2.2f, ink);
-                FillDisk(buf, w, h, 21f, sy + 4.5f, 1.3f, hot);
-                FillDisk(buf, w, h, 43f, sy + 4.5f, 2.2f, ink);
-                FillDisk(buf, w, h, 43f, sy + 4.5f, 1.3f, amber);
+                FillDisk(buf, w, h, 32f, sy + 6f, 3.0f, ink);
+                FillDisk(buf, w, h, 32f, sy + 6f, 1.8f, hot);
+                FillDisk(buf, w, h, 64f, sy + 6f, 3.0f, ink);
+                FillDisk(buf, w, h, 64f, sy + 6f, 1.8f, amber);
             }
 
             // Exposed iron knuckle pivot rings.
-            FillDisk(buf, w, h, 32f, 29f, 6.2f, ink);
-            FillDisk(buf, w, h, 32f, 29f, 4.0f, iron);
-            FillDisk(buf, w, h, 32f, 29f, 2.0f, brass);
+            FillDisk(buf, w, h, 48f, 39f, 9.0f, ink);
+            FillDisk(buf, w, h, 48f, 39f, 5.8f, iron);
+            FillDisk(buf, w, h, 48f, 39f, 2.8f, brass);
 
-            FillDisk(buf, w, h, 32f, 53f, 6.2f, ink);
-            FillDisk(buf, w, h, 32f, 53f, 4.0f, iron);
-            FillDisk(buf, w, h, 32f, 53f, 2.0f, brass);
+            FillDisk(buf, w, h, 48f, 71f, 9.0f, ink);
+            FillDisk(buf, w, h, 48f, 71f, 5.8f, iron);
+            FillDisk(buf, w, h, 48f, 71f, 2.8f, brass);
 
             // Chisel-edged iron tip cap.
-            FillTriangle(buf, w, h, 17f, 75f, 47f, 75f, 32f, 89f, ink);
-            FillTriangle(buf, w, h, 21f, 77f, 43f, 77f, 32f, 85f, iron);
-            DrawLine(buf, w, h, 22f, 77f, 32f, 84f, 1.8f, DeadpressPalette.AgedNewsprint);
+            FillTriangle(buf, w, h, 25f, 100f, 71f, 100f, 48f, 119f, ink);
+            FillTriangle(buf, w, h, 31f, 103f, 65f, 103f, 48f, 114f, iron);
+            DrawLine(buf, w, h, 33f, 103f, 48f, 112f, 2.4f, DeadpressPalette.AgedNewsprint);
 
             return buf;
         }
@@ -1001,49 +1400,48 @@ namespace Deadpress.ArtAudio
             Color red = DeadpressPalette.CensorRed;
 
             // Fluted brass ferrule socket mounting onto finger stump.
-            FillRect(buf, w, h, 17, 7, 30, 32, ink);
-            FillRect(buf, w, h, 20, 10, 24, 26, darkBrass);
-            for (int y = 11; y < 35; y++)
+            FillRect(buf, w, h, 25, 9, 46, 43, ink);
+            FillRect(buf, w, h, 30, 13, 36, 35, darkBrass);
+            for (int y = 14; y < 47; y++)
             {
-                for (int x = 20; x < 44; x++)
+                for (int x = 30; x < 66; x++)
                 {
-                    if (x % 5 == 0) buf[y * w + x] = ink;
-                    else if (x < 30 && (x % 5 == 1 || x % 5 == 2)) buf[y * w + x] = brass;
-                    else if (x == 22 || x == 23) buf[y * w + x] = hot;
+                    if (x % 6 == 0) buf[y * w + x] = ink;
+                    else if (x < 45 && (x % 6 == 1 || x % 6 == 2)) buf[y * w + x] = brass;
+                    else if (x == 33 || x == 34) buf[y * w + x] = hot;
                 }
             }
             // Collar flange ring.
-            FillRect(buf, w, h, 15, 34, 34, 8, ink);
-            FillRect(buf, w, h, 18, 36, 28, 4, brass);
-            FillRect(buf, w, h, 19, 38, 13, 2, hot);
+            FillRect(buf, w, h, 22, 45, 52, 11, ink);
+            FillRect(buf, w, h, 27, 48, 42, 5, brass);
+            FillRect(buf, w, h, 28, 50, 20, 2, hot);
 
             // Sharp fountain-pen BloodInk nib spike with shoulders.
-            FillQuad(buf, w, h, 21f, 41f, 43f, 41f, 47f, 58f, 17f, 58f, ink);
-            FillTriangle(buf, w, h, 17f, 58f, 47f, 58f, 32f, 92f, ink);
-            FillQuad(buf, w, h, 24f, 43f, 40f, 43f, 43f, 58f, 21f, 58f, blood);
-            FillTriangle(buf, w, h, 21f, 58f, 43f, 58f, 32f, 88f, blood);
+            FillQuad(buf, w, h, 31f, 55f, 65f, 55f, 71f, 77f, 25f, 77f, ink);
+            FillTriangle(buf, w, h, 25f, 77f, 71f, 77f, 48f, 122f, ink);
+            FillQuad(buf, w, h, 36f, 57f, 60f, 57f, 65f, 77f, 31f, 77f, blood);
+            FillTriangle(buf, w, h, 31f, 77f, 65f, 77f, 48f, 117f, blood);
 
             // Bright wet CensorRed bevel edge & carved hatching on right shoulder.
-            DrawLine(buf, w, h, 22f, 58f, 31f, 84f, 2.4f, red);
-            DrawLine(buf, w, h, 24f, 44f, 22f, 57f, 2.0f, red);
-            for (int y = 45; y < 62; y += 3)
+            DrawLine(buf, w, h, 33f, 77f, 46.5f, 112f, 3.2f, red);
+            DrawLine(buf, w, h, 36f, 59f, 33f, 76f, 2.8f, red);
+            for (int y = 60; y < 83; y += 4)
             {
-                DrawLine(buf, w, h, 35f, y, 42f, y + 2f, 1.0f, ink);
+                DrawLine(buf, w, h, 52f, y, 63f, y + 2.5f, 1.4f, ink);
             }
 
             // Classic nib breather hole & capillary ink slit to tip.
-            FillDisk(buf, w, h, 32f, 57f, 3.6f, ink);
-            FillDisk(buf, w, h, 32f, 57f, 1.8f, DeadpressPalette.AgedNewsprint);
-            DrawLine(buf, w, h, 32f, 60f, 32f, 88f, 1.8f, ink);
-            // Wet crimson bead poised at tip.
-            FillDisk(buf, w, h, 32f, 89f, 2.6f, red);
-            SetPx(buf, w, h, 31, 90, hot);
+            FillDisk(buf, w, h, 48f, 76f, 5.2f, ink);
+            FillDisk(buf, w, h, 48f, 76f, 2.6f, DeadpressPalette.AgedNewsprint);
+            DrawLine(buf, w, h, 48f, 80f, 48f, 117f, 2.6f, ink);
+            FillDisk(buf, w, h, 48f, 119f, 3.6f, red);
+            SetPx(buf, w, h, 46, 120, hot);
 
             return buf;
         }
 
         // -----------------------------------------------------------------
-        // 64x64 Flat Proof-Sheet Glyph Plate Rasterizers
+        // 96x96 Two-Tone Proof-Sheet Glyph Plate Rasterizers
         // -----------------------------------------------------------------
 
         private Color[] RasterizeProofPlate(string key, bool hasGraftedDie, int localSeed)
@@ -1052,10 +1450,13 @@ namespace Deadpress.ArtAudio
             Color[] buf = CreateTransparentBuffer(n, n);
 
             bool isHazard = key == ProceduralNoirTextures.GlyphRedactedBar;
-            Color paper = isHazard
-                ? Color.Lerp(DeadpressPalette.AgedNewsprint, DeadpressPalette.TarnishedBrass, 0.22f)
-                : DeadpressPalette.AgedNewsprint;
+            bool isWild = key == ProceduralNoirTextures.GlyphManicule;
+            bool isJackpot = key == ProceduralNoirTextures.GlyphAsterism;
+            bool isSun = key == ProceduralNoirTextures.GlyphSunburst;
+
+            Color paper = DeadpressPalette.AgedNewsprint;
             Color ink = DeadpressPalette.CharcoalIron;
+            Color voidCol = DeadpressPalette.BunkerVoid;
             Color regMark = DeadpressPalette.DarkBrass;
             Color brass = DeadpressPalette.TarnishedBrass;
             Color brassHi = DeadpressPalette.LampHot;
@@ -1068,63 +1469,98 @@ namespace Deadpress.ArtAudio
                     int dx = Mathf.Min(x, n - 1 - x);
                     int dy = Mathf.Min(y, n - 1 - y);
 
-                    if (hasGraftedDie && (dx + dy < 5))
+                    if ((hasGraftedDie || isWild || isJackpot) && (dx + dy < 8))
                     {
-                        // Beveled notch cutout corners on Type-Die grafted plates.
                         continue;
                     }
 
                     Color c = paper;
-                    // Restrained newsprint fiber speckles.
                     float speck = Hash01(x, y, localSeed);
-                    if (speck > 0.965f) c = Color.Lerp(paper, DeadpressPalette.DarkBrass, 0.28f);
-                    else if (speck < 0.015f) c = Color.Lerp(paper, ink, 0.16f);
-
-                    // Subtle aged edge vignette via Bayer dithering.
-                    if ((dx <= 5 || dy <= 5) && BayerThreshold(x, y) < 0.22f)
+                    if (isHazard)
                     {
-                        c = Color.Lerp(c, DeadpressPalette.DarkBrass, 0.24f);
-                    }
-
-                    if (!hasGraftedDie)
-                    {
-                        // Standard crisp card frame + DarkBrass registration ticks.
-                        if (dx == 0 || dy == 0) c = ink;
-                        else if (dx == 2 || dy == 2) c = regMark;
+                        if ((dx <= 7 || dy <= 7) && BayerThreshold(x, y) < 0.35f) c = brass;
                     }
                     else
                     {
-                        // Type-Die grafted beveled TarnishedBrass frame with corner notch.
-                        bool outerEdge = dx == 0 || dy == 0 || (dx + dy == 5);
-                        bool innerEdge = (dx == 5 || dy == 5 || (dx + dy == 10)) && dx >= 5 && dy >= 5;
-                        bool frameBand = (dx < 5 || dy < 5 || (dx + dy < 10));
-                        if (outerEdge || innerEdge)
-                        {
-                            c = ink;
-                        }
+                        if (speck > 0.975f) c = regMark;
+                        else if (speck < 0.010f) c = ink;
+                        if ((dx <= 8 || dy <= 8) && BayerThreshold(x, y) < 0.14f) c = brass;
+                    }
+
+                    if (hasGraftedDie)
+                    {
+                        bool outerEdge = dx <= 1 || dy <= 1 || (dx + dy <= 9);
+                        bool innerEdge = (dx == 7 || dy == 7 || (dx + dy == 14)) && dx >= 7 && dy >= 7;
+                        bool frameBand = (dx < 7 || dy < 7 || (dx + dy < 14));
+                        if (outerEdge || innerEdge) c = ink;
                         else if (frameBand)
                         {
-                            bool topOrLeft = (y >= n - 5 || x < 5);
-                            c = topOrLeft ? (dx == 1 || dy == 1 ? brassHi : brass) : (dx == 1 || dy == 1 ? brassDark : brass);
+                            bool topOrLeft = (y >= n - 7 || x < 7);
+                            c = topOrLeft ? (dx == 2 || dy == 2 ? brassHi : brass) : (dx == 2 || dy == 2 ? brassDark : brass);
                         }
+                    }
+                    else if (isWild || isJackpot)
+                    {
+                        bool outerEdge = dx <= 1 || dy <= 1 || (dx + dy <= 9);
+                        bool innerEdge = (dx == 6 || dy == 6 || (dx + dy == 13)) && dx >= 6 && dy >= 6;
+                        bool frameBand = (dx < 6 || dy < 6 || (dx + dy < 13));
+                        if (outerEdge || innerEdge) c = ink;
+                        else if (frameBand)
+                        {
+                            bool topOrLeft = (y >= n - 6 || x < 6);
+                            c = topOrLeft ? brassHi : brass;
+                        }
+                    }
+                    else if (isHazard)
+                    {
+                        if (dx <= 1 || dy <= 1) c = voidCol;
+                        else if (dx <= 4 || dy <= 4) c = ((x + y) % 10 < 5) ? DeadpressPalette.CensorRed : voidCol;
+                    }
+                    else if (isSun)
+                    {
+                        if (dx <= 1 || dy <= 1) c = ink;
+                        else if (dx <= 4 || dy <= 4) c = brass;
+                    }
+                    else
+                    {
+                        if (dx <= 1 || dy <= 1) c = ink;
+                        else if (dx == 3 || dy == 3) c = regMark;
                     }
 
                     buf[y * n + x] = c;
                 }
             }
 
-            // Printer's registration marks (subtle DarkBrass crosshairs & midpoint hair-ticks).
-            int tickInner = hasGraftedDie ? 7 : 4;
-            int tickOuter = hasGraftedDie ? 11 : 8;
-            // Center edge hair-ticks.
-            DrawLine(buf, n, n, 31.5f, tickInner, 31.5f, tickInner + 2f, 1.0f, regMark);
-            DrawLine(buf, n, n, 31.5f, n - 1 - tickInner - 2f, 31.5f, n - 1 - tickInner, 1.0f, regMark);
-            DrawLine(buf, n, n, tickInner, 31.5f, tickInner + 2f, 31.5f, 1.0f, regMark);
-            DrawLine(buf, n, n, n - 1 - tickInner - 2f, 31.5f, n - 1 - tickInner, 31.5f, 1.0f, regMark);
+            // Printer's registration crosshairs & corner pips.
+            int tickInner = (hasGraftedDie || isWild || isJackpot) ? 10 : 6;
+            DrawLine(buf, n, n, 47.5f, tickInner, 47.5f, tickInner + 3f, 1.5f, regMark);
+            DrawLine(buf, n, n, 47.5f, n - 1 - tickInner - 3f, 47.5f, n - 1 - tickInner, 1.5f, regMark);
+            DrawLine(buf, n, n, tickInner, 47.5f, tickInner + 3f, 47.5f, 1.5f, regMark);
+            DrawLine(buf, n, n, n - 1 - tickInner - 3f, 47.5f, n - 1 - tickInner, 47.5f, 1.5f, regMark);
 
-            if (!hasGraftedDie)
+            if (hasGraftedDie)
             {
-                // Crisp L-shaped corner registration marks in DarkBrass.
+                float[] px = { 12.5f, n - 13.5f };
+                for (int iy = 0; iy < 2; iy++)
+                {
+                    for (int ix = 0; ix < 2; ix++)
+                    {
+                        FillDiamond(buf, n, n, px[ix], px[iy], 5.6f, ink);
+                        FillDiamond(buf, n, n, px[ix], px[iy], 3.8f, brass);
+                        FillDisk(buf, n, n, px[ix], px[iy] + 1f, 1.2f, brassHi);
+                    }
+                }
+            }
+            else if (isWild)
+            {
+                // CensorRed wild-seal corner notches.
+                FillDiamond(buf, n, n, 12.5f, 12.5f, 4.4f, DeadpressPalette.CensorRed);
+                FillDiamond(buf, n, n, n - 13.5f, 12.5f, 4.4f, DeadpressPalette.CensorRed);
+                FillDiamond(buf, n, n, 12.5f, n - 13.5f, 4.4f, DeadpressPalette.CensorRed);
+                FillDiamond(buf, n, n, n - 13.5f, n - 13.5f, 4.4f, DeadpressPalette.CensorRed);
+            }
+            else if (!isHazard && !isJackpot)
+            {
                 for (int cy = 0; cy < 2; cy++)
                 {
                     for (int cx = 0; cx < 2; cx++)
@@ -1133,7 +1569,7 @@ namespace Deadpress.ArtAudio
                         int y0 = cy == 0 ? tickInner : n - 1 - tickInner;
                         int sx = cx == 0 ? 1 : -1;
                         int sy = cy == 0 ? 1 : -1;
-                        for (int k = 0; k < 5; k++)
+                        for (int k = 0; k < 7; k++)
                         {
                             SetPx(buf, n, n, x0 + sx * k, y0, regMark);
                             SetPx(buf, n, n, x0, y0 + sy * k, regMark);
@@ -1141,197 +1577,232 @@ namespace Deadpress.ArtAudio
                     }
                 }
             }
-            else
-            {
-                // TarnishedBrass corner pips with LampHot highlight on grafted die plates.
-                float[] px = { 8.5f, n - 9.5f };
-                for (int iy = 0; iy < 2; iy++)
-                {
-                    for (int ix = 0; ix < 2; ix++)
-                    {
-                        FillDiamond(buf, n, n, px[ix], px[iy], 3.8f, ink);
-                        FillDiamond(buf, n, n, px[ix], px[iy], 2.5f, brass);
-                        SetPx(buf, n, n, Mathf.RoundToInt(px[ix]), Mathf.RoundToInt(px[iy] + 1f), brassHi);
-                    }
-                }
-            }
 
-            // Crisp woodcut ink glyph centered in [12..51].
+            // Thick high-contrast two-tone woodcut glyph (>= 4px strokes).
             DrawProofGlyphIcon(buf, n, key, paper, ink);
-
-            // Restrained press-wear ink fleck pass.
-            for (int y = 10; y < n - 10; y++)
-            {
-                for (int x = 10; x < n - 10; x++)
-                {
-                    if (buf[y * n + x] == ink && Hash01(x, y, localSeed + 701) > 0.975f)
-                    {
-                        buf[y * n + x] = DeadpressPalette.PittedIron;
-                    }
-                }
-            }
 
             return buf;
         }
 
         private static void DrawProofGlyphIcon(Color[] buf, int n, string key, Color paper, Color ink)
         {
+            Color voidCol = DeadpressPalette.BunkerVoid;
+            Color iron = DeadpressPalette.PittedIron;
+            Color oak = DeadpressPalette.StainedOak;
+            Color brass = DeadpressPalette.TarnishedBrass;
+            Color darkBrass = DeadpressPalette.DarkBrass;
+            Color amber = DeadpressPalette.TungstenAmber;
+            Color hot = DeadpressPalette.LampHot;
             Color red = DeadpressPalette.CensorRed;
             Color blood = DeadpressPalette.BloodInk;
 
             if (key == ProceduralNoirTextures.GlyphFleuron)
             {
-                // Classic Aldine fleuron leaf/trefoil.
-                FillEllipse(buf, n, n, 32f, 40f, 8.6f, 11.8f, ink);
-                FillEllipse(buf, n, n, 21f, 29f, 9.6f, 6.4f, ink);
-                FillEllipse(buf, n, n, 43f, 29f, 9.6f, 6.4f, ink);
-                // Carved negative-space veins.
-                DrawLine(buf, n, n, 32f, 31f, 32f, 47f, 2.0f, paper);
-                DrawLine(buf, n, n, 24f, 29f, 16f, 29f, 1.5f, paper);
-                DrawLine(buf, n, n, 40f, 29f, 48f, 29f, 1.5f, paper);
-                // Stem & base scroll leaves.
-                FillRect(buf, n, n, 30, 12, 4, 21, ink);
-                FillEllipse(buf, n, n, 25f, 16f, 6.0f, 2.8f, ink);
-                FillEllipse(buf, n, n, 39f, 16f, 6.0f, 2.8f, ink);
-                FillRect(buf, n, n, 24, 11, 16, 2, ink);
-                FillDisk(buf, n, n, 17f, 41f, 2.4f, DeadpressPalette.DarkBrass);
-                FillDisk(buf, n, n, 47f, 41f, 2.4f, DeadpressPalette.DarkBrass);
+                // Bold solid 3-petal botanical leaf filling wide horizontal base + DarkBrass corner dots.
+                FillEllipse(buf, n, n, 48f, 60f, 13.0f, 20.0f, ink);
+                FillEllipse(buf, n, n, 28f, 44f, 16.5f, 11.2f, ink);
+                FillEllipse(buf, n, n, 68f, 44f, 16.5f, 11.2f, ink);
+                // Solid broad horizontal base & stout stem.
+                FillRect(buf, n, n, 42, 22, 12, 28, ink);
+                FillRect(buf, n, n, 18, 15, 60, 10, ink);
+                FillTriangle(buf, n, n, 48f, 36f, 24f, 22f, 72f, 22f, ink);
+                // Crisp wide negative-space leaf midrib cuts (>= 4px).
+                DrawLine(buf, n, n, 48f, 46f, 48f, 72f, 4.2f, paper);
+                DrawLine(buf, n, n, 36f, 44f, 19f, 44f, 4.0f, paper);
+                DrawLine(buf, n, n, 60f, 44f, 77f, 44f, 4.0f, paper);
+                // DarkBrass corner accent dots.
+                FillDisk(buf, n, n, 18f, 76f, 4.4f, darkBrass);
+                FillDisk(buf, n, n, 78f, 76f, 4.4f, darkBrass);
+                FillDisk(buf, n, n, 18f, 30f, 3.6f, darkBrass);
+                FillDisk(buf, n, n, 78f, 30f, 3.6f, darkBrass);
             }
             else if (key == ProceduralNoirTextures.GlyphSection)
             {
-                // Sharp double-S section mark.
-                DrawRing(buf, n, n, 32f, 43f, 10.6f, 4.4f, ink);
-                FillRect(buf, n, n, 32, 40, 14, 10, paper);
-                FillDisk(buf, n, n, 41.5f, 45.5f, 3.2f, ink);
-                DrawRing(buf, n, n, 32f, 32f, 10.6f, 4.4f, ink);
-                DrawRing(buf, n, n, 32f, 21f, 10.6f, 4.4f, ink);
-                FillRect(buf, n, n, 18, 14, 14, 10, paper);
-                FillDisk(buf, n, n, 22.5f, 18.5f, 3.2f, ink);
-                DrawLine(buf, n, n, 24f, 37f, 40f, 27f, 3.6f, ink);
-                DrawLine(buf, n, n, 24f, 27f, 40f, 37f, 2.4f, ink);
-                FillDisk(buf, n, n, 32f, 32f, 3.4f, paper);
+                // Tall hollow S-ribbon twin-loop with wide negative-space opening + horizontal cut band + PittedIron side bars.
+                FillRect(buf, n, n, 14, 24, 6, 48, iron);
+                FillRect(buf, n, n, 76, 24, 6, 48, iron);
+                // Top and bottom bold hollow rings with generous white openings.
+                DrawRing(buf, n, n, 48f, 65f, 16.5f, 7.2f, ink);
+                FillRect(buf, n, n, 48, 56, 24, 15, paper);
+                FillDisk(buf, n, n, 63f, 66f, 5.2f, ink);
+
+                DrawRing(buf, n, n, 48f, 31f, 16.5f, 7.2f, ink);
+                FillRect(buf, n, n, 24, 25, 24, 15, paper);
+                FillDisk(buf, n, n, 33f, 30f, 5.2f, ink);
+
+                // Central hollow twin-loop eye + wide horizontal cut band.
+                DrawRing(buf, n, n, 48f, 48f, 15.5f, 7.0f, ink);
+                FillEllipse(buf, n, n, 48f, 48f, 10.5f, 9.5f, paper);
+                FillRect(buf, n, n, 28, 45, 40, 6, ink);
+                FillRect(buf, n, n, 35, 46, 26, 4, paper);
             }
             else if (key == ProceduralNoirTextures.GlyphAmpersand)
             {
-                // Heavy 1920s Clarendon ampersand.
-                DrawRing(buf, n, n, 29f, 43f, 9.4f, 4.2f, ink);
-                DrawRing(buf, n, n, 27f, 23f, 11.8f, 4.6f, ink);
-                FillRect(buf, n, n, 34, 22, 10, 14, paper);
-                DrawLine(buf, n, n, 22f, 36f, 45f, 13f, 5.4f, ink);
-                DrawLine(buf, n, n, 36f, 16f, 46f, 31f, 4.2f, ink);
-                FillRect(buf, n, n, 40, 29, 11, 4, ink);
-                FillRect(buf, n, n, 42, 11, 10, 4, ink);
+                // StainedOak recessed drop-shadow (+5, -4 px).
+                DrawRing(buf, n, n, 41f, 62f, 13.5f, 8.6f, oak);
+                DrawRing(buf, n, n, 39f, 32f, 17.5f, 9.6f, oak);
+                DrawLine(buf, n, n, 30f, 58f, 74f, 14f, 11.4f, oak);
+                FillRect(buf, n, n, 58, 10, 26, 10, oak);
+                // Heavy solid diagonal block '&' anchored lower-right with fat flared serif foot.
+                DrawRing(buf, n, n, 36f, 66f, 13.5f, 8.6f, ink);
+                DrawRing(buf, n, n, 34f, 36f, 17.5f, 9.6f, ink);
+                FillRect(buf, n, n, 46, 36, 16, 18, paper);
+                DrawLine(buf, n, n, 25f, 62f, 69f, 18f, 11.4f, ink);
+                DrawLine(buf, n, n, 52f, 22f, 70f, 44f, 8.2f, ink);
+                FillRect(buf, n, n, 58, 42, 20, 7, ink);
+                FillRect(buf, n, n, 54, 14, 27, 9, ink);
+                // Clean inner loop openings so silhouette reads crisply at 640x360.
+                FillDisk(buf, n, n, 36f, 66f, 6.2f, paper);
+                FillEllipse(buf, n, n, 33f, 34f, 9.0f, 8.2f, paper);
             }
             else if (key == ProceduralNoirTextures.GlyphDagger)
             {
-                // Single printer's dagger / obelisk.
-                FillRect(buf, n, n, 29, 15, 6, 36, ink);
-                FillRect(buf, n, n, 18, 36, 28, 5, ink);
-                FillRect(buf, n, n, 16, 34, 4, 9, ink);
-                FillRect(buf, n, n, 44, 34, 4, 9, ink);
-                FillTriangle(buf, n, n, 32f, 54f, 25f, 46f, 39f, 46f, ink);
-                FillTriangle(buf, n, n, 32f, 10f, 25f, 19f, 39f, 19f, ink);
-                FillDiamond(buf, n, n, 32f, 38.5f, 2.8f, paper);
+                // Single high top crossguard + long sharp downward needle tip + BloodInk vertical blade spine.
+                FillRect(buf, n, n, 21, 61, 54, 9, ink);
+                FillRect(buf, n, n, 18, 57, 7, 17, ink);
+                FillRect(buf, n, n, 71, 57, 7, 17, ink);
+                // Short top finial diamond above guard.
+                FillTriangle(buf, n, n, 48f, 86f, 38f, 70f, 58f, 70f, ink);
+                // Long sharp downward needle blade.
+                FillTriangle(buf, n, n, 48f, 10f, 36f, 61f, 60f, 61f, ink);
+                // Bold BloodInk vertical blade spine running straight down the blade center.
+                FillTriangle(buf, n, n, 48f, 19f, 43.5f, 60f, 52.5f, 60f, blood);
+                FillDisk(buf, n, n, 48f, 65.5f, 3.2f, paper);
             }
             else if (key == ProceduralNoirTextures.GlyphDoubleDagger)
             {
-                // Diesis double-dagger.
-                FillRect(buf, n, n, 29, 11, 6, 42, ink);
-                FillRect(buf, n, n, 17, 40, 30, 5, ink);
-                FillRect(buf, n, n, 17, 19, 30, 5, ink);
-                FillRect(buf, n, n, 15, 38, 4, 9, ink);
-                FillRect(buf, n, n, 45, 38, 4, 9, ink);
-                FillRect(buf, n, n, 15, 17, 4, 9, ink);
-                FillRect(buf, n, n, 45, 17, 4, 9, ink);
-                FillRect(buf, n, n, 26, 51, 12, 3, ink);
-                FillRect(buf, n, n, 26, 10, 12, 3, ink);
-                FillDiamond(buf, n, n, 32f, 32f, 5.2f, paper);
-                FillDiamond(buf, n, n, 32f, 32f, 2.8f, ink);
+                // Thick double vertical edge rails forming architectural boxed frame.
+                FillRect(buf, n, n, 14, 22, 6, 52, iron);
+                FillRect(buf, n, n, 76, 22, 6, 52, iron);
+                // Central vertical bar + twin parallel wide horizontal bars.
+                FillRect(buf, n, n, 43, 12, 10, 72, ink);
+                FillRect(buf, n, n, 20, 62, 56, 10, ink);
+                FillRect(buf, n, n, 20, 24, 56, 10, ink);
+                // End caps connecting bars cleanly to vertical rails.
+                FillRect(buf, n, n, 34, 78, 28, 6, ink);
+                FillRect(buf, n, n, 34, 12, 28, 6, ink);
+                // Boxed diamond core + CensorRed central diamond pip.
+                FillDiamond(buf, n, n, 48f, 48f, 15.0f, ink);
+                FillDiamond(buf, n, n, 48f, 48f, 9.6f, paper);
+                FillDiamond(buf, n, n, 48f, 48f, 5.4f, red);
             }
             else if (key == ProceduralNoirTextures.GlyphWireBolt)
             {
-                // Telegraph lightning bolt.
-                FillTriangle(buf, n, n, 38f, 54f, 19f, 29f, 35f, 29f, ink);
-                FillTriangle(buf, n, n, 46f, 34f, 26f, 10f, 30f, 34f, ink);
-                // Crisp carved spine highlight.
-                DrawLine(buf, n, n, 35f, 49f, 25f, 32f, 2.0f, paper);
-                DrawLine(buf, n, n, 38f, 32f, 30f, 16f, 1.8f, paper);
-                // Telegraph line dashes.
-                FillRect(buf, n, n, 12, 47, 9, 2, DeadpressPalette.DarkBrass);
-                FillRect(buf, n, n, 43, 15, 9, 2, DeadpressPalette.DarkBrass);
+                // Dark beveled octagonal plaque so Z-bolt pops instantly at 640x360.
+                for (int y = 12; y <= 84; y++)
+                {
+                    for (int x = 12; x <= 84; x++)
+                    {
+                        int d = Mathf.Min(Mathf.Min(x - 12, 84 - x), Mathf.Min(y - 12, 84 - y));
+                        if ((x - 12) + (y - 12) < 10 || (84 - x) + (y - 12) < 10 ||
+                            (x - 12) + (84 - y) < 10 || (84 - x) + (84 - y) < 10) continue;
+                        buf[y * n + x] = d < 3 ? darkBrass : (d < 5 ? voidCol : ink);
+                    }
+                }
+                // Chunky filled stepped Z-bolt spanning corner-to-corner with TungstenAmber hot-wire core.
+                FillQuad(buf, n, n, 18f, 78f, 64f, 78f, 64f, 64f, 18f, 64f, paper);
+                FillQuad(buf, n, n, 44f, 68f, 64f, 68f, 52f, 41f, 32f, 41f, paper);
+                FillQuad(buf, n, n, 32f, 45f, 78f, 45f, 78f, 31f, 32f, 31f, paper);
+                FillTriangle(buf, n, n, 78f, 16f, 36f, 36f, 62f, 36f, paper);
+
+                FillQuad(buf, n, n, 22f, 74f, 59f, 74f, 59f, 68f, 22f, 68f, amber);
+                FillQuad(buf, n, n, 46f, 68f, 58f, 68f, 48f, 42f, 36f, 42f, amber);
+                FillQuad(buf, n, n, 36f, 41f, 72f, 41f, 72f, 35f, 36f, 35f, amber);
+                FillTriangle(buf, n, n, 72f, 21f, 44f, 36f, 60f, 36f, amber);
+                FillDisk(buf, n, n, 48f, 51f, 4.2f, hot);
             }
             else if (key == ProceduralNoirTextures.GlyphManicule)
             {
-                // Pointing printer's hand (manicule) pointing right.
-                FillRect(buf, n, n, 11, 22, 9, 20, ink);
-                FillRect(buf, n, n, 13, 25, 5, 14, paper);
-                FillDisk(buf, n, n, 15.5f, 28f, 1.6f, ink);
-                FillEllipse(buf, n, n, 28f, 31f, 11.2f, 9.0f, ink);
-                FillEllipse(buf, n, n, 28f, 31f, 7.6f, 5.6f, paper);
-                // Extended index finger.
-                FillRect(buf, n, n, 33, 33, 20, 7, ink);
-                FillRect(buf, n, n, 34, 35, 16, 3, paper);
-                // Curled thumb & lower fingers.
-                FillEllipse(buf, n, n, 28f, 41f, 6.2f, 3.6f, ink);
-                FillRect(buf, n, n, 33, 22, 9, 10, ink);
-                DrawLine(buf, n, n, 35f, 25f, 41f, 25f, 1.6f, paper);
-                DrawLine(buf, n, n, 35f, 29f, 41f, 29f, 1.6f, paper);
-                // Red pointer accent line at fingertip.
-                FillTriangle(buf, n, n, 53f, 36.5f, 49f, 39.5f, 49f, 33.5f, red);
+                // Solid dark pointing cuff on left + TarnishedBrass cuff band.
+                FillRect(buf, n, n, 11, 29, 17, 38, ink);
+                FillRect(buf, n, n, 24, 29, 6, 38, brass);
+                FillDisk(buf, n, n, 18f, 38f, 2.8f, hot);
+                // High-contrast newsprint palm & extended pointing finger pointing right.
+                FillEllipse(buf, n, n, 42f, 47f, 17.5f, 14.5f, ink);
+                FillEllipse(buf, n, n, 42f, 47f, 12.6f, 9.6f, paper);
+                FillRect(buf, n, n, 46, 48, 30, 12, ink);
+                FillRect(buf, n, n, 44, 51, 28, 6, paper);
+                // Raised thumb & curled lower fingers.
+                FillEllipse(buf, n, n, 42f, 62f, 9.8f, 5.8f, ink);
+                FillEllipse(buf, n, n, 42f, 62f, 5.6f, 2.6f, paper);
+                FillRect(buf, n, n, 48, 31, 16, 17, ink);
+                FillRect(buf, n, n, 50, 35, 11, 3, paper);
+                FillRect(buf, n, n, 50, 41, 11, 3, paper);
+                // Bold CensorRed tip arrow at right edge.
+                FillTriangle(buf, n, n, 85f, 54f, 70f, 64f, 70f, 44f, red);
             }
             else if (key == ProceduralNoirTextures.GlyphSunburst)
             {
-                // Art Deco 8-ray radiating masthead seal.
+                // Heavy circular Art Deco disk seal with thick cardinal rays + dark inner eye ring + LampHot pin.
                 for (int r = 0; r < 8; r++)
                 {
                     float ang = r * Mathf.PI * 0.25f;
-                    float len = (r % 2 == 0) ? 22.0f : 16.0f;
-                    float tx = 32f + Mathf.Cos(ang) * len;
-                    float ty = 32f + Mathf.Sin(ang) * len;
-                    float px = -Mathf.Sin(ang) * 3.8f;
-                    float py = Mathf.Cos(ang) * 3.8f;
-                    FillTriangle(buf, n, n, tx, ty, 32f + px, 32f + py, 32f - px, 32f - py, (r % 2 == 0) ? ink : DeadpressPalette.DarkBrass);
+                    bool cardinal = (r % 2 == 0);
+                    float len = cardinal ? 37.5f : 31.0f;
+                    float baseW = cardinal ? 7.2f : 5.4f;
+                    float tx = 48f + Mathf.Cos(ang) * len;
+                    float ty = 48f + Mathf.Sin(ang) * len;
+                    float px = -Mathf.Sin(ang) * baseW;
+                    float py = Mathf.Cos(ang) * baseW;
+                    FillTriangle(buf, n, n, tx, ty, 48f + px, 48f + py, 48f - px, 48f - py, cardinal ? ink : brass);
                 }
-                FillDisk(buf, n, n, 32f, 32f, 11.4f, paper);
-                DrawRing(buf, n, n, 32f, 32f, 9.6f, 3.2f, ink);
-                FillDisk(buf, n, n, 32f, 32f, 4.6f, ink);
-                FillDisk(buf, n, n, 32f, 32f, 1.8f, paper);
+                FillDisk(buf, n, n, 48f, 48f, 24.5f, ink);
+                DrawRing(buf, n, n, 48f, 48f, 18.8f, 5.0f, brass);
+                DrawRing(buf, n, n, 48f, 48f, 11.4f, 4.4f, voidCol);
+                FillDisk(buf, n, n, 48f, 48f, 8.6f, paper);
+                FillDisk(buf, n, n, 48f, 48f, 5.2f, hot);
             }
             else if (key == ProceduralNoirTextures.GlyphAsterism)
             {
-                // Classic triangular triple-star asterism.
-                DrawStar6(buf, n, n, 32f, 44f, 10.2f, ink, DeadpressPalette.TungstenAmber);
-                DrawStar6(buf, n, n, 20f, 22f, 9.6f, ink, DeadpressPalette.TungstenAmber);
-                DrawStar6(buf, n, n, 44f, 22f, 9.6f, ink, DeadpressPalette.TungstenAmber);
+                // 3 oversized chunky geometric diamond-stars in wide inverted triangle.
+                DrawChunkyDiamondStar(buf, n, 29f, 62f, 16.5f, ink, amber, hot);
+                DrawChunkyDiamondStar(buf, n, 67f, 62f, 16.5f, ink, amber, hot);
+                DrawChunkyDiamondStar(buf, n, 48f, 29f, 17.5f, ink, amber, hot);
             }
             else if (key == ProceduralNoirTextures.GlyphPilcrow)
             {
-                // Classic reversed-P paragraph mark.
-                FillRect(buf, n, n, 32, 12, 5, 39, ink);
-                FillRect(buf, n, n, 41, 12, 5, 39, ink);
-                FillRect(buf, n, n, 24, 48, 25, 5, ink);
-                FillRect(buf, n, n, 28, 11, 21, 3, ink);
-                FillEllipse(buf, n, n, 25f, 37f, 11.2f, 12.2f, ink);
-                FillRect(buf, n, n, 37, 25, 4, 23, paper);
+                FillRect(buf, n, n, 48, 17, 8, 60, ink);
+                FillRect(buf, n, n, 62, 17, 8, 60, ink);
+                FillRect(buf, n, n, 35, 72, 39, 8, ink);
+                FillRect(buf, n, n, 42, 15, 32, 6, ink);
+                FillEllipse(buf, n, n, 38f, 55f, 17.5f, 19.0f, ink);
+                FillRect(buf, n, n, 56, 37, 6, 35, paper);
             }
             else
             {
-                // hazard_red: redacted newsprint lines + thick censor bars + bold CensorRed hazard bars.
-                for (int ly = 13; ly <= 49; ly += 6)
+                // RedactedBar: twin solid BunkerVoid censor blocks + wide diagonal CensorRed/BloodInk hazard X-slashes + wax drips.
+                for (int ly = 16; ly <= 78; ly += 9)
                 {
-                    FillRect(buf, n, n, 11, ly, 42, 2, DeadpressPalette.StainedOak);
+                    FillRect(buf, n, n, 12, ly, 72, 3, oak);
                 }
-                FillRect(buf, n, n, 10, 36, 44, 12, ink);
-                FillRect(buf, n, n, 11, 17, 42, 11, ink);
-                // Bold CensorRed diagonal hazard X-bars.
-                DrawLine(buf, n, n, 10f, 14f, 54f, 50f, 5.6f, red);
-                DrawLine(buf, n, n, 12f, 49f, 52f, 15f, 3.6f, blood);
-                // Ink splatter droplets.
-                FillDisk(buf, n, n, 15f, 51f, 2.8f, blood);
-                FillDisk(buf, n, n, 50f, 13f, 3.0f, red);
-                FillDisk(buf, n, n, 53f, 32f, 2.2f, ink);
-                FillDisk(buf, n, n, 12f, 31f, 2.0f, red);
+                FillRect(buf, n, n, 12, 54, 72, 20, voidCol);
+                FillRect(buf, n, n, 12, 22, 72, 20, voidCol);
+                // Hanging wax drips under twin censor blocks.
+                FillRect(buf, n, n, 22, 46, 5, 10, blood);
+                FillDisk(buf, n, n, 24.5f, 45f, 3.0f, red);
+                FillRect(buf, n, n, 68, 48, 4, 8, voidCol);
+                FillRect(buf, n, n, 36, 12, 5, 12, blood);
+                FillDisk(buf, n, n, 38.5f, 11f, 3.2f, red);
+                FillRect(buf, n, n, 58, 15, 5, 9, voidCol);
+                // Heavy diagonal X-slashes bordered cleanly so they pop instantaneously.
+                DrawLine(buf, n, n, 13f, 16f, 83f, 80f, 13.0f, voidCol);
+                DrawLine(buf, n, n, 13f, 80f, 83f, 16f, 11.5f, voidCol);
+                DrawLine(buf, n, n, 13f, 16f, 83f, 80f, 8.6f, red);
+                DrawLine(buf, n, n, 13f, 80f, 83f, 16f, 6.8f, blood);
+                // Subtle red corner splatter dots.
+                FillDisk(buf, n, n, 18f, 78f, 3.5f, red);
+                FillDisk(buf, n, n, 78f, 18f, 3.5f, blood);
             }
+        }
+
+        private static void DrawChunkyDiamondStar(Color[] buf, int n, float cx, float cy, float r, Color outerCol, Color midCol, Color coreCol)
+        {
+            FillQuad(buf, n, n, cx, cy + r, cx + r * 0.42f, cy, cx, cy - r, cx - r * 0.42f, cy, outerCol);
+            FillQuad(buf, n, n, cx + r, cy, cx, cy + r * 0.42f, cx - r, cy, cx, cy - r * 0.42f, outerCol);
+            float rm = r * 0.72f;
+            FillQuad(buf, n, n, cx, cy + rm, cx + rm * 0.40f, cy, cx, cy - rm, cx - rm * 0.40f, cy, midCol);
+            FillQuad(buf, n, n, cx + rm, cy, cx, cy + rm * 0.40f, cx - rm, cy, cx, cy - rm * 0.40f, midCol);
+            FillDiamond(buf, n, n, cx, cy, r * 0.34f, coreCol);
         }
 
         // -----------------------------------------------------------------
@@ -1836,7 +2307,7 @@ namespace Deadpress.ArtAudio
                     float distBrass = ColorDistance(c, DeadpressPalette.TarnishedBrass);
                     int dx = Mathf.Min(x, w - 1 - x);
                     int dy = Mathf.Min(y, h - 1 - y);
-                    bool frameRegion = dx < 12 && dy < 12 || dx < 5 || dy < 5;
+                    bool frameRegion = (dx < 18 && dy < 18) || dx < 7 || dy < 7;
                     if (frameRegion && (distHot < 0.22f || distBrass < 0.16f))
                     {
                         mask[idx] = amber;

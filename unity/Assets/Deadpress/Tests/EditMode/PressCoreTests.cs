@@ -207,7 +207,7 @@ namespace Deadpress.Tests.EditMode
         [Test]
         public void PressResolver_ClampHeatTable_MatchesSpecAndEnforcesLimits()
         {
-            float[] expected = { 0f, 0.08f, 0.18f, 0.34f, 0.55f, 0.86f };
+            float[] expected = { 0f, 0.01f, 0.11f, 0.27f, 0.48f, 0.79f };
             for (int held = 0; held <= 5; held++)
             {
                 bool[] mask = new bool[PressConstants.Cols];
@@ -408,7 +408,7 @@ namespace Deadpress.Tests.EditMode
                 Assert.IsTrue(controller.SelectCycleMode(CycleMode.FullPress));
 
                 int target = controller.GetSnapshot().CurrentCheckpointTarget;
-                Assert.AreEqual(65, target);
+                Assert.AreEqual(60, target);
 
                 int earnedTotal = 0;
                 for (int i = 0; i < 6; i++)
@@ -591,25 +591,54 @@ namespace Deadpress.Tests.EditMode
                 int safety = 0;
                 while (controller.Phase != RunPhase.Victory
                     && controller.Phase != RunPhase.GameOver
-                    && safety < 120)
+                    && safety < 400)
                 {
                     safety += 1;
                     switch (controller.Phase)
                     {
                         case RunPhase.CycleSelect:
                             SliceSnapshot snap = controller.GetSnapshot();
-                            if (snap.BrassStamps >= 2)
+                            for (int i = 0; i < snap.TypeDieOffers.Count; i++)
                             {
-                                if (snap.EditionNumber == 1)
+                                TypeDieOffer offer = snap.TypeDieOffers[i];
+                                if (!offer.Purchased && offer.CanAfford && snap.BrassStamps >= offer.StampCost)
                                 {
-                                    controller.BuyStampUpgrade("cyl_pressure_ring");
-                                }
-                                else
-                                {
-                                    controller.BuyStampUpgrade("cyl_ink_rail");
+                                    controller.BuyTypeDie(offer.Id);
+                                    snap = controller.GetSnapshot();
                                 }
                             }
-                            CycleMode mode = snap.EditionNumber == 1 && snap.CycleNumber <= 2
+                            if (snap.UnassignedDies.Count > 0)
+                            {
+                                TypeDieDef die = snap.UnassignedDies[0];
+                                if (snap.GraftedDies.Count < 8)
+                                {
+                                    controller.GraftTypeDieToColumn(die.Id, snap.GraftedDies.Count % PressConstants.Cols);
+                                }
+                                else if (snap.BrassStamps >= PressConstants.CrucibleGraftStampCost || snap.FreeCrucibleActionArmed)
+                                {
+                                    for (int g = 0; g < snap.GraftedDies.Count; g++)
+                                    {
+                                        if (!snap.GraftedDies[g].IsDualEtched)
+                                        {
+                                            controller.GraftDieOntoDie(die.Id, snap.GraftedDies[g].Col, snap.GraftedDies[g].DrumSlot);
+                                            break;
+                                        }
+                                    }
+                                }
+                                snap = controller.GetSnapshot();
+                            }
+                            while (snap.BrassStamps >= 2)
+                            {
+                                bool bought = snap.EditionNumber <= 3
+                                    ? controller.BuyStampUpgrade("cyl_pressure_ring")
+                                    : controller.BuyStampUpgrade("cyl_ink_rail");
+                                if (!bought)
+                                {
+                                    break;
+                                }
+                                snap = controller.GetSnapshot();
+                            }
+                            CycleMode mode = snap.EditionNumber <= 2 && snap.CycleNumber <= 2
                                 ? CycleMode.ShortEdition
                                 : CycleMode.FullPress;
                             controller.SelectCycleMode(mode);
@@ -622,6 +651,7 @@ namespace Deadpress.Tests.EditMode
                             ClearPendingGuillotine(controller, HandSide.Left);
                             break;
                         case RunPhase.EditionCleared:
+                        case RunPhase.DispatchBoard:
                             Assert.IsTrue(controller.ContinueAfterProofCheck());
                             break;
                         default:
@@ -632,7 +662,7 @@ namespace Deadpress.Tests.EditMode
 
                 if (controller.Phase == RunPhase.Victory)
                 {
-                    Assert.AreEqual(3, controller.GetSnapshot().EditionsCleared);
+                    Assert.AreEqual(PressConstants.TotalEditions, controller.GetSnapshot().EditionsCleared);
                     controller.StartNewRun(seed + 1000u);
                     Assert.AreEqual(RunPhase.CycleSelect, controller.Phase);
                     Assert.AreEqual(1, controller.EditionNumber);
@@ -643,7 +673,7 @@ namespace Deadpress.Tests.EditMode
                 }
             }
 
-            Assert.IsTrue(reachedVictory, "Expected at least one seed in 1..600 to clear all 3 Editions to Victory.");
+            Assert.IsTrue(reachedVictory, "Expected at least one seed in 1..600 to clear all 8 Editions to Victory.");
         }
 
         private static VerticalSliceRunController ReachCycleSelectWithStamps(int minStamps, uint startSeed = 1u)
@@ -673,7 +703,7 @@ namespace Deadpress.Tests.EditMode
         public void StarterCatalog_TypeDies_ContainsTwelveWithThreePerArchetype()
         {
             IReadOnlyList<TypeDieDef> dies = StarterCatalog.TypeDies;
-            Assert.AreEqual(12, dies.Count);
+            Assert.AreEqual(24, dies.Count);
 
             Dictionary<TypeDieArchetype, int> counts = new Dictionary<TypeDieArchetype, int>();
             HashSet<string> ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -688,10 +718,10 @@ namespace Deadpress.Tests.EditMode
                 counts[d.Archetype] += 1;
             }
 
-            Assert.AreEqual(3, counts[TypeDieArchetype.Pressure]);
-            Assert.AreEqual(3, counts[TypeDieArchetype.InkScaling]);
-            Assert.AreEqual(3, counts[TypeDieArchetype.CrucibleFlesh]);
-            Assert.AreEqual(3, counts[TypeDieArchetype.Sabotage]);
+            Assert.AreEqual(6, counts[TypeDieArchetype.Pressure]);
+            Assert.AreEqual(6, counts[TypeDieArchetype.InkScaling]);
+            Assert.AreEqual(6, counts[TypeDieArchetype.CrucibleFlesh]);
+            Assert.AreEqual(6, counts[TypeDieArchetype.Sabotage]);
         }
 
         [Test]
@@ -699,28 +729,30 @@ namespace Deadpress.Tests.EditMode
         {
             TypeDieDef[] ed1a = StarterCatalog.RollTypeDieDefsForEdition(777u, 1);
             TypeDieDef[] ed1b = StarterCatalog.RollTypeDieDefsForEdition(777u, 1);
-            Assert.AreEqual(3, ed1a.Length);
-            Assert.AreEqual(ed1a[0].Id, ed1b[0].Id);
-            Assert.AreEqual(ed1a[1].Id, ed1b[1].Id);
-            Assert.AreEqual(ed1a[2].Id, ed1b[2].Id);
-
-            HashSet<string> unique = new HashSet<string> { ed1a[0].Id, ed1a[1].Id, ed1a[2].Id };
-            Assert.AreEqual(3, unique.Count);
+            Assert.AreEqual(PressConstants.TypeDieOffersPerEdition, ed1a.Length);
+            HashSet<string> unique = new HashSet<string>();
+            for (int i = 0; i < ed1a.Length; i++)
+            {
+                Assert.AreEqual(ed1a[i].Id, ed1b[i].Id);
+                Assert.IsTrue(unique.Add(ed1a[i].Id));
+            }
+            Assert.AreEqual(4, unique.Count);
         }
 
         [Test]
         public void StarterCatalog_RollRunDecrees_ReturnsThreeDistinctDeterministicPerRun()
         {
-            Assert.AreEqual(6, StarterCatalog.CensorDecrees.Count);
+            Assert.AreEqual(8, StarterCatalog.CensorDecrees.Count);
             CensorDecreeDef[] runA = StarterCatalog.RollRunDecrees(1929u);
             CensorDecreeDef[] runB = StarterCatalog.RollRunDecrees(1929u);
-            Assert.AreEqual(3, runA.Length);
-            Assert.AreEqual(runA[0].Id, runB[0].Id);
-            Assert.AreEqual(runA[1].Id, runB[1].Id);
-            Assert.AreEqual(runA[2].Id, runB[2].Id);
-
-            HashSet<CensorDecreeId> distinct = new HashSet<CensorDecreeId> { runA[0].Id, runA[1].Id, runA[2].Id };
-            Assert.AreEqual(3, distinct.Count);
+            Assert.AreEqual(PressConstants.TotalEditions, runA.Length);
+            HashSet<CensorDecreeId> distinct = new HashSet<CensorDecreeId>();
+            for (int i = 0; i < runA.Length; i++)
+            {
+                Assert.AreEqual(runA[i].Id, runB[i].Id);
+                Assert.IsTrue(distinct.Add(runA[i].Id));
+            }
+            Assert.AreEqual(8, distinct.Count);
         }
 
         [Test]
@@ -728,7 +760,7 @@ namespace Deadpress.Tests.EditMode
         {
             VerticalSliceRunController controller = ReachCycleSelectWithStamps(3, 1u);
             SliceSnapshot before = controller.GetSnapshot();
-            Assert.AreEqual(3, before.TypeDieOffers.Count);
+            Assert.AreEqual(4, before.TypeDieOffers.Count);
 
             TypeDieOffer pick = null;
             for (int i = 0; i < before.TypeDieOffers.Count; i++)
@@ -802,7 +834,7 @@ namespace Deadpress.Tests.EditMode
             Assert.AreEqual(0.05f, jamReduction, 0.0001f);
 
             ClampJamState jamState = PressResolver.GetClampJamState(2, new[] { true, false, false, false, false }, false, null, jamReduction);
-            Assert.AreEqual(0.03f, jamState.JamChance, 0.0001f);
+            Assert.AreEqual(0f, jamState.JamChance, 0.0001f);
 
             GlyphId[] grid = MakeNoiseGrid();
             SetCell(grid, 0, 0, GlyphId.Fleuron);
@@ -1001,14 +1033,14 @@ namespace Deadpress.Tests.EditMode
                 new[] { true, false, true, false, false },
                 false,
                 decree);
-            Assert.AreEqual(0.18f, spread.JamChance, 0.0001f);
+            Assert.AreEqual(0.11f, spread.JamChance, 0.0001f);
 
             ClampJamState adjacent = PressResolver.GetClampJamState(
                 2,
                 new[] { true, true, false, false, false },
                 false,
                 decree);
-            Assert.AreEqual(0.36f, adjacent.JamChance, 0.0001f);
+            Assert.AreEqual(0.22f, adjacent.JamChance, 0.0001f);
         }
 
         [Test]
@@ -1134,8 +1166,8 @@ namespace Deadpress.Tests.EditMode
         {
             CensorDecreeDef decree = StarterCatalog.GetCensorDecree(CensorDecreeId.OverheatedInkRail);
             ClampJamState jam = PressResolver.GetClampJamState(2, new[] { true, false, true, false, false }, false, decree);
-            // 0.18 + 2 * 0.08 = 0.34
-            Assert.AreEqual(0.34f, jam.JamChance, 0.0001f);
+            // 0.11 + 2 * 0.08 = 0.27
+            Assert.AreEqual(0.27f, jam.JamChance, 0.0001f);
 
             GlyphId[] cleanGrid = MakeNoiseGrid();
             SetCell(cleanGrid, 0, 0, GlyphId.Fleuron);

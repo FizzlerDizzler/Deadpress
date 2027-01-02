@@ -67,14 +67,22 @@ namespace Deadpress.Presentation
 
         // Title controls
         private TextMeshProUGUI _titleMuteLabel;
+        private Button[] _titleLoadoutButtons;
+        private Image[] _titleLoadoutFills;
+        private TextMeshProUGUI[] _titleLoadoutLabels;
 
         // Playing slim perimeter HUD
         private TextMeshProUGUI _editionCycleText;
+        private TextMeshProUGUI _fusePipsText;
         private TextMeshProUGUI _overtimeTagText;
         private TextMeshProUGUI _impressionsText;
         private RectTransform _progressFillRect;
         private GameObject _decreePillGo;
         private TextMeshProUGUI _decreePillText;
+
+        private Button[] _sundryButtons;
+        private Image[] _sundryFills;
+        private TextMeshProUGUI[] _sundryLabels;
 
         private TextMeshProUGUI _pullsAndMultText;
         private TextMeshProUGUI _jamAndStampsText;
@@ -111,6 +119,8 @@ namespace Deadpress.Presentation
         // Ended controls
         private TextMeshProUGUI _endedHeaderText;
         private TextMeshProUGUI _endedStatsText;
+        private Button _playAgainButton;
+        private Button _endlessOvertimeButton;
 
         private bool _built;
 
@@ -121,10 +131,13 @@ namespace Deadpress.Presentation
         public event Action RestartClicked;
         public event Action QuitClicked;
         public event Action PlayAgainClicked;
+        public event Action EndlessOvertimeClicked;
         public event Action PullClicked;
         public event Action EarlyDispatchClicked;
         public event Action<int> ClampClicked;
         public event Action<int> StationTurnClicked;
+        public event Action<int> SundryClicked;
+        public event Action<ShiftLoadoutId> LoadoutSelected;
         public event Action<float> MusicVolumeChanged;
         public event Action<float> SfxVolumeChanged;
         public event Action<bool> DitherToggled;
@@ -553,8 +566,16 @@ namespace Deadpress.Presentation
                 return;
             }
 
-            // Top-left panel: Edition / Cycle / Impressions / Decree PenaltyTag pill
-            _editionCycleText.text = "ED " + snap.EditionNumber + "/" + snap.TotalEditions + "  CYC " + snap.CycleNumber;
+            // Top-left panel: Act / Edition / Cycle / Fuses / Impressions / Decree PenaltyTag pill
+            string actRoman = snap.ActNumber == 3 ? "III" : (snap.ActNumber == 2 ? "II" : "I");
+            _editionCycleText.text = "ACT " + actRoman + "/III - ED " + snap.EditionNumber + "/" + snap.TotalEditions + " - CYC " + snap.CycleNumber;
+            int fRec = snap.BreakerState != null ? snap.BreakerState.FusesRecovered : 0;
+            int fReq = snap.BreakerState != null ? snap.BreakerState.TotalFusesRequired : PressConstants.TotalFusesForEscape;
+            if (_fusePipsText != null)
+            {
+                _fusePipsText.text = "FUSES " + fRec + "/" + fReq + (fRec >= fReq ? "!" : "");
+                _fusePipsText.color = fRec >= fReq ? DeadpressPalette.CensorRed : (fRec > 0 ? DeadpressPalette.TungstenAmber : DeadpressPalette.AgedNewsprint);
+            }
             _overtimeTagText.gameObject.SetActive(snap.IsOvertime || snap.Phase == RunPhase.Overtime);
 
             int target = Mathf.Max(1, snap.CurrentCheckpointTarget);
@@ -595,16 +616,62 @@ namespace Deadpress.Presentation
             // Status / tooltip bar
             RefreshStatusBarText();
 
+            // Title Loadout button highlight
+            if (_titleLoadoutFills != null)
+            {
+                ShiftLoadoutId[] ids =
+                {
+                    ShiftLoadoutId.NightDeskStandard,
+                    ShiftLoadoutId.IronHandVeteran,
+                    ShiftLoadoutId.UndergroundSaboteur
+                };
+                for (int i = 0; i < _titleLoadoutFills.Length; i++)
+                {
+                    bool active = snap.SelectedLoadout == ids[i];
+                    _titleLoadoutFills[i].color = active ? DeadpressPalette.TungstenAmber : DeadpressPalette.PittedIron;
+                    _titleLoadoutLabels[i].color = active ? DeadpressPalette.BunkerVoid : DeadpressPalette.AgedNewsprint;
+                }
+            }
+
+            // Compact 3-slot Sundries strip
+            if (_sundryButtons != null)
+            {
+                int ownedCount = snap.OwnedSundries != null ? snap.OwnedSundries.Count : 0;
+                for (int i = 0; i < _sundryButtons.Length; i++)
+                {
+                    bool has = i < ownedCount;
+                    _sundryButtons[i].interactable = has && !isBusyAnimating;
+                    if (has)
+                    {
+                        SundryDef sd = snap.OwnedSundries[i];
+                        _sundryFills[i].color = DeadpressPalette.DarkBrass;
+                        _sundryLabels[i].color = DeadpressPalette.LampHot;
+                        _sundryLabels[i].text = "S" + (i + 1) + ": " + HudShortSundryName(sd.Id);
+                    }
+                    else
+                    {
+                        _sundryFills[i].color = DeadpressPalette.CharcoalIron;
+                        _sundryLabels[i].color = DeadpressPalette.DarkBrass;
+                        _sundryLabels[i].text = "S" + (i + 1) + ": EMPTY";
+                    }
+                }
+            }
+
             // Pull button
             bool cycleSelect = snap.Phase == RunPhase.CycleSelect;
             bool editionCleared = snap.Phase == RunPhase.EditionCleared;
-            bool pullReady = (snap.CanPull || cycleSelect || editionCleared) && !isBusyAnimating;
+            bool dispatchBoard = snap.Phase == RunPhase.DispatchBoard;
+            bool pullReady = (snap.CanPull || cycleSelect || editionCleared) && !dispatchBoard && !isBusyAnimating;
             _pullButton.interactable = pullReady;
             _pullButtonFill.color = pullReady ? DeadpressPalette.TarnishedBrass : DeadpressPalette.CharcoalIron;
             _pullButtonLabel.color = pullReady ? DeadpressPalette.BunkerVoid : DeadpressPalette.AgedNewsprint;
             if (isBusyAnimating)
             {
                 _pullButtonLabel.text = "STAMPING...";
+            }
+            else if (dispatchBoard)
+            {
+                _pullButtonLabel.text = "DISPATCH LANE";
             }
             else if (cycleSelect)
             {
@@ -648,7 +715,7 @@ namespace Deadpress.Presentation
                 }
                 else if (held)
                 {
-                    _clampFills[col].color = snap.CurrentJamChance >= 0.34f
+                    _clampFills[col].color = snap.CurrentJamChance >= 0.27f
                         ? DeadpressPalette.CensorRed
                         : DeadpressPalette.TungstenAmber;
                     _clampLabels[col].color = DeadpressPalette.BunkerVoid;
@@ -666,17 +733,72 @@ namespace Deadpress.Presentation
             UpdateStationNavButtons();
 
             // Ended stats ledger
-            if (snap.Phase == RunPhase.Victory || snap.Phase == RunPhase.GameOver)
+            if (snap.Phase == RunPhase.Victory || snap.Phase == RunPhase.TrueVictory || snap.Phase == RunPhase.GameOver)
             {
-                bool victory = snap.Phase == RunPhase.Victory;
-                _endedHeaderText.text = victory ? "FINAL PROOF CLEARED" : "PRESS INCAPACITATED";
-                _endedHeaderText.color = victory ? DeadpressPalette.LampHot : DeadpressPalette.CensorRed;
+                bool trueWin = snap.Phase == RunPhase.TrueVictory;
+                bool victory = snap.Phase == RunPhase.Victory || trueWin;
+                if (trueWin)
+                {
+                    _endedHeaderText.text = "TRUE ENDING -- UNREDACTED EDITION";
+                    _endedHeaderText.color = DeadpressPalette.TungstenAmber;
+                }
+                else if (victory)
+                {
+                    _endedHeaderText.text = "FINAL PROOF CLEARED";
+                    _endedHeaderText.color = DeadpressPalette.LampHot;
+                }
+                else
+                {
+                    _endedHeaderText.text = "PRESS INCAPACITATED";
+                    _endedHeaderText.color = DeadpressPalette.CensorRed;
+                }
+
+                int fRecEnd = snap.BreakerState != null ? snap.BreakerState.FusesRecovered : 0;
+                int slugCount = snap.ActiveSlugs != null ? snap.ActiveSlugs.Count : 0;
                 _endedStatsText.text =
-                    "EDITION:        " + snap.EditionNumber + " / " + snap.TotalEditions + "\n"
-                    + "CYCLE:          " + snap.CycleNumber + "\n"
+                    "ACT / EDITION:  ACT " + snap.ActNumber + "  |  ED " + snap.EditionNumber + " / " + snap.TotalEditions + "\n"
+                    + "FUSES / SLUGS:  " + fRecEnd + "/3  |  " + slugCount + " LIVING SLUGS\n"
                     + "IMPRESSIONS:    " + snap.TotalCurrentImpressions + "  (BEST PULL " + snap.BestPullScore + ")\n"
                     + "FINGERS LOST:   " + snap.TotalSeveredDigits + " / " + PressConstants.TotalDigits + "\n"
                     + "PEAK BLOOD-INK: x" + snap.BloodInkMult.ToString("0.00");
+
+                if (_endlessOvertimeButton != null)
+                {
+                    _endlessOvertimeButton.gameObject.SetActive(victory);
+                }
+                if (_playAgainButton != null)
+                {
+                    RectTransform paRt = _playAgainButton.GetComponent<RectTransform>();
+                    paRt.anchoredPosition = victory ? new Vector2(-148f, -142f) : new Vector2(0f, -142f);
+                    paRt.sizeDelta = victory ? new Vector2(268f, 58f) : new Vector2(360f, 58f);
+                }
+            }
+        }
+
+        private static string HudShortSundryName(SundryId id)
+        {
+            switch (id)
+            {
+                case SundryId.KeroseneFlask: return "FLASK";
+                case SundryId.BenzineRag: return "RAG";
+                case SundryId.LeadRation: return "RATION";
+                case SundryId.BoneBurnisher: return "BURNISH";
+                case SundryId.SmuggledRagPaper: return "PAPER";
+                case SundryId.PneumaticBribe: return "BRIBE";
+                case SundryId.BloodTallowTaper: return "TAPER";
+                case SundryId.RosinChalk: return "CHALK";
+                default: return "ITEM";
+            }
+        }
+
+        private static string StationNavName(BunkerStation station)
+        {
+            switch (station)
+            {
+                case BunkerStation.LeftCrucible: return "CRUCIBLE";
+                case BunkerStation.RightDumbwaiter: return "DUMBWAITER";
+                case BunkerStation.RearBreakerPanel: return "BREAKER";
+                default: return "PRESS";
             }
         }
 
@@ -690,23 +812,15 @@ namespace Deadpress.Presentation
             bool guilActive = _lastSnapshot != null && _lastSnapshot.Phase == RunPhase.GuillotineChoice;
             bool showNav = _screen == ShellScreen.Playing && !_hideNavArrows && !guilActive;
 
-            bool showLeft = showNav && _currentStation != BunkerStation.LeftCrucible;
-            bool showRight = showNav && _currentStation != BunkerStation.RightDumbwaiter;
+            _navLeftButton.gameObject.SetActive(showNav);
+            _navRightButton.gameObject.SetActive(showNav);
 
-            _navLeftButton.gameObject.SetActive(showLeft);
-            _navRightButton.gameObject.SetActive(showRight);
-
-            if (showLeft)
+            if (showNav)
             {
-                _navLeftLabel.text = _currentStation == BunkerStation.RightDumbwaiter
-                    ? "< PRESS [Q]"
-                    : "< CRUCIBLE [Q]";
-            }
-            if (showRight)
-            {
-                _navRightLabel.text = _currentStation == BunkerStation.LeftCrucible
-                    ? "PRESS [E] >"
-                    : "DUMBWAITER [E] >";
+                BunkerStation prev = (BunkerStation)(((int)_currentStation + 3) % 4);
+                BunkerStation next = (BunkerStation)(((int)_currentStation + 1) % 4);
+                _navLeftLabel.text = "< " + StationNavName(prev) + " [Q]";
+                _navRightLabel.text = StationNavName(next) + " [E] >";
             }
         }
 
@@ -762,6 +876,14 @@ namespace Deadpress.Presentation
             if (snap.Phase == RunPhase.EditionCleared)
             {
                 return "EDITION CLEARED -- VISIT DUMBWAITER [E] TO REQUISITION & DISPATCH NEXT EDITION.";
+            }
+            if (snap.Phase == RunPhase.DispatchBoard)
+            {
+                return "EDITION CLEARED -- SELECT 1 OF 3 PNEUMATIC DISPATCH LANES ON DUMBWAITER [E].";
+            }
+            if (snap.Phase == RunPhase.TrueVictory)
+            {
+                return "TRUE ENDING -- UNREDACTED EDITION TRANSMITTED.";
             }
             if (snap.LastPull != null && snap.LastPull.PatternHits != null && snap.LastPull.PatternHits.Count > 0)
             {
@@ -911,27 +1033,58 @@ namespace Deadpress.Presentation
 
             AddText(topBand, "MastheadTitle", "DEADPRESS", 66f, FontStyles.Bold, DeadpressPalette.AgedNewsprint, TextAlignmentOptions.Center, new Vector2(0f, 16f), new Vector2(640f, 76f));
             AddBar(topBand, "MastheadAccent", new Vector2(0.5f, 0.5f), new Vector2(0f, -26f), new Vector2(440f, 5f), DeadpressPalette.CensorRed);
-            AddText(topBand, "MastheadSub", "1924 PRINT BUNKER  --  VERTICAL SLICE", 22f, FontStyles.Bold, DeadpressPalette.LampHot, TextAlignmentOptions.Center, new Vector2(0f, -45f), new Vector2(630f, 30f));
+            AddText(topBand, "MastheadSub", "1924 PRINT BUNKER  --  3-ACT CAMPAIGN", 22f, FontStyles.Bold, DeadpressPalette.LampHot, TextAlignmentOptions.Center, new Vector2(0f, -45f), new Vector2(630f, 30f));
 
-            // Bottom action strip
+            // Bottom action strip with 3 Shift Loadout buttons
             RectTransform bottomBand = CreatePanel(
                 "TitleActionBar",
                 _titleGroup.transform,
                 new Vector2(0.5f, 0f),
                 new Vector2(0.5f, 0f),
                 new Vector2(0f, 18f),
-                new Vector2(1060f, 122f),
+                new Vector2(1060f, 152f),
                 DeadpressPalette.CharcoalIron,
                 DeadpressPalette.TarnishedBrass,
                 4f);
+
+            ShiftLoadoutId[] loadoutIds =
+            {
+                ShiftLoadoutId.NightDeskStandard,
+                ShiftLoadoutId.IronHandVeteran,
+                ShiftLoadoutId.UndergroundSaboteur
+            };
+            string[] loadoutLabels = { "NIGHT-DESK", "IRON-HAND", "SABOTEUR" };
+            _titleLoadoutButtons = new Button[3];
+            _titleLoadoutFills = new Image[3];
+            _titleLoadoutLabels = new TextMeshProUGUI[3];
+            for (int i = 0; i < 3; i++)
+            {
+                ShiftLoadoutId capturedId = loadoutIds[i];
+                float lx = -220f + i * 220f;
+                Button lb = CreateStyledButton(
+                    bottomBand,
+                    "LoadoutBtn_" + capturedId,
+                    loadoutLabels[i],
+                    18f,
+                    new Vector2(lx, 44f),
+                    new Vector2(204f, 34f),
+                    i == 0 ? DeadpressPalette.TungstenAmber : DeadpressPalette.PittedIron,
+                    i == 0 ? DeadpressPalette.BunkerVoid : DeadpressPalette.AgedNewsprint,
+                    DeadpressPalette.TarnishedBrass,
+                    2f,
+                    out _titleLoadoutLabels[i],
+                    out _titleLoadoutFills[i]);
+                lb.onClick.AddListener(() => { LoadoutSelected?.Invoke(capturedId); });
+                _titleLoadoutButtons[i] = lb;
+            }
 
             Button beginBtn = CreateStyledButton(
                 bottomBand,
                 "BeginShiftButton",
                 "BEGIN SHIFT",
                 28f,
-                new Vector2(-115f, 18f),
-                new Vector2(360f, 56f),
+                new Vector2(-115f, -6f),
+                new Vector2(360f, 52f),
                 DeadpressPalette.DarkBrass,
                 DeadpressPalette.LampHot,
                 DeadpressPalette.TarnishedBrass,
@@ -943,8 +1096,8 @@ namespace Deadpress.Presentation
                 "TitleMuteButton",
                 "SOUND: ON",
                 22f,
-                new Vector2(215f, 18f),
-                new Vector2(200f, 56f),
+                new Vector2(215f, -6f),
+                new Vector2(200f, 52f),
                 DeadpressPalette.PittedIron,
                 DeadpressPalette.AgedNewsprint,
                 DeadpressPalette.TarnishedBrass,
@@ -955,13 +1108,13 @@ namespace Deadpress.Presentation
             AddText(
                 bottomBand,
                 "ControlKeyline",
-                "[Q/E] STATIONS   [SPACE] PULL   [1-5] CLAMPS   [ENTER/L] DISPATCH   [ESC] PAUSE",
-                20f,
+                "[Q/E] 4 WALLS   [SPACE] PULL   [1-5] CLAMPS   [ENTER/L] DISPATCH   [ESC] PAUSE",
+                19f,
                 FontStyles.Bold,
                 DeadpressPalette.AgedNewsprint,
                 TextAlignmentOptions.Center,
-                new Vector2(0f, -34f),
-                new Vector2(1020f, 30f));
+                new Vector2(0f, -52f),
+                new Vector2(1020f, 28f));
         }
 
         private void BuildPlayingHud(RectTransform parent)
@@ -975,24 +1128,25 @@ namespace Deadpress.Presentation
                 new Vector2(0f, 1f),
                 new Vector2(0f, 1f),
                 new Vector2(14f, -10f),
-                new Vector2(410f, 118f),
+                new Vector2(448f, 126f),
                 DeadpressPalette.CharcoalIron,
                 DeadpressPalette.TarnishedBrass,
                 4f);
 
-            _editionCycleText = AddText(topLeft, "EditionCycleText", "ED 1/3  CYC 1", 24f, FontStyles.Bold, DeadpressPalette.LampHot, TextAlignmentOptions.Left, new Vector2(-58f, 35f), new Vector2(256f, 30f));
-            _overtimeTagText = AddText(topLeft, "OvertimeTag", "OVERTIME", 20f, FontStyles.Bold, DeadpressPalette.CensorRed, TextAlignmentOptions.Right, new Vector2(126f, 35f), new Vector2(120f, 28f));
+            _editionCycleText = AddText(topLeft, "EditionCycleText", "ACT I/III - ED 1/8 - CYC 1", 19f, FontStyles.Bold, DeadpressPalette.LampHot, TextAlignmentOptions.Left, new Vector2(-50f, 39f), new Vector2(320f, 26f));
+            _fusePipsText = AddText(topLeft, "FusePipsText", "FUSES 0/3", 17f, FontStyles.Bold, DeadpressPalette.AgedNewsprint, TextAlignmentOptions.Right, new Vector2(150f, 39f), new Vector2(118f, 24f));
+            _overtimeTagText = AddText(topLeft, "OvertimeTag", "OVERTIME", 17f, FontStyles.Bold, DeadpressPalette.CensorRed, TextAlignmentOptions.Right, new Vector2(150f, 11f), new Vector2(118f, 24f));
             _overtimeTagText.gameObject.SetActive(false);
 
-            _impressionsText = AddText(topLeft, "ImpressionsText", "IMP 0 / 65", 24f, FontStyles.Bold, DeadpressPalette.AgedNewsprint, TextAlignmentOptions.Left, new Vector2(0f, 6f), new Vector2(374f, 30f));
+            _impressionsText = AddText(topLeft, "ImpressionsText", "IMP 0 / 60", 22f, FontStyles.Bold, DeadpressPalette.AgedNewsprint, TextAlignmentOptions.Left, new Vector2(-58f, 10f), new Vector2(298f, 28f));
 
             RectTransform barTrack = CreatePanel(
                 "ProofProgressTrack",
                 topLeft,
                 new Vector2(0.5f, 0.5f),
                 new Vector2(0.5f, 0.5f),
-                new Vector2(0f, -15f),
-                new Vector2(374f, 14f),
+                new Vector2(0f, -16f),
+                new Vector2(414f, 14f),
                 DeadpressPalette.BunkerVoid,
                 DeadpressPalette.DarkBrass,
                 2f);
@@ -1013,13 +1167,13 @@ namespace Deadpress.Presentation
                 topLeft,
                 new Vector2(0.5f, 0.5f),
                 new Vector2(0.5f, 0.5f),
-                new Vector2(0f, -40f),
-                new Vector2(374f, 28f),
+                new Vector2(0f, -42f),
+                new Vector2(414f, 28f),
                 DeadpressPalette.BloodInk,
                 DeadpressPalette.CensorRed,
                 2f);
             _decreePillGo = decreePill.gameObject;
-            _decreePillText = AddText(decreePill, "DecreePenaltyText", "DECREE ACTIVE", 18f, FontStyles.Bold, DeadpressPalette.LampHot, TextAlignmentOptions.Center, Vector2.zero, new Vector2(362f, 24f));
+            _decreePillText = AddText(decreePill, "DecreePenaltyText", "DECREE ACTIVE", 18f, FontStyles.Bold, DeadpressPalette.LampHot, TextAlignmentOptions.Center, Vector2.zero, new Vector2(400f, 24f));
 
             // Top-Right compact status + Overdrive + Pause plate
             RectTransform topRight = CreatePanel(
@@ -1098,6 +1252,42 @@ namespace Deadpress.Presentation
             _navRightLabel.enableWordWrapping = false;
             _navRightLabel.enableAutoSizing = false;
             _navRightButton.onClick.AddListener(() => { StationTurnClicked?.Invoke(1); });
+
+            // Compact 3-slot Sundries strip flush right-aligned above bottom bar (keeps left 3D Sundries Tray clear)
+            RectTransform sundryStrip = CreatePanel(
+                "SundriesStrip",
+                _playingGroup.transform,
+                new Vector2(1f, 0f),
+                new Vector2(1f, 0f),
+                new Vector2(-16f, 108f),
+                new Vector2(414f, 34f),
+                DeadpressPalette.CharcoalIron,
+                DeadpressPalette.TarnishedBrass,
+                2f);
+            _sundryButtons = new Button[PressConstants.MaxSundrySlots];
+            _sundryFills = new Image[PressConstants.MaxSundrySlots];
+            _sundryLabels = new TextMeshProUGUI[PressConstants.MaxSundrySlots];
+            for (int i = 0; i < PressConstants.MaxSundrySlots; i++)
+            {
+                int capSlot = i;
+                float sx = -134f + i * 134f;
+                Button sb = CreateStyledButton(
+                    sundryStrip,
+                    "SundrySlotBtn_" + i,
+                    "S" + (i + 1) + ": EMPTY",
+                    15f,
+                    new Vector2(sx, 0f),
+                    new Vector2(128f, 26f),
+                    DeadpressPalette.CharcoalIron,
+                    DeadpressPalette.DarkBrass,
+                    DeadpressPalette.DarkBrass,
+                    2f,
+                    out _sundryLabels[i],
+                    out _sundryFills[i]);
+                sb.onClick.AddListener(() => { SundryClicked?.Invoke(capSlot); });
+                sb.interactable = false;
+                _sundryButtons[i] = sb;
+            }
 
             // Bottom compact chunky bar (>= 22pt labels on 1280x720, zero thin hairlines)
             RectTransform bottomBar = CreatePanel(
@@ -1300,18 +1490,32 @@ namespace Deadpress.Presentation
             AddBar(panel, "EndedRule", new Vector2(0.5f, 0.5f), new Vector2(0f, 108f), new Vector2(460f, 4f), DeadpressPalette.CensorRed);
             _endedStatsText = AddText(panel, "EndedStats", "", 24f, FontStyles.Bold, DeadpressPalette.AgedNewsprint, TextAlignmentOptions.Center, new Vector2(0f, -6f), new Vector2(580f, 200f));
 
-            Button playAgainBtn = CreateStyledButton(
+            _playAgainButton = CreateStyledButton(
                 panel,
                 "PlayAgainButton",
                 "PLAY AGAIN",
-                26f,
+                24f,
                 new Vector2(0f, -142f),
                 new Vector2(360f, 58f),
                 DeadpressPalette.DarkBrass,
                 DeadpressPalette.LampHot,
                 DeadpressPalette.TarnishedBrass,
                 4f);
-            playAgainBtn.onClick.AddListener(() => { PlayAgainClicked?.Invoke(); });
+            _playAgainButton.onClick.AddListener(() => { PlayAgainClicked?.Invoke(); });
+
+            _endlessOvertimeButton = CreateStyledButton(
+                panel,
+                "EndlessOvertimeButton",
+                "ENDLESS OVERTIME",
+                22f,
+                new Vector2(148f, -142f),
+                new Vector2(288f, 58f),
+                DeadpressPalette.CensorRed,
+                DeadpressPalette.LampHot,
+                DeadpressPalette.TungstenAmber,
+                4f);
+            _endlessOvertimeButton.onClick.AddListener(() => { EndlessOvertimeClicked?.Invoke(); });
+            _endlessOvertimeButton.gameObject.SetActive(false);
 
             _endedGroup.SetActive(false);
         }
