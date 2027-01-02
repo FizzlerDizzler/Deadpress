@@ -9,6 +9,7 @@ namespace Deadpress.Rendering
         public static float RedFlash { get; set; } = 0f;
         public static float HeatLevel { get; set; } = 0f;
         public static RenderTexture CrispUiOverlayTexture { get; set; }
+        public static RenderTexture CrispWorldTextOverlayTexture { get; set; }
         public static bool CrispUiOverlayPremultiplied { get; set; } = false;
         public static bool EffectEnabled { get; set; } = true;
 
@@ -45,6 +46,9 @@ namespace Deadpress.Rendering
             if (renderingData.cameraData.isPreviewCamera || renderingData.cameraData.isSceneViewCamera)
                 return;
 
+            if (ShouldSkipForUiOverlayTarget(ref renderingData, CrispUiOverlayTexture, CrispWorldTextOverlayTexture))
+                return;
+
             EnsureMaterial();
             if (_material == null || _pass == null)
                 return;
@@ -52,6 +56,43 @@ namespace Deadpress.Rendering
             _pass.renderPassEvent = passEvent;
             _pass.Setup(_material);
             renderer.EnqueuePass(_pass);
+        }
+
+        private static bool MatchesOverlayTarget(RenderTexture target, RenderTexture uiOverlay, RenderTexture worldTextOverlay)
+        {
+            if (target == null)
+                return false;
+            return (uiOverlay != null && ReferenceEquals(target, uiOverlay))
+                || (worldTextOverlay != null && ReferenceEquals(target, worldTextOverlay));
+        }
+
+        private static bool ShouldSkipForUiOverlayTarget(
+            ref RenderingData renderingData,
+            RenderTexture uiOverlay,
+            RenderTexture worldTextOverlay)
+        {
+            if (uiOverlay == null && worldTextOverlay == null)
+                return false;
+
+            RenderTexture dataTarget = renderingData.cameraData.targetTexture;
+            RenderTexture camTarget = renderingData.cameraData.camera != null
+                ? renderingData.cameraData.camera.targetTexture
+                : null;
+            if (MatchesOverlayTarget(dataTarget, uiOverlay, worldTextOverlay)
+                || MatchesOverlayTarget(camTarget, uiOverlay, worldTextOverlay))
+                return true;
+
+            if (renderingData.cameraData.renderType == CameraRenderType.Overlay)
+            {
+                if (renderingData.cameraData.camera == null
+                    || MatchesOverlayTarget(dataTarget, uiOverlay, worldTextOverlay))
+                    return true;
+                if (renderingData.cameraData.baseCamera != null
+                    && MatchesOverlayTarget(renderingData.cameraData.baseCamera.targetTexture, uiOverlay, worldTextOverlay))
+                    return true;
+            }
+
+            return false;
         }
 
         protected override void Dispose(bool disposing)
@@ -93,6 +134,8 @@ namespace Deadpress.Rendering
             private static readonly int VoidColorId = Shader.PropertyToID("_VoidColor");
             private static readonly int FlashColorId = Shader.PropertyToID("_FlashColor");
             private static readonly int BloodColorId = Shader.PropertyToID("_BloodColor");
+            private static readonly int WorldTextOverlayTexId = Shader.PropertyToID("_WorldTextOverlayTex");
+            private static readonly int HasWorldTextOverlayId = Shader.PropertyToID("_HasWorldTextOverlay");
             private static readonly int UiOverlayTexId = Shader.PropertyToID("_UiOverlayTex");
             private static readonly int HasUiOverlayId = Shader.PropertyToID("_HasUiOverlay");
             private static readonly int UiOverlayPremultipliedId = Shader.PropertyToID("_UiOverlayPremultiplied");
@@ -119,12 +162,12 @@ namespace Deadpress.Rendering
                     return;
 
                 RenderTexture uiOverlay = CrispUiOverlayTexture;
-                bool hasUiOverlay = uiOverlay != null && uiOverlay.IsCreated();
-                RenderTexture camTarget = renderingData.cameraData.camera != null
-                    ? renderingData.cameraData.camera.targetTexture
-                    : null;
-                if (hasUiOverlay && ReferenceEquals(camTarget, uiOverlay))
+                RenderTexture worldTextOverlay = CrispWorldTextOverlayTexture;
+                if (ShouldSkipForUiOverlayTarget(ref renderingData, uiOverlay, worldTextOverlay))
                     return;
+
+                bool hasUiOverlay = uiOverlay != null && uiOverlay.IsCreated();
+                bool hasWorldTextOverlay = worldTextOverlay != null && worldTextOverlay.IsCreated();
 
                 RTHandle source = renderingData.cameraData.renderer.cameraColorTargetHandle;
                 if (source == null)
@@ -147,6 +190,8 @@ namespace Deadpress.Rendering
                 _material.SetColor(VoidColorId, DeadpressPalette.BunkerVoid);
                 _material.SetColor(FlashColorId, DeadpressPalette.CensorRed);
                 _material.SetColor(BloodColorId, DeadpressPalette.BloodInk);
+                _material.SetTexture(WorldTextOverlayTexId, hasWorldTextOverlay ? (Texture)worldTextOverlay : Texture2D.blackTexture);
+                _material.SetFloat(HasWorldTextOverlayId, hasWorldTextOverlay ? 1f : 0f);
                 _material.SetTexture(UiOverlayTexId, hasUiOverlay ? (Texture)uiOverlay : Texture2D.blackTexture);
                 _material.SetFloat(HasUiOverlayId, hasUiOverlay ? 1f : 0f);
                 _material.SetFloat(UiOverlayPremultipliedId, CrispUiOverlayPremultiplied ? 1f : 0f);

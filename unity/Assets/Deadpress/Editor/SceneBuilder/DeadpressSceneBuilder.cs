@@ -42,7 +42,7 @@ namespace Deadpress.Editor
             }
             volume.sharedProfile = profile;
 
-            // Main Camera (excludes UI Layer 5 so CrispUiOverlayCamera composites HUD post-dither)
+            // Main Camera (excludes UI Layer 5 and World Text Layer 30 so overlay cameras composite post-dither)
             GameObject camGo = new GameObject("Main Camera");
             camGo.tag = "MainCamera";
             camGo.transform.position = LinotypeTabletopRig.DefaultCameraPosition;
@@ -55,7 +55,7 @@ namespace Deadpress.Editor
             cam.farClipPlane = 45f;
             cam.fieldOfView = 42f;
             cam.allowHDR = true;
-            cam.cullingMask = ~(1 << UiLayer);
+            cam.cullingMask = ~((1 << UiLayer) | (1 << BunkerShellHUD.CrispWorldTextLayer));
 
             UniversalAdditionalCameraData camData = camGo.AddComponent<UniversalAdditionalCameraData>();
             camData.renderPostProcessing = true;

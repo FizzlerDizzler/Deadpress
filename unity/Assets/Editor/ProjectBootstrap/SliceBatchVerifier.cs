@@ -24,6 +24,7 @@ namespace ProjectBootstrap
         private const string WindowsBuildExePath = @"C:\Users\nated\.gemini\antigravity-cli\scratch\Deadpress\unity\Builds\Windows\Deadpress.exe";
 
         private const int UiLayer = 5;
+        private const int WorldTextLayer = BunkerShellHUD.CrispWorldTextLayer;
         private const int CaptureWidth = 1280;
         private const int CaptureHeight = 720;
         private const float MinVolumePixelDelta = 0.005f;
@@ -35,6 +36,7 @@ namespace ProjectBootstrap
         {
             RenderTexture rt = null;
             RenderTexture uiOverrideRt = null;
+            RenderTexture worldTextOverrideRt = null;
             Texture2D texOn = null;
             Texture2D texOff = null;
             Texture2D texVolOff = null;
@@ -112,7 +114,7 @@ namespace ProjectBootstrap
                     Debug.Log("[SliceBatchVerifier] AUDIT OK (a): URP=" + urpAsset.name + " supportsHDR=True");
                 }
 
-                // Audit a3: Main Camera post-processing enabled & excludes Layer 5
+                // Audit a3: Main Camera post-processing enabled & excludes Layer 5 and Layer 30 when effect enabled
                 if (camData == null || !camData.renderPostProcessing)
                 {
                     Debug.LogError("[SliceBatchVerifier] AUDIT FAIL (a): Main Camera UniversalAdditionalCameraData.renderPostProcessing is false or missing.");
@@ -123,14 +125,50 @@ namespace ProjectBootstrap
                     Debug.Log("[SliceBatchVerifier] AUDIT OK (a): Main Camera renderPostProcessing=True");
                 }
 
-                if ((cam.cullingMask & (1 << UiLayer)) != 0)
+                bool effectOn = BunkerDitherRendererFeature.EffectEnabled;
+                bool excludesUi = (cam.cullingMask & (1 << UiLayer)) == 0;
+                bool excludesWorldText = (cam.cullingMask & (1 << WorldTextLayer)) == 0;
+                if (effectOn && (!excludesUi || !excludesWorldText))
                 {
-                    Debug.LogError("[SliceBatchVerifier] AUDIT FAIL (a): Main Camera cullingMask includes Layer 5 (mask=" + cam.cullingMask + ").");
+                    Debug.LogError("[SliceBatchVerifier] AUDIT FAIL (a): Main Camera cullingMask must exclude Layer 5 and Layer 30 when EffectEnabled=True (mask="
+                        + cam.cullingMask + " excludesL5=" + excludesUi + " excludesL30=" + excludesWorldText + ").");
                     ok = false;
                 }
                 else
                 {
-                    Debug.Log("[SliceBatchVerifier] AUDIT OK (a): Main Camera excludes Layer 5 (mask=" + cam.cullingMask + ").");
+                    Debug.Log("[SliceBatchVerifier] AUDIT OK (a): Main Camera cullingMask=" + cam.cullingMask
+                        + " effectEnabled=" + effectOn
+                        + " excludesL5=" + excludesUi
+                        + " excludesL30=" + excludesWorldText);
+                }
+
+                if (driver.Hud == null || driver.Hud.WorldTextCamera == null || driver.Hud.UiOverlayCamera == null)
+                {
+                    Debug.LogError("[SliceBatchVerifier] AUDIT FAIL (a): Missing WorldTextCamera or UiOverlayCamera.");
+                    ok = false;
+                }
+                else
+                {
+                    Camera wCam = driver.Hud.WorldTextCamera;
+                    Camera uCam = driver.Hud.UiOverlayCamera;
+                    UniversalAdditionalCameraData wData = wCam.GetComponent<UniversalAdditionalCameraData>();
+                    UniversalAdditionalCameraData uData = uCam.GetComponent<UniversalAdditionalCameraData>();
+                    bool worldBaseOk = wData != null && wData.renderType == CameraRenderType.Base && wCam.targetTexture != null;
+                    bool uiBaseOk = uData != null && uData.renderType == CameraRenderType.Base && uCam.targetTexture != null;
+                    bool separateRts = !ReferenceEquals(wCam.targetTexture, uCam.targetTexture);
+                    Debug.Log("[SliceBatchVerifier] AUDIT OK (a): WorldTextCamera=" + wCam.name
+                        + " rt=" + (wCam.targetTexture != null ? wCam.targetTexture.name : "null")
+                        + " renderType=" + (wData != null ? wData.renderType.ToString() : "null")
+                        + " UiOverlayCamera=" + uCam.name
+                        + " rt=" + (uCam.targetTexture != null ? uCam.targetTexture.name : "null")
+                        + " renderType=" + (uData != null ? uData.renderType.ToString() : "null")
+                        + " separateRts=" + separateRts);
+                    if (!worldBaseOk || !uiBaseOk || !separateRts)
+                    {
+                        Debug.LogError("[SliceBatchVerifier] AUDIT FAIL (a): WorldTextCamera and UiOverlayCamera must be separate CameraRenderType.Base cameras with distinct RenderTextures (worldBaseOk="
+                            + worldBaseOk + " uiBaseOk=" + uiBaseOk + " separateRts=" + separateRts + ").");
+                        ok = false;
+                    }
                 }
 
                 // Audit a4: Global Volume + 6 active overrides
@@ -248,6 +286,9 @@ namespace ProjectBootstrap
                     {
                         Debug.Log("[SliceBatchVerifier] AUDIT OK (c): Spatial overhaul counts passed.");
                     }
+
+                    // Audit c2: World-space TextMeshPro typography audit (including inactive)
+                    ok &= AuditWorldTextMeshPro(rig);
                 }
 
                 // Setup render targets (sRGB so linear URP output encodes cleanly to PNG)
@@ -262,6 +303,13 @@ namespace ProjectBootstrap
                 uiOverrideRt.useMipMap = false;
                 uiOverrideRt.autoGenerateMips = false;
                 uiOverrideRt.Create();
+
+                worldTextOverrideRt = new RenderTexture(CaptureWidth, CaptureHeight, 24, RenderTextureFormat.ARGB32);
+                worldTextOverrideRt.name = "RT_CrispWorldTextOverlay_Capture";
+                worldTextOverrideRt.filterMode = FilterMode.Bilinear;
+                worldTextOverrideRt.useMipMap = false;
+                worldTextOverrideRt.autoGenerateMips = false;
+                worldTextOverrideRt.Create();
 
                 cam.targetTexture = rt;
                 cam.aspect = CaptureWidth / (float)CaptureHeight;
@@ -278,9 +326,9 @@ namespace ProjectBootstrap
                     StepRigAtmosphere(rig, 0f, SteadyHeatAnimClock, 16);
                 }
 
-                // Capture 1: Title (overhaul_06_title.png)
-                texOn = RenderFrameWithCrispUi(driver, cam, rt, uiOverrideRt, 2);
-                string pTitle = Path.Combine(captureDir, "overhaul_06_title.png");
+                // Capture 1: Title (text_06_title.png)
+                texOn = RenderFrameWithCrispUi(driver, cam, rt, uiOverrideRt, worldTextOverrideRt, 2);
+                string pTitle = Path.Combine(captureDir, "text_06_title.png");
                 File.WriteAllBytes(pTitle, texOn.EncodeToPNG());
                 Debug.Log("[SliceBatchVerifier] SAVED " + pTitle + " (" + new FileInfo(pTitle).Length + " bytes)");
 
@@ -288,19 +336,19 @@ namespace ProjectBootstrap
                 if (volume != null) volume.enabled = false;
                 BunkerDitherRendererFeature.EffectEnabled = false;
                 if (driver.Hud != null) driver.Hud.SyncOverlayCameraMode(false);
-                texOff = RenderFrameWithCrispUi(driver, cam, rt, uiOverrideRt, 2);
+                texOff = RenderFrameWithCrispUi(driver, cam, rt, uiOverrideRt, worldTextOverrideRt, 2);
                 float combinedDelta = ComputeMeanAbsRgbDelta(texOn, texOff);
 
                 if (volume != null) volume.enabled = false;
                 BunkerDitherRendererFeature.EffectEnabled = true;
                 if (driver.Hud != null) driver.Hud.SyncOverlayCameraMode(true);
-                texVolOff = RenderFrameWithCrispUi(driver, cam, rt, uiOverrideRt, 1);
+                texVolOff = RenderFrameWithCrispUi(driver, cam, rt, uiOverrideRt, worldTextOverrideRt, 1);
                 float volumeOnlyDelta = ComputeMeanAbsRgbDelta(texOn, texVolOff);
 
                 if (volume != null) volume.enabled = true;
                 BunkerDitherRendererFeature.EffectEnabled = false;
                 if (driver.Hud != null) driver.Hud.SyncOverlayCameraMode(false);
-                texDitherOff = RenderFrameWithCrispUi(driver, cam, rt, uiOverrideRt, 1);
+                texDitherOff = RenderFrameWithCrispUi(driver, cam, rt, uiOverrideRt, worldTextOverrideRt, 1);
                 float ditherOnlyDelta = ComputeMeanAbsRgbDelta(texOn, texDitherOff);
 
                 // Restore full post stack
@@ -323,7 +371,7 @@ namespace ProjectBootstrap
                     Debug.Log("[SliceBatchVerifier] AUDIT OK (d): Combined pixel delta=" + combinedDelta.ToString("F6"));
                 }
 
-                // Capture 2: Active CenterPress (overhaul_01_center_press.png)
+                // Capture 2: Active CenterPress (text_01_center_press.png)
                 BunkerDitherRendererFeature.RedFlash = 0f;
                 BunkerDitherRendererFeature.HeatLevel = 0f;
                 driver.StartRunImmediate(3u);
@@ -338,8 +386,8 @@ namespace ProjectBootstrap
                     StepMechanicalControls(rig, 16);
                 }
 
-                texHeatCold = RenderFrameWithCrispUi(driver, cam, rt, uiOverrideRt, 2);
-                string pCenter = Path.Combine(captureDir, "overhaul_01_center_press.png");
+                texHeatCold = RenderFrameWithCrispUi(driver, cam, rt, uiOverrideRt, worldTextOverrideRt, 2);
+                string pCenter = Path.Combine(captureDir, "text_01_center_press.png");
                 File.WriteAllBytes(pCenter, texHeatCold.EncodeToPNG());
                 Debug.Log("[SliceBatchVerifier] SAVED " + pCenter + " (" + new FileInfo(pCenter).Length + " bytes)");
 
@@ -350,7 +398,7 @@ namespace ProjectBootstrap
                     rig.SetHeatLevel(HighHeatSample);
                     StepRigAtmosphere(rig, HighHeatSample, SteadyHeatAnimClock, 24);
                 }
-                texHeatHot = RenderFrameWithCrispUi(driver, cam, rt, uiOverrideRt, 1);
+                texHeatHot = RenderFrameWithCrispUi(driver, cam, rt, uiOverrideRt, worldTextOverrideRt, 1);
                 float heatDelta = ComputeMeanAbsRgbDelta(texHeatCold, texHeatHot);
                 Debug.Log("[SliceBatchVerifier] PIXEL_DELTA_HEAT=" + heatDelta.ToString("F6")
                     + " (0.00 vs " + HighHeatSample.ToString("F2") + ")");
@@ -374,7 +422,7 @@ namespace ProjectBootstrap
                     StepRigAtmosphere(rig, 0f, SteadyHeatAnimClock, 24);
                 }
 
-                // Capture 3: LeftCrucible populated live state (overhaul_02_left_crucible.png)
+                // Capture 3: LeftCrucible populated live state (text_02_left_crucible.png)
                 bool crucibleReady = SetupPopulatedCrucibleState(driver);
                 if (!crucibleReady)
                 {
@@ -390,10 +438,10 @@ namespace ProjectBootstrap
                     StepMechanicalControls(rig, 16);
                 }
                 BunkerDitherRendererFeature.HeatLevel = 0f;
-                string pCrucible = Path.Combine(captureDir, "overhaul_02_left_crucible.png");
-                CaptureSingleFrame(driver, cam, rt, uiOverrideRt, pCrucible);
+                string pCrucible = Path.Combine(captureDir, "text_02_left_crucible.png");
+                CaptureSingleFrame(driver, cam, rt, uiOverrideRt, worldTextOverrideRt, pCrucible);
 
-                // Capture 4: RightDumbwaiter live state (overhaul_03_right_dumbwaiter.png)
+                // Capture 4: RightDumbwaiter live state (text_03_right_dumbwaiter.png)
                 bool dumbwaiterReady = SetupPopulatedDumbwaiterState(driver);
                 if (!dumbwaiterReady)
                 {
@@ -408,10 +456,10 @@ namespace ProjectBootstrap
                     StepRigAtmosphere(rig, 0f, SteadyHeatAnimClock, 16);
                     StepMechanicalControls(rig, 16);
                 }
-                string pDumbwaiter = Path.Combine(captureDir, "overhaul_03_right_dumbwaiter.png");
-                CaptureSingleFrame(driver, cam, rt, uiOverrideRt, pDumbwaiter);
+                string pDumbwaiter = Path.Combine(captureDir, "text_03_right_dumbwaiter.png");
+                CaptureSingleFrame(driver, cam, rt, uiOverrideRt, worldTextOverrideRt, pDumbwaiter);
 
-                // Capture 5: Early Dispatch Plunger + High Heat 0.86f (overhaul_04_early_dispatch_heat.png)
+                // Capture 5: Early Dispatch Plunger + High Heat 0.86f (text_04_early_dispatch_heat.png)
                 bool earlyReady = SetupEarlyDispatchState(driver);
                 if (!earlyReady)
                 {
@@ -428,10 +476,10 @@ namespace ProjectBootstrap
                     StepMechanicalControls(rig, 32);
                     LogEarlyDispatchDiagnostics(rig, driver.Controller.GetSnapshot());
                 }
-                string pEarly = Path.Combine(captureDir, "overhaul_04_early_dispatch_heat.png");
-                CaptureSingleFrame(driver, cam, rt, uiOverrideRt, pEarly);
+                string pEarly = Path.Combine(captureDir, "text_04_early_dispatch_heat.png");
+                CaptureSingleFrame(driver, cam, rt, uiOverrideRt, worldTextOverrideRt, pEarly);
 
-                // Capture 6: Diegetic Guillotine Choice hovering Left finger 0 (overhaul_05_diegetic_guillotine.png)
+                // Capture 6: Diegetic Guillotine Choice hovering Left finger 0 (text_05_diegetic_guillotine.png)
                 BunkerDitherRendererFeature.RedFlash = 0f;
                 BunkerDitherRendererFeature.HeatLevel = 0f;
                 uint missSeed;
@@ -491,11 +539,12 @@ namespace ProjectBootstrap
                             ? rig.GuillotineLight.intensity.ToString("F2") : "null"));
                 }
 
-                string pGuil = Path.Combine(captureDir, "overhaul_05_diegetic_guillotine.png");
-                CaptureSingleFrame(driver, cam, rt, uiOverrideRt, pGuil);
+                string pGuil = Path.Combine(captureDir, "text_05_diegetic_guillotine.png");
+                CaptureSingleFrame(driver, cam, rt, uiOverrideRt, worldTextOverrideRt, pGuil);
 
                 cam.targetTexture = null;
                 RenderTexture.active = null;
+                BunkerDitherRendererFeature.CrispWorldTextOverlayTexture = null;
                 BunkerDitherRendererFeature.CrispUiOverlayTexture = null;
                 BunkerDitherRendererFeature.HeatLevel = 0f;
                 BunkerDitherRendererFeature.RedFlash = 0f;
@@ -516,6 +565,7 @@ namespace ProjectBootstrap
             finally
             {
                 RenderTexture.active = null;
+                BunkerDitherRendererFeature.CrispWorldTextOverlayTexture = null;
                 BunkerDitherRendererFeature.CrispUiOverlayTexture = null;
                 if (texOn != null) UnityEngine.Object.DestroyImmediate(texOn);
                 if (texOff != null) UnityEngine.Object.DestroyImmediate(texOff);
@@ -523,6 +573,11 @@ namespace ProjectBootstrap
                 if (texDitherOff != null) UnityEngine.Object.DestroyImmediate(texDitherOff);
                 if (texHeatCold != null) UnityEngine.Object.DestroyImmediate(texHeatCold);
                 if (texHeatHot != null) UnityEngine.Object.DestroyImmediate(texHeatHot);
+                if (worldTextOverrideRt != null)
+                {
+                    worldTextOverrideRt.Release();
+                    UnityEngine.Object.DestroyImmediate(worldTextOverrideRt);
+                }
                 if (uiOverrideRt != null)
                 {
                     uiOverrideRt.Release();
@@ -634,6 +689,93 @@ namespace ProjectBootstrap
             return true;
         }
 
+        private static bool AuditWorldTextMeshPro(LinotypeTabletopRig rig)
+        {
+            TextMeshPro[] labels = rig.GetComponentsInChildren<TextMeshPro>(true);
+            int total = labels != null ? labels.Length : 0;
+            int layer30Ok = 0;
+            int autoSizeOff = 0;
+            int fontScaleOk = 0;
+            float firstScale = -1f;
+            bool allSameScale = true;
+            bool ok = total > 0;
+
+            if (total == 0)
+            {
+                Debug.LogError("[SliceBatchVerifier] AUDIT FAIL (c2): Zero TextMeshPro labels found under driver.Rig.");
+            }
+            else
+            {
+                for (int i = 0; i < total; i++)
+                {
+                    TextMeshPro tmp = labels[i];
+                    if (tmp == null)
+                    {
+                        ok = false;
+                        continue;
+                    }
+
+                    if (tmp.gameObject.layer == WorldTextLayer)
+                    {
+                        layer30Ok += 1;
+                    }
+                    else
+                    {
+                        Debug.LogError("[SliceBatchVerifier] AUDIT FAIL (c2): TextMeshPro '" + tmp.gameObject.name
+                            + "' is on Layer " + tmp.gameObject.layer + ", expected " + WorldTextLayer + ".");
+                        ok = false;
+                    }
+
+                    if (!tmp.enableAutoSizing)
+                    {
+                        autoSizeOff += 1;
+                    }
+                    else
+                    {
+                        Debug.LogError("[SliceBatchVerifier] AUDIT FAIL (c2): TextMeshPro '" + tmp.gameObject.name
+                            + "' has enableAutoSizing=True.");
+                        ok = false;
+                    }
+
+                    float scale = tmp.font != null ? tmp.font.faceInfo.scale : -1f;
+                    if (firstScale < 0f && tmp.font != null)
+                    {
+                        firstScale = scale;
+                    }
+                    else if (tmp.font != null && !Mathf.Approximately(firstScale, scale))
+                    {
+                        allSameScale = false;
+                    }
+
+                    if (tmp.font != null && Mathf.Approximately(scale, 1f))
+                    {
+                        fontScaleOk += 1;
+                    }
+                    else
+                    {
+                        Debug.LogError("[SliceBatchVerifier] AUDIT FAIL (c2): TextMeshPro '" + tmp.gameObject.name
+                            + "' has invalid font or scale=" + scale.ToString("F3") + ".");
+                        ok = false;
+                    }
+                }
+            }
+
+            string scaleSummary = allSameScale && firstScale >= 0f
+                ? firstScale.ToString("F3")
+                : ("mixed(" + fontScaleOk + "/" + total + "_ok)");
+
+            Debug.Log("[SliceBatchVerifier] TMP_WORLD_COUNT=" + total
+                + " TMP_LAYER30_OK=" + layer30Ok + "/" + total
+                + " TMP_AUTOSIZE_OFF=" + autoSizeOff + "/" + total
+                + " TMP_FONT_SCALE=" + scaleSummary);
+
+            if (ok)
+            {
+                Debug.Log("[SliceBatchVerifier] AUDIT OK (c2): All world-space TextMeshPro labels passed Layer 30 / AutoSize / FontScale checks.");
+            }
+            return ok;
+        }
+
         private static void ForceHudRefresh(BunkerSceneDriver driver)
         {
             Canvas.ForceUpdateCanvases();
@@ -648,6 +790,17 @@ namespace ProjectBootstrap
                     }
                 }
             }
+            if (driver != null && driver.Rig != null)
+            {
+                TextMeshPro[] worldTexts = driver.Rig.GetComponentsInChildren<TextMeshPro>(true);
+                for (int i = 0; i < worldTexts.Length; i++)
+                {
+                    if (worldTexts[i] != null)
+                    {
+                        worldTexts[i].ForceMeshUpdate(true, true);
+                    }
+                }
+            }
             Canvas.ForceUpdateCanvases();
             if (driver != null)
             {
@@ -655,7 +808,10 @@ namespace ProjectBootstrap
             }
         }
 
-        private static void RenderCrispUiToCaptureSize(BunkerSceneDriver driver, RenderTexture uiOverrideRt)
+        private static void RenderCrispUiToCaptureSize(
+            BunkerSceneDriver driver,
+            RenderTexture uiOverrideRt,
+            RenderTexture worldTextOverrideRt)
         {
             ForceHudRefresh(driver);
             if (driver == null || driver.Hud == null || !BunkerDitherRendererFeature.EffectEnabled)
@@ -663,28 +819,57 @@ namespace ProjectBootstrap
                 return;
             }
 
+            Camera worldTextCam = driver.Hud.WorldTextCamera;
+            if (worldTextCam != null && worldTextCam.enabled && worldTextOverrideRt != null)
+            {
+                RenderTexture prevWorldTarget = worldTextCam.targetTexture;
+                if (prevWorldTarget != null && prevWorldTarget.width == CaptureWidth && prevWorldTarget.height == CaptureHeight)
+                {
+                    BunkerDitherRendererFeature.CrispWorldTextOverlayTexture = prevWorldTarget;
+                }
+                else
+                {
+                    driver.Hud.SyncWorldTextCameraPose();
+                    float prevWorldAspect = worldTextCam.aspect;
+                    worldTextCam.targetTexture = worldTextOverrideRt;
+                    worldTextCam.aspect = CaptureWidth / (float)CaptureHeight;
+                    BunkerDitherRendererFeature.CrispWorldTextOverlayTexture = worldTextOverrideRt;
+                    worldTextCam.Render();
+                    worldTextCam.targetTexture = prevWorldTarget;
+                    worldTextCam.aspect = prevWorldAspect;
+                }
+            }
+            else
+            {
+                BunkerDitherRendererFeature.CrispWorldTextOverlayTexture = null;
+            }
+
             Camera uiCam = driver.Hud.UiOverlayCamera;
-            if (uiCam == null || uiOverrideRt == null || !uiCam.enabled)
+            if (uiCam != null && uiCam.enabled && uiOverrideRt != null)
             {
-                return;
+                RenderTexture prevUiTarget = uiCam.targetTexture;
+                if (prevUiTarget != null && prevUiTarget.width == CaptureWidth && prevUiTarget.height == CaptureHeight)
+                {
+                    BunkerDitherRendererFeature.CrispUiOverlayTexture = prevUiTarget;
+                }
+                else
+                {
+                    float prevUiAspect = uiCam.aspect;
+                    uiCam.targetTexture = uiOverrideRt;
+                    uiCam.aspect = CaptureWidth / (float)CaptureHeight;
+                    BunkerDitherRendererFeature.CrispUiOverlayTexture = uiOverrideRt;
+                    Canvas.ForceUpdateCanvases();
+                    uiCam.Render();
+                    uiCam.targetTexture = prevUiTarget;
+                    uiCam.aspect = prevUiAspect;
+                }
+            }
+            else
+            {
+                BunkerDitherRendererFeature.CrispUiOverlayTexture = null;
             }
 
-            RenderTexture prevTarget = uiCam.targetTexture;
-            if (prevTarget != null && prevTarget.width == CaptureWidth && prevTarget.height == CaptureHeight)
-            {
-                BunkerDitherRendererFeature.CrispUiOverlayTexture = prevTarget;
-                BunkerDitherRendererFeature.CrispUiOverlayPremultiplied = false;
-                return;
-            }
-
-            // Re-render Layer-5 overlay cleanly at 1280x720 so aspect matches capture RT
-            uiCam.targetTexture = uiOverrideRt;
-            uiCam.aspect = CaptureWidth / (float)CaptureHeight;
-            BunkerDitherRendererFeature.CrispUiOverlayTexture = uiOverrideRt;
-            BunkerDitherRendererFeature.CrispUiOverlayPremultiplied = false;
-            Canvas.ForceUpdateCanvases();
-            uiCam.Render();
-            uiCam.targetTexture = prevTarget;
+            BunkerDitherRendererFeature.CrispUiOverlayPremultiplied = true;
         }
 
         private static void SyncGuillotineLightImmediate(LinotypeTabletopRig rig)
@@ -1042,9 +1227,10 @@ namespace ProjectBootstrap
             Camera cam,
             RenderTexture rt,
             RenderTexture uiOverrideRt,
+            RenderTexture worldTextOverrideRt,
             string outputPath)
         {
-            Texture2D tex = RenderFrameWithCrispUi(driver, cam, rt, uiOverrideRt, 2);
+            Texture2D tex = RenderFrameWithCrispUi(driver, cam, rt, uiOverrideRt, worldTextOverrideRt, 2);
             try
             {
                 File.WriteAllBytes(outputPath, tex.EncodeToPNG());
@@ -1061,15 +1247,16 @@ namespace ProjectBootstrap
             Camera cam,
             RenderTexture rt,
             RenderTexture uiOverrideRt,
+            RenderTexture worldTextOverrideRt,
             int warmupFrames)
         {
-            RenderCrispUiToCaptureSize(driver, uiOverrideRt);
+            RenderCrispUiToCaptureSize(driver, uiOverrideRt, worldTextOverrideRt);
             RenderTexture.active = rt;
             for (int i = 0; i < warmupFrames; i++)
             {
                 cam.Render();
             }
-            RenderCrispUiToCaptureSize(driver, uiOverrideRt);
+            RenderCrispUiToCaptureSize(driver, uiOverrideRt, worldTextOverrideRt);
             RenderTexture.active = rt;
             cam.Render();
             Texture2D tex = new Texture2D(CaptureWidth, CaptureHeight, TextureFormat.RGB24, false, false);

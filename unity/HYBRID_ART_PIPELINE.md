@@ -4,7 +4,7 @@
 
 1. Subterranean 1920s cast-iron print bunker bathed in harsh warm tungsten cones falling off into `#080707` void across three swivel-linked stations.
 2. Tarnished brass (`#B08D57`), pitted iron (`#262321`), and stained oak (`#2E2118`) anchor tactile mass; aged newsprint (`#E8DEC8`) carries legibility; censor red (`#C1121F`) and blood ink (`#58090F`) reserve shock.
-3. The 3D scene and 2.5D print art snap through a shared `640x360` pixel grid, 4x4 Bayer ordered dithering, and 5-bit shadow-weighted quantization, while the slim Layer-5 UI overlay camera composites razor-sharp native-resolution typography on top.
+3. The 3D scene and 2.5D print art snap through a shared `640x360` pixel grid, 4x4 Bayer ordered dithering, and 5-bit shadow-weighted quantization, while the Layer-30 perspective world-text camera and Layer-5 orthographic UI overlay camera composite razor-sharp native-resolution typography on top.
 
 ## Canonical Palette (`DeadpressPalette.cs`)
 
@@ -46,8 +46,11 @@ All gameplay decisions live directly on 3D physical hardware across three statio
 ### Stays 2D (Crisp Print Craft)
 - **Proof-sheet glyph plates (`64x64`, standard & grafted)**: crisp flat inked plates snapping into the reading window once each 3D cylinder locks.
 - **2.5D Woodcut cutout hands**: double-sided alpha-clipped lit planes casting real shadows onto the oak desk and hand-rest block.
-- **Decree order slip, Type-Die faceplates, and blood-ink decals**: high-contrast print art rendered in-world with world-space bold `TextMeshPro` tags.
-- **Native-Res Slim HUD (`BunkerShellHUD`)**: Layer-5 orthographic overlay camera composited after dither post so perimeter meters, decree pill, overdrive tag, navigation arrows, hover tooltips, and control buttons stay razor-sharp with zero pixel-snap or scanlines.
+- **Decree order slip, Type-Die faceplates, and blood-ink decals**: high-contrast print art rendered in-world with dark `CharcoalIron`/`TarnishedBrass` backing plaques (`Layer 0`) and locked-size bold `TextMeshPro` tags (`Layer 30`, `enableAutoSizing = false`).
+- **Native-Res World-Text & Slim HUD (`BunkerShellHUD`)**:
+  - `CrispWorldTextOverlayCamera` (`Layer 30`, perspective, `depth = -11`) tracks `Main Camera` pose/FOV/clip/aspect in `LateUpdate()` and `RenderCrispUiNow()`, rendering ONLY the active station's world-space `TextMeshPro` labels when `ditherEnabled && _screen == ShellScreen.Playing` (disabled on `Title`, `Paused`, `Ended`, and `GuillotineChoice` so zero cross-station or modal bleed occurs).
+  - `CrispUiOverlayCamera` (`Layer 5`, orthographic, `depth = -10`) draws the slim perimeter HUD into the shared `_uiOverlayRT` using `CameraClearFlags.Depth` when `_worldTextCamera` is active and `CameraClearFlags.SolidColor` (transparent clear) otherwise.
+  - Shared runtime TMP SDF material presets (`_worldPlaqueTmpMat`: `ID_FaceDilate = 0.08`, `ID_OutlineWidth = 0.14`, `ID_OutlineColor = BunkerVoid`, `OUTLINE_ON`; `_worldPaperInkTmpMat`: `ID_FaceDilate = 0.09`, `ID_OutlineWidth = 0.0`, no outline) batch cleanly via `fontSharedMaterial` without modifying stock font assets.
 
 ### Becomes 3D (Tactile Physical Mass & Dynamic Shadow)
 - **3-Station Wrap-Around Print Bunker shell**: expanded iron walls, structural ribs, brass conduits, pneumatic chutes, and oak workbenches lit by per-station chiaroscuro spots.
@@ -63,8 +66,9 @@ All gameplay decisions live directly on 3D physical hardware across three statio
    - `0.55..0.86`: filament flicker (`#F4C16E` dips) + pulsing under-chassis `CensorRed (#C1121F)` rim light.
 2. **Global Volume (`DeadpressGlobalVolume.asset`) & Linear HDR URP (`DeadpressURP.asset`)**:
    - ACES tonemapping, subtle bloom on filaments/molten lead/alarms, tight contrast, soft shadows.
-3. **Pixel Snap, Bayer Dither & Crisp UI Composite (`BunkerDitherRendererFeature` + `Deadpress/BunkerPost`)**:
-   - Runs at `RenderPassEvent.AfterRenderingPostProcessing` on `Main Camera` (Layer 5 excluded).
+3. **Pixel Snap, Bayer Dither & Crisp Overlay Composite (`BunkerDitherRendererFeature` + `Deadpress/BunkerPost`)**:
+   - Runs at `RenderPassEvent.AfterRenderingPostProcessing` on `Main Camera` (`Layer 5` and `Layer 30` excluded).
    - Quantizes the 3D scene to `640x360` with 4x4 Bayer ordered dithering, 5-bit shadow-weighted quantization, subtle scanlines, grain, vignette, heat-driven `BloodInk`/`CensorRed` outer tension, and `RedFlash` chop shocks.
-   - Composites `_uiOverlayRT` (rendered by Layer-5 `CrispUiOverlayCamera` with `CrispUiOverlayPremultiplied = false`) at native resolution after all dither/scanline/grain stages.
-   - Toggling `BunkerDitherRendererFeature.EffectEnabled` off for A/B checks cleanly restores Layer 5 rendering on `Main Camera` so the HUD remains visible and interactive.
+   - Composites `_uiOverlayRT` (rendered by Layer-30 `CrispWorldTextOverlayCamera` + Layer-5 `CrispUiOverlayCamera` with `CrispUiOverlayPremultiplied = true`) at native resolution after all dither/scanline/grain stages.
+   - Un-premultiplies `TMP_SDF` and `UI/Default` alpha edges before blending `uiFinal = lerp(uiGamma, uiQuantized, 0.45)` so 1px diagonal/curved SDF strokes remain smooth while staying anchored to the palette and `_RedFlash` tint.
+   - Toggling `BunkerDitherRendererFeature.EffectEnabled` off for A/B checks disables both overlay cameras and restores `Layer 5` and `Layer 30` rendering on `Main Camera` so world labels and HUD remain visible and interactive.

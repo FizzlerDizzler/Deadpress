@@ -15,6 +15,8 @@ Shader "Deadpress/BunkerPost"
         _VoidColor ("Void Color", Color) = (0.03137, 0.02745, 0.02745, 1.0)
         _FlashColor ("Flash Color", Color) = (0.75686, 0.07059, 0.12157, 1.0)
         _BloodColor ("Blood Color", Color) = (0.34510, 0.03529, 0.05882, 1.0)
+        _WorldTextOverlayTex ("World Text Overlay", 2D) = "black" {}
+        _HasWorldTextOverlay ("Has World Text Overlay", Float) = 0.0
         _UiOverlayTex ("UI Overlay", 2D) = "black" {}
         _HasUiOverlay ("Has UI Overlay", Float) = 0.0
         _UiOverlayPremultiplied ("UI Overlay Premultiplied", Float) = 0.0
@@ -45,6 +47,8 @@ Shader "Deadpress/BunkerPost"
 
             TEXTURE2D(_MainTex);
             SAMPLER(sampler_MainTex);
+            TEXTURE2D(_WorldTextOverlayTex);
+            SAMPLER(sampler_WorldTextOverlayTex);
             TEXTURE2D(_UiOverlayTex);
             SAMPLER(sampler_UiOverlayTex);
 
@@ -59,6 +63,7 @@ Shader "Deadpress/BunkerPost"
                 float _GrainStrength;
                 float _HeatLevel;
                 float _RedFlash;
+                float _HasWorldTextOverlay;
                 float _HasUiOverlay;
                 float _UiOverlayPremultiplied;
                 half4 _VoidColor;
@@ -107,6 +112,27 @@ Shader "Deadpress/BunkerPost"
                 float3 p3 = frac(float3(p.xyx) * 0.1031);
                 p3 += dot(p3, p3.yzx + 33.33);
                 return frac((p3.x + p3.y) * p3.z);
+            }
+
+            half3 BlendCrispOverlay(half3 baseCol, half4 overlaySample, half levels, half stepSize, half3 flashCol, float flashAmt, float premultiplied)
+            {
+                half alpha = saturate(overlaySample.a);
+                if (alpha <= 0.001h)
+                {
+                    return baseCol;
+                }
+
+                half3 overlayLinear = saturate(overlaySample.rgb);
+                if (premultiplied > 0.5)
+                {
+                    overlayLinear = saturate(overlayLinear / max(alpha, 0.001h));
+                }
+                half3 overlayGamma = LinearToGammaApprox(overlayLinear);
+                half3 overlayQuantized = floor(saturate(overlayGamma) * (levels - 1.0h) + 0.5h) * stepSize;
+                half3 overlayFinal = lerp(overlayGamma, overlayQuantized, 0.45h);
+                overlayFinal = lerp(overlayFinal, flashCol, (half)(flashAmt * 0.22));
+                overlayFinal = saturate(overlayFinal + flashCol * (half)(flashAmt * 0.08));
+                return lerp(baseCol, overlayFinal, alpha);
             }
 
             Varyings Vert(Attributes input)
@@ -207,24 +233,18 @@ Shader "Deadpress/BunkerPost"
                 col = lerp(col, flashCol, (half)(flashEdge * 0.78));
                 col = saturate(col + flashCol * (half)(flashAmt * 0.18));
 
+                // Crisp native-resolution world-space text overlay composite (no 640x360 snap, scanlines, grain, or dither).
+                if (_HasWorldTextOverlay > 0.5)
+                {
+                    half4 worldTextSample = SAMPLE_TEXTURE2D_LOD(_WorldTextOverlayTex, sampler_WorldTextOverlayTex, input.uv, 0.0);
+                    col = BlendCrispOverlay(col, worldTextSample, (half)levels, (half)stepSize, flashCol, flashAmt, _UiOverlayPremultiplied);
+                }
+
                 // Crisp native-resolution UI overlay composite (no 640x360 snap, scanlines, grain, or dither).
                 if (_HasUiOverlay > 0.5)
                 {
                     half4 uiSample = SAMPLE_TEXTURE2D_LOD(_UiOverlayTex, sampler_UiOverlayTex, input.uv, 0.0);
-                    half uiAlpha = saturate(uiSample.a);
-                    if (uiAlpha > 0.001h)
-                    {
-                        half3 uiLinear = saturate(uiSample.rgb);
-                        if (_UiOverlayPremultiplied > 0.5)
-                        {
-                            uiLinear = saturate(uiLinear / max(uiAlpha, 0.001h));
-                        }
-                        half3 uiGamma = LinearToGammaApprox(uiLinear);
-                        half3 uiQuantized = floor(saturate(uiGamma) * (half)(levels - 1.0) + 0.5h) * (half)stepSize;
-                        uiQuantized = lerp(uiQuantized, flashCol, (half)(flashAmt * 0.22));
-                        uiQuantized = saturate(uiQuantized + flashCol * (half)(flashAmt * 0.08));
-                        col = lerp(col, uiQuantized, uiAlpha);
-                    }
+                    col = BlendCrispOverlay(col, uiSample, (half)levels, (half)stepSize, flashCol, flashAmt, _UiOverlayPremultiplied);
                 }
 
                 return half4(GammaToLinearApprox(saturate(col)), 1.0h);

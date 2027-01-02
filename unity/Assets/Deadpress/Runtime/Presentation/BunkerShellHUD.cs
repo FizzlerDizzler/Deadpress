@@ -18,13 +18,14 @@ namespace Deadpress.Presentation
     }
 
     /// <summary>
-    /// Slim modal-free HUD rendered by a dedicated Layer-5 orthographic camera into a native-res
-    /// RenderTexture composited by BunkerDitherRendererFeature after pixel snap and dither.
-    /// Styled strictly from DeadpressPalette.
+    /// Slim modal-free HUD rendered by dedicated Layer-5 orthographic and Layer-30 perspective
+    /// Base overlay cameras into native-res RenderTextures composited by BunkerDitherRendererFeature
+    /// after pixel snap and dither. Styled strictly from DeadpressPalette.
     /// </summary>
     [DisallowMultipleComponent]
     public class BunkerShellHUD : MonoBehaviour
     {
+        public const int CrispWorldTextLayer = 30;
         private const int UiLayer = 5;
         private const float OverlayCanvasPlaneDistance = 1.0f;
         private const float FallbackCanvasPlaneDistance = 0.42f;
@@ -32,6 +33,8 @@ namespace Deadpress.Presentation
 
         private Camera _mainCamera;
         private int _mainCameraBaseMask = -1;
+        private Camera _worldTextCamera;
+        private RenderTexture _worldTextRT;
         private Camera _uiOverlayCamera;
         private RenderTexture _uiOverlayRT;
         private bool _lastDitherEnabled = true;
@@ -141,6 +144,11 @@ namespace Deadpress.Presentation
             get { return _safeArea; }
         }
 
+        public Camera WorldTextCamera
+        {
+            get { return _worldTextCamera; }
+        }
+
         public Camera UiOverlayCamera
         {
             get { return _uiOverlayCamera; }
@@ -149,6 +157,11 @@ namespace Deadpress.Presentation
         public RenderTexture UiOverlayTexture
         {
             get { return _uiOverlayRT; }
+        }
+
+        public RenderTexture WorldTextOverlayTexture
+        {
+            get { return _worldTextRT; }
         }
 
         public void BuildHud(Camera uiCamera, ProceduralNoirTextures tex)
@@ -160,7 +173,7 @@ namespace Deadpress.Presentation
             _mainCamera = uiCamera != null ? uiCamera : Camera.main;
             if (_mainCamera != null)
             {
-                _mainCameraBaseMask = _mainCamera.cullingMask | (1 << UiLayer);
+                _mainCameraBaseMask = _mainCamera.cullingMask | (1 << UiLayer) | (1 << CrispWorldTextLayer);
             }
 
             CreateUiOverlayCameraAndTarget();
@@ -253,6 +266,38 @@ namespace Deadpress.Presentation
             }
         }
 
+        private void LateUpdate()
+        {
+            if (!_built)
+            {
+                return;
+            }
+            SyncWorldTextCameraPose();
+        }
+
+        public void SyncWorldTextCameraPose()
+        {
+            if (_worldTextCamera == null)
+            {
+                return;
+            }
+            if (_mainCamera == null)
+            {
+                _mainCamera = Camera.main;
+            }
+            if (_mainCamera == null)
+            {
+                return;
+            }
+
+            _worldTextCamera.transform.position = _mainCamera.transform.position;
+            _worldTextCamera.transform.rotation = _mainCamera.transform.rotation;
+            _worldTextCamera.fieldOfView = _mainCamera.fieldOfView;
+            _worldTextCamera.nearClipPlane = _mainCamera.nearClipPlane;
+            _worldTextCamera.farClipPlane = _mainCamera.farClipPlane;
+            _worldTextCamera.aspect = _mainCamera.aspect;
+        }
+
         public void SyncOverlayCameraMode(bool ditherEnabled)
         {
             _lastDitherEnabled = ditherEnabled;
@@ -261,12 +306,33 @@ namespace Deadpress.Presentation
                 return;
             }
 
+            int overlayMask = (1 << UiLayer) | (1 << CrispWorldTextLayer);
             if (ditherEnabled && _uiOverlayCamera != null && _uiOverlayRT != null)
             {
                 EnsureOverlayTargetMatchesScreen();
+                BunkerDitherRendererFeature.CrispUiOverlayPremultiplied = true;
                 BunkerDitherRendererFeature.CrispUiOverlayTexture = _uiOverlayRT;
-                BunkerDitherRendererFeature.CrispUiOverlayPremultiplied = false;
+                _uiOverlayCamera.targetTexture = _uiOverlayRT;
                 _uiOverlayCamera.enabled = true;
+
+                if (_worldTextCamera != null && _worldTextRT != null)
+                {
+                    SyncWorldTextCameraPose();
+                    _worldTextCamera.cullingMask = 1 << CrispWorldTextLayer;
+                    _worldTextCamera.targetTexture = _worldTextRT;
+                    bool worldTextActive = _screen == ShellScreen.Playing;
+                    _worldTextCamera.enabled = worldTextActive;
+                    BunkerDitherRendererFeature.CrispWorldTextOverlayTexture = worldTextActive ? _worldTextRT : null;
+                }
+                else
+                {
+                    if (_worldTextCamera != null)
+                    {
+                        _worldTextCamera.enabled = false;
+                    }
+                    BunkerDitherRendererFeature.CrispWorldTextOverlayTexture = null;
+                }
+
                 if (_canvas != null)
                 {
                     _canvas.worldCamera = _uiOverlayCamera;
@@ -274,19 +340,24 @@ namespace Deadpress.Presentation
                 }
                 if (_mainCamera != null)
                 {
-                    _mainCamera.cullingMask = _mainCameraBaseMask & ~(1 << UiLayer);
+                    _mainCamera.cullingMask = _mainCameraBaseMask & ~overlayMask;
                 }
             }
             else
             {
                 BunkerDitherRendererFeature.CrispUiOverlayTexture = null;
+                BunkerDitherRendererFeature.CrispWorldTextOverlayTexture = null;
+                if (_worldTextCamera != null)
+                {
+                    _worldTextCamera.enabled = false;
+                }
                 if (_uiOverlayCamera != null)
                 {
                     _uiOverlayCamera.enabled = false;
                 }
                 if (_mainCamera != null)
                 {
-                    _mainCamera.cullingMask = _mainCameraBaseMask | (1 << UiLayer);
+                    _mainCamera.cullingMask = _mainCameraBaseMask | overlayMask;
                     if (_canvas != null)
                     {
                         _canvas.worldCamera = _mainCamera;
@@ -304,13 +375,27 @@ namespace Deadpress.Presentation
             }
 
             EnsureOverlayTargetMatchesScreen();
+            SyncWorldTextCameraPose();
             Canvas.ForceUpdateCanvases();
 
-            if (_uiOverlayCamera != null && _uiOverlayRT != null && _uiOverlayCamera.enabled)
+            bool ditherEnabled = BunkerDitherRendererFeature.EffectEnabled;
+            if (ditherEnabled)
             {
-                BunkerDitherRendererFeature.CrispUiOverlayTexture = _uiOverlayRT;
-                BunkerDitherRendererFeature.CrispUiOverlayPremultiplied = false;
-                _uiOverlayCamera.Render();
+                BunkerDitherRendererFeature.CrispUiOverlayPremultiplied = true;
+                bool worldTextActive = _worldTextCamera != null && _worldTextRT != null && _worldTextCamera.enabled;
+                BunkerDitherRendererFeature.CrispWorldTextOverlayTexture = worldTextActive ? _worldTextRT : null;
+                BunkerDitherRendererFeature.CrispUiOverlayTexture = (_uiOverlayCamera != null && _uiOverlayRT != null) ? _uiOverlayRT : null;
+
+                if (worldTextActive)
+                {
+                    _worldTextCamera.targetTexture = _worldTextRT;
+                    _worldTextCamera.Render();
+                }
+                if (_uiOverlayCamera != null && _uiOverlayRT != null && _uiOverlayCamera.enabled)
+                {
+                    _uiOverlayCamera.targetTexture = _uiOverlayRT;
+                    _uiOverlayCamera.Render();
+                }
             }
         }
 
@@ -369,6 +454,13 @@ namespace Deadpress.Presentation
                     _endedCanvasGroup.alpha = 0f;
                     _endedGroup.SetActive(false);
                 }
+            }
+
+            if (_worldTextCamera != null)
+            {
+                bool worldTextActive = _lastDitherEnabled && _screen == ShellScreen.Playing && _worldTextRT != null;
+                _worldTextCamera.enabled = worldTextActive;
+                BunkerDitherRendererFeature.CrispWorldTextOverlayTexture = worldTextActive ? _worldTextRT : null;
             }
 
             UpdateStationNavButtons();
@@ -684,16 +776,43 @@ namespace Deadpress.Presentation
             return snap.LastStatusMessage;
         }
 
+        private static RenderTexture CreateOverlayRenderTexture(string name, int w, int h)
+        {
+            RenderTexture rt = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32);
+            rt.name = name;
+            rt.filterMode = FilterMode.Bilinear;
+            rt.useMipMap = false;
+            rt.autoGenerateMips = false;
+            rt.Create();
+            return rt;
+        }
+
         private void CreateUiOverlayCameraAndTarget()
         {
             int w = Mathf.Max(64, Screen.width);
             int h = Mathf.Max(64, Screen.height);
-            _uiOverlayRT = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32);
-            _uiOverlayRT.name = "RT_CrispUiOverlay";
-            _uiOverlayRT.filterMode = FilterMode.Bilinear;
-            _uiOverlayRT.useMipMap = false;
-            _uiOverlayRT.autoGenerateMips = false;
-            _uiOverlayRT.Create();
+            _worldTextRT = CreateOverlayRenderTexture("RT_CrispWorldTextOverlay", w, h);
+            _uiOverlayRT = CreateOverlayRenderTexture("RT_CrispUiOverlay", w, h);
+
+            GameObject worldTextCamGo = new GameObject("CrispWorldTextOverlayCamera");
+            worldTextCamGo.layer = CrispWorldTextLayer;
+            worldTextCamGo.transform.SetParent(transform, false);
+
+            _worldTextCamera = worldTextCamGo.AddComponent<Camera>();
+            _worldTextCamera.orthographic = false;
+            _worldTextCamera.cullingMask = 1 << CrispWorldTextLayer;
+            _worldTextCamera.clearFlags = CameraClearFlags.SolidColor;
+            _worldTextCamera.backgroundColor = new Color(0f, 0f, 0f, 0f);
+            _worldTextCamera.allowHDR = false;
+            _worldTextCamera.depth = -11f;
+            _worldTextCamera.targetTexture = _worldTextRT;
+            _worldTextCamera.enabled = false;
+
+            UniversalAdditionalCameraData worldTextData = worldTextCamGo.AddComponent<UniversalAdditionalCameraData>();
+            worldTextData.renderType = CameraRenderType.Base;
+            worldTextData.renderPostProcessing = false;
+            worldTextData.renderShadows = false;
+            SyncWorldTextCameraPose();
 
             GameObject camGo = new GameObject("CrispUiOverlayCamera");
             camGo.layer = UiLayer;
@@ -712,44 +831,65 @@ namespace Deadpress.Presentation
             _uiOverlayCamera.allowHDR = false;
             _uiOverlayCamera.depth = -10f;
             _uiOverlayCamera.targetTexture = _uiOverlayRT;
+            _uiOverlayCamera.enabled = false;
 
             UniversalAdditionalCameraData data = camGo.AddComponent<UniversalAdditionalCameraData>();
+            data.renderType = CameraRenderType.Base;
             data.renderPostProcessing = false;
             data.renderShadows = false;
         }
 
+        private static bool EnsureSingleOverlayTarget(
+            ref RenderTexture rt,
+            string name,
+            Camera cam,
+            int w,
+            int h)
+        {
+            if (rt != null && rt.width == w && rt.height == h && rt.IsCreated())
+            {
+                if (cam != null)
+                {
+                    cam.targetTexture = rt;
+                }
+                return false;
+            }
+
+            if (cam != null)
+            {
+                cam.targetTexture = null;
+            }
+            if (rt != null)
+            {
+                rt.Release();
+                SafeDestroy(rt);
+            }
+
+            rt = CreateOverlayRenderTexture(name, w, h);
+            if (cam != null)
+            {
+                cam.targetTexture = rt;
+            }
+            return true;
+        }
+
         private void EnsureOverlayTargetMatchesScreen()
         {
-            if (_uiOverlayCamera == null)
+            if (_worldTextCamera == null && _uiOverlayCamera == null)
             {
                 return;
             }
             int w = Mathf.Max(64, Screen.width);
             int h = Mathf.Max(64, Screen.height);
-            if (_uiOverlayRT != null && _uiOverlayRT.width == w && _uiOverlayRT.height == h && _uiOverlayRT.IsCreated())
-            {
-                return;
-            }
+            bool recreatedWorld = EnsureSingleOverlayTarget(ref _worldTextRT, "RT_CrispWorldTextOverlay", _worldTextCamera, w, h);
+            bool recreatedUi = EnsureSingleOverlayTarget(ref _uiOverlayRT, "RT_CrispUiOverlay", _uiOverlayCamera, w, h);
 
-            if (_uiOverlayRT != null)
+            if ((recreatedWorld || recreatedUi) && BunkerDitherRendererFeature.EffectEnabled)
             {
-                _uiOverlayCamera.targetTexture = null;
-                _uiOverlayRT.Release();
-                SafeDestroy(_uiOverlayRT);
-            }
-
-            _uiOverlayRT = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32);
-            _uiOverlayRT.name = "RT_CrispUiOverlay";
-            _uiOverlayRT.filterMode = FilterMode.Bilinear;
-            _uiOverlayRT.useMipMap = false;
-            _uiOverlayRT.autoGenerateMips = false;
-            _uiOverlayRT.Create();
-            _uiOverlayCamera.targetTexture = _uiOverlayRT;
-
-            if (BunkerDitherRendererFeature.EffectEnabled)
-            {
+                BunkerDitherRendererFeature.CrispUiOverlayPremultiplied = true;
                 BunkerDitherRendererFeature.CrispUiOverlayTexture = _uiOverlayRT;
-                BunkerDitherRendererFeature.CrispUiOverlayPremultiplied = false;
+                BunkerDitherRendererFeature.CrispWorldTextOverlayTexture =
+                    (_worldTextCamera != null && _worldTextCamera.enabled) ? _worldTextRT : null;
             }
         }
 
@@ -780,7 +920,7 @@ namespace Deadpress.Presentation
                 new Vector2(0.5f, 0f),
                 new Vector2(0.5f, 0f),
                 new Vector2(0f, 18f),
-                new Vector2(960f, 122f),
+                new Vector2(1060f, 122f),
                 DeadpressPalette.CharcoalIron,
                 DeadpressPalette.TarnishedBrass,
                 4f);
@@ -821,14 +961,14 @@ namespace Deadpress.Presentation
                 DeadpressPalette.AgedNewsprint,
                 TextAlignmentOptions.Center,
                 new Vector2(0f, -34f),
-                new Vector2(920f, 30f));
+                new Vector2(1020f, 30f));
         }
 
         private void BuildPlayingHud(RectTransform parent)
         {
             _playingGroup = CreateStretchPanel("PlayingOverlay", parent, new Color(0f, 0f, 0f, 0f), false);
 
-            // Top-Left compact status plate (opaque for crisp palette parity under CrispUiOverlayPremultiplied=false)
+            // Top-Left compact status plate (opaque for crisp palette parity under CrispUiOverlayPremultiplied=true)
             RectTransform topLeft = CreatePanel(
                 "TopLeftStatus",
                 _playingGroup.transform,
@@ -840,18 +980,18 @@ namespace Deadpress.Presentation
                 DeadpressPalette.TarnishedBrass,
                 4f);
 
-            _editionCycleText = AddText(topLeft, "EditionCycleText", "ED 1/3  CYC 1", 22f, FontStyles.Bold, DeadpressPalette.LampHot, TextAlignmentOptions.Left, new Vector2(-58f, 34f), new Vector2(256f, 28f));
-            _overtimeTagText = AddText(topLeft, "OvertimeTag", "OVERTIME", 20f, FontStyles.Bold, DeadpressPalette.CensorRed, TextAlignmentOptions.Right, new Vector2(126f, 34f), new Vector2(120f, 28f));
+            _editionCycleText = AddText(topLeft, "EditionCycleText", "ED 1/3  CYC 1", 24f, FontStyles.Bold, DeadpressPalette.LampHot, TextAlignmentOptions.Left, new Vector2(-58f, 35f), new Vector2(256f, 30f));
+            _overtimeTagText = AddText(topLeft, "OvertimeTag", "OVERTIME", 20f, FontStyles.Bold, DeadpressPalette.CensorRed, TextAlignmentOptions.Right, new Vector2(126f, 35f), new Vector2(120f, 28f));
             _overtimeTagText.gameObject.SetActive(false);
 
-            _impressionsText = AddText(topLeft, "ImpressionsText", "IMP 0 / 65", 22f, FontStyles.Bold, DeadpressPalette.AgedNewsprint, TextAlignmentOptions.Left, new Vector2(0f, 6f), new Vector2(374f, 26f));
+            _impressionsText = AddText(topLeft, "ImpressionsText", "IMP 0 / 65", 24f, FontStyles.Bold, DeadpressPalette.AgedNewsprint, TextAlignmentOptions.Left, new Vector2(0f, 6f), new Vector2(374f, 30f));
 
             RectTransform barTrack = CreatePanel(
                 "ProofProgressTrack",
                 topLeft,
                 new Vector2(0.5f, 0.5f),
                 new Vector2(0.5f, 0.5f),
-                new Vector2(0f, -14f),
+                new Vector2(0f, -15f),
                 new Vector2(374f, 14f),
                 DeadpressPalette.BunkerVoid,
                 DeadpressPalette.DarkBrass,
@@ -873,7 +1013,7 @@ namespace Deadpress.Presentation
                 topLeft,
                 new Vector2(0.5f, 0.5f),
                 new Vector2(0.5f, 0.5f),
-                new Vector2(0f, -39f),
+                new Vector2(0f, -40f),
                 new Vector2(374f, 28f),
                 DeadpressPalette.BloodInk,
                 DeadpressPalette.CensorRed,
@@ -893,15 +1033,15 @@ namespace Deadpress.Presentation
                 DeadpressPalette.TarnishedBrass,
                 4f);
 
-            _pullsAndMultText = AddText(topRight, "PullsMultText", "PULLS 6/6  BI x1.00", 22f, FontStyles.Bold, DeadpressPalette.LampHot, TextAlignmentOptions.Left, new Vector2(-62f, 34f), new Vector2(324f, 28f));
-            _jamAndStampsText = AddText(topRight, "JamStampsText", "JAM 0%   STAMPS 0", 22f, FontStyles.Bold, DeadpressPalette.AgedNewsprint, TextAlignmentOptions.Left, new Vector2(-62f, 2f), new Vector2(324f, 28f));
-            _handsSummaryText = AddText(topRight, "HandsSummaryText", "L:5  R:5  HOLD:2", 20f, FontStyles.Bold, DeadpressPalette.AgedNewsprint, TextAlignmentOptions.Left, new Vector2(-112f, -34f), new Vector2(224f, 28f));
+            _pullsAndMultText = AddText(topRight, "PullsMultText", "PULLS 6/6  BI x1.00", 24f, FontStyles.Bold, DeadpressPalette.LampHot, TextAlignmentOptions.Left, new Vector2(-62f, 35f), new Vector2(324f, 30f));
+            _jamAndStampsText = AddText(topRight, "JamStampsText", "JAM 0%   STAMPS 0", 24f, FontStyles.Bold, DeadpressPalette.AgedNewsprint, TextAlignmentOptions.Left, new Vector2(-62f, 2f), new Vector2(324f, 30f));
+            _handsSummaryText = AddText(topRight, "HandsSummaryText", "L:5  R:5  HOLD:2", 22f, FontStyles.Bold, DeadpressPalette.AgedNewsprint, TextAlignmentOptions.Left, new Vector2(-112f, -34f), new Vector2(224f, 30f));
 
             Button pauseBtn = CreateStyledButton(
                 topRight,
                 "PauseButton",
                 "PAUSE",
-                20f,
+                22f,
                 new Vector2(170f, 30f),
                 new Vector2(110f, 42f),
                 DeadpressPalette.PittedIron,
@@ -929,7 +1069,7 @@ namespace Deadpress.Presentation
                 _playingGroup.transform,
                 "NavLeftButton",
                 "< CRUCIBLE [Q]",
-                17f,
+                16f,
                 new Vector2(0f, 0.5f),
                 new Vector2(8f, -58f),
                 new Vector2(178f, 46f),
@@ -939,16 +1079,14 @@ namespace Deadpress.Presentation
                 3f,
                 out _navLeftLabel);
             _navLeftLabel.enableWordWrapping = false;
-            _navLeftLabel.enableAutoSizing = true;
-            _navLeftLabel.fontSizeMin = 13f;
-            _navLeftLabel.fontSizeMax = 17f;
+            _navLeftLabel.enableAutoSizing = false;
             _navLeftButton.onClick.AddListener(() => { StationTurnClicked?.Invoke(-1); });
 
             _navRightButton = CreateAnchoredButton(
                 _playingGroup.transform,
                 "NavRightButton",
                 "DUMBWAITER [E] >",
-                17f,
+                16f,
                 new Vector2(1f, 0.5f),
                 new Vector2(-8f, -58f),
                 new Vector2(184f, 46f),
@@ -958,9 +1096,7 @@ namespace Deadpress.Presentation
                 3f,
                 out _navRightLabel);
             _navRightLabel.enableWordWrapping = false;
-            _navRightLabel.enableAutoSizing = true;
-            _navRightLabel.fontSizeMin = 13f;
-            _navRightLabel.fontSizeMax = 17f;
+            _navRightLabel.enableAutoSizing = false;
             _navRightButton.onClick.AddListener(() => { StationTurnClicked?.Invoke(1); });
 
             // Bottom compact chunky bar (>= 22pt labels on 1280x720, zero thin hairlines)
@@ -1010,7 +1146,7 @@ namespace Deadpress.Presentation
                     bottomBar,
                     "ClampBtn_" + col,
                     "C" + (col + 1) + " [" + (col + 1) + "]",
-                    22f,
+                    24f,
                     new Vector2(xPos, -21f),
                     new Vector2(126f, 46f),
                     DeadpressPalette.PittedIron,
@@ -1292,6 +1428,8 @@ namespace Deadpress.Presentation
             tmp.text = content;
             tmp.fontSize = fontSize;
             tmp.fontStyle = style;
+            tmp.characterSpacing = 1.5f;
+            tmp.enableAutoSizing = false;
             tmp.color = color;
             tmp.alignment = align;
             tmp.enableWordWrapping = true;
@@ -1554,6 +1692,7 @@ namespace Deadpress.Presentation
         private void TeardownHud()
         {
             BunkerDitherRendererFeature.CrispUiOverlayTexture = null;
+            BunkerDitherRendererFeature.CrispWorldTextOverlayTexture = null;
 
             if (_mainCamera != null && _mainCameraBaseMask != -1)
             {
@@ -1565,11 +1704,23 @@ namespace Deadpress.Presentation
                 SafeDestroy(_canvas.gameObject);
                 _canvas = null;
             }
+            if (_worldTextCamera != null)
+            {
+                _worldTextCamera.targetTexture = null;
+                SafeDestroy(_worldTextCamera.gameObject);
+                _worldTextCamera = null;
+            }
             if (_uiOverlayCamera != null)
             {
                 _uiOverlayCamera.targetTexture = null;
                 SafeDestroy(_uiOverlayCamera.gameObject);
                 _uiOverlayCamera = null;
+            }
+            if (_worldTextRT != null)
+            {
+                _worldTextRT.Release();
+                SafeDestroy(_worldTextRT);
+                _worldTextRT = null;
             }
             if (_uiOverlayRT != null)
             {
