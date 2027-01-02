@@ -2,9 +2,9 @@
 
 ## 3-Line Art Bible
 
-1. Subterranean 1920s cast-iron print bunker bathed in one harsh overhead tungsten cone falling off into `#080707` void.
+1. Subterranean 1920s cast-iron print bunker bathed in harsh warm tungsten cones falling off into `#080707` void across three swivel-linked stations.
 2. Tarnished brass (`#B08D57`), pitted iron (`#262321`), and stained oak (`#2E2118`) anchor tactile mass; aged newsprint (`#E8DEC8`) carries legibility; censor red (`#C1121F`) and blood ink (`#58090F`) reserve shock.
-3. Every frame snaps through a shared `640x360` pixel grid, 4x4 Bayer ordered dithering, and 5-bit shadow-weighted quantization so 3D hardware and 2D print art fuse into one cohesive plate.
+3. The 3D scene and 2.5D print art snap through a shared `640x360` pixel grid, 4x4 Bayer ordered dithering, and 5-bit shadow-weighted quantization, while the slim Layer-5 UI overlay camera composites razor-sharp native-resolution typography on top.
 
 ## Canonical Palette (`DeadpressPalette.cs`)
 
@@ -13,42 +13,58 @@
 | `BunkerVoid` | `#080707` | Deep unlit bunker void, vignette target, Bayer shadow stipple floor |
 | `CharcoalIron` | `#161618` | Heavy cast-iron chassis, shadows, recessed wall paneling |
 | `PittedIron` | `#262321` | Mid-tone iron plates, rivets, housing edges |
-| `TarnishedBrass` | `#B08D57` | Reel rims, guillotine frame, pipe fittings, dial bezels |
+| `TarnishedBrass` | `#B08D57` | Reel rims, guillotine frame, edge trims, rivets, die sockets, dials |
 | `DarkBrass` | `#5D492C` | Recessed brass grooves, shadow-side metal, worn levers |
-| `TungstenAmber` | `#E09F3E` | Primary overhead bulb key light, crucible glow, warm rims |
+| `TungstenAmber` | `#E09F3E` | Primary overhead bulb key lights, crucible glow, warm rims |
 | `LampHot` | `#F4C16E` | Bulb filament core, high-priority specular highlights |
-| `AgedNewsprint` | `#E8DEC8` | Proof sheets, ticker-tape strips, primary readable typography |
-| `CensorRed` | `#C1121F` | Redacted bars, guillotine danger cues, chop flash |
-| `BloodInk` | `#58090F` | Deep ink trough spills, severed-digit accents, secondary danger |
-| `StainedOak` | `#2E2118` | Workbench plank top, cabinet trim, grip surfaces |
+| `AgedNewsprint` | `#E8DEC8` | Proof plates, lower proof tray sheet, Decree order slip, primary typography |
+| `CensorRed` | `#C1121F` | Redacted bars, guillotine hover danger, heat rim pulse, chop flash |
+| `BloodInk` | `#58090F` | Deep ink trough spills, blood-ink splatter decals, secondary danger |
+| `StainedOak` | `#2E2118` | Workbench plank tops, hand-rest block, cabinet trim, grip surfaces |
+
+## 3-Station Spatial Bunker
+
+All gameplay decisions live directly on 3D physical hardware across three stations linked by an `Ease.OutCubic` damped swivel camera (`Q`/`A`/`LeftArrow` left, `E`/`D`/`RightArrow` right, or edge arrows). Zero flat 2D CycleSelect, Guillotine, or EditionCleared modals interrupt the scene.
+
+1. **Left Station (`LeftCrucible`, Wall 2 -- Molten Crucible & Die Rack)**
+   - Camera: `(-3.60, 1.96, -2.55)` looking at `(-5.20, 0.98, 0.45)`.
+   - Dedicated warm crucible key/point lighting revealing the molten lead cauldron, slanted oak **Die Rack** (up to 6 `UnassignedDie` brass slugs using `GetTypeDieFaceplateMaterial`), **5 Brass Drum Grafting Sockets** (`DRUM I..V`), **3 Physical Prosthetic Molds** (`BRASS THIMBLE`, `IRON SPLINT`, `BLOOD NIB`), and **10 Clickable Stump Anvil Targets** (`L1..L5` / `R1..R5`).
+2. **Center Station (`CenterPress`, Wall 1 -- Linotype Press & Guillotine Hand-Rest)**
+   - Camera: `(0, 1.94, -3.90)` looking at `(0, 1.00, 0.30)`.
+   - Cast-iron chassis accented with `TarnishedBrass` silhouette edge trims, corner rivets, and a bright `AgedNewsprint` lower proof catch-sheet.
+   - 5 spinning 12-slot brass drums plus **5x3 flat crisp 2D Proof-Sheet Glyph Plates** (`GetProofPlateMaterial(key, hasGraftedDie)`): plates retract while a column spins and snap forward with `Ease.OutBack` stamp punch on detent stop, displaying `TarnishedBrass` corner pips when a Type-Die is active on that cell.
+   - Physical **6-Notch (`FULL PRESS`) vs 4-Notch (`SHORT EDITION`) Brass Gear Lever** on the left chassis apron (adjusted for `ShortShiftMandate`); throw-arm lever locks the mode and pulls immediately during `CycleSelect`.
+   - Physical **Early Dispatch Plunger** on the front-right apron: depressed when unavailable, pops up with glowing `TungstenAmber`/`LampHot` rim light and `DISPATCH +N ST` nameplate when `CanLockInEarly` is true (`Enter`/`L` or 3D click).
+   - **2.5D Shadow-Casting Woodcut Hands**: double-sided alpha-clipped URP Lit cutouts (`ShadowCastingMode.On`, `receiveShadows = true`) swapping live between intact finger, bandaged stub, brass thimble, iron knuckle splint, and blood nib.
+   - **Diegetic 3D Guillotine Sequence**: on `GuillotineChoice`, camera locks smoothly to `(-0.78, 1.48, -1.65)` looking at `(-0.32, 0.35, 0.25)`, the `TarnishedBrass` guillotine frame glides onto the center-left oak hand-rest, both hands slide flat underneath with 10 individual `GuillotineFinger` colliders enabled, hover turns the digit `CensorRed` and ratchets the blade upward, and chop triggers blade drop, camera shake, `RedFlash`, stub swap, and a persistent `BloodInkStainDecalMaterial` splatter quad.
+3. **Right Station (`RightDumbwaiter`, Wall 3 -- Pneumatic Dumbwaiter & Decree Board)**
+   - Camera: `(3.60, 1.96, -2.55)` looking at `(5.20, 1.02, 0.45)`.
+   - Dedicated warm requisition spotlight revealing the tilted pinned `AgedNewsprint` **Censor Decree Order Slip** (`DecreeOrderSlipMaterial` + live Decree title, penalty tag, and summary), brass pneumatic tube chute, **5 Brass Stamp Canisters/Valves** (`PressureRing`, `InkRail`, `BrassClamp`, `ExtraPulls`, `BypassFuse`), **3 Rolled Type-Die Brass Slugs** (`GetTypeDieFaceplateMaterial`), and the **Next Edition Dispatch Bell/Lever**.
 
 ## 2D vs. 3D Split
 
 ### Stays 2D (Crisp Print Craft)
-- **Proof-sheet glyphs and redacted bars**: High-contrast inked artwork mapped onto reel cylinder faces or crisp pixel-locked UI cards so 5x3 pattern reads remain instant at `640x360`.
-- **Ticker-tape copy, Edition quotas, and Die labels**: TextMeshPro and crisp 2D plates anchored in world/screen-space camera canvases.
-- **Pneumatic Dispatch route diagrams and ink decals**: Flat print schematics, stains, and stamped icons rendered in newsprint and blood ink.
-- **Hand silhouette accents / severed digit tray icons** (optional hybrid overlay): 2D cutouts or sprites where frame-accurate readability matters.
+- **Proof-sheet glyph plates (`64x64`, standard & grafted)**: crisp flat inked plates snapping into the reading window once each 3D cylinder locks.
+- **2.5D Woodcut cutout hands**: double-sided alpha-clipped lit planes casting real shadows onto the oak desk and hand-rest block.
+- **Decree order slip, Type-Die faceplates, and blood-ink decals**: high-contrast print art rendered in-world with world-space bold `TextMeshPro` tags.
+- **Native-Res Slim HUD (`BunkerShellHUD`)**: Layer-5 orthographic overlay camera composited after dither post so perimeter meters, decree pill, overdrive tag, navigation arrows, hover tooltips, and control buttons stay razor-sharp with zero pixel-snap or scanlines.
 
 ### Becomes 3D (Tactile Physical Mass & Dynamic Shadow)
-- **The 4-Wall Print Bunker shell**: Claustrophobic concrete/iron enclosure, pipes, overhead tungsten shade, and swivel camera pivot at room center.
-- **Linotype Press cabinet & 5 vertical reel-cylinders**: Physical spinning drums casting real soft shadows across the proof tray and hand-rest.
-- **Cast-iron Impression Lever & Guillotine Hand-Rest clamp**: Articulated pivots with physical inertia, recoil, and shadow sweeps across the oak bench.
-- **Lead Crucible, Die Rack, Pneumatic Tubes, and Breaker Panel**: Spatial stations anchored to Walls 2-4 lit locally by amber/red practical lights.
+- **3-Station Wrap-Around Print Bunker shell**: expanded iron walls, structural ribs, brass conduits, pneumatic chutes, and oak workbenches lit by per-station chiaroscuro spots.
+- **Linotype Press cabinet, 5 vertical 12-slot cylinders, gear lever, clamps, throw arm, and early dispatch plunger**: articulated pivots casting dynamic shadows across the tray.
+- **Sliding Guillotine Hand-Rest frame, angled steel blade, Molten Lead Crucible, Die Rack, Prosthetic Molds, Stump Anvil, and Pneumatic Stamp Canisters**.
 
-## How the Post-Stack Unifies 2D and 3D
+## Heat-Driven Tungsten Lighting & Unified Post-Stack
 
-1. **Linear Color + HDR Lighting (`DeadpressURP.asset`)**:
-   - `supportsHDR = true`, `msaaSampleCount = 1`, `renderScale = 1.0`, `shadowDistance = 14m`, soft shadows enabled.
-   - Single strong tungsten key spotlight plus subtle fill/rim practicals carve depth across both 3D geometry and 2D world-space sprites/proof sheets.
-2. **Global Volume (`DeadpressGlobalVolume.asset`)**:
-   - `ACES` tonemapping preserves bright tungsten filaments without clipping aged newsprint.
-   - `Bloom` (`threshold 0.92`, `intensity 0.42`, `scatter 0.68`) halos only hot bulbs, crucible melt, and censor-red alarms.
-   - `ColorAdjustments` (`postExposure +0.08`, `contrast +24`, `saturation -10`) tightens the print-plate chiaroscuro.
-   - `Vignette` (`intensity 0.46`, `smoothness 0.34`, color `#080707`), `FilmGrain` (`Medium3`, `intensity 0.34`, `response 0.8`), and subtle `ChromaticAberration` (`intensity 0.05`) add analog plate texture.
-3. **Unified Pixel Snap & Bayer Dither (`BunkerDitherRendererFeature` + `Deadpress/BunkerPost`)**:
-   - Runs at `RenderPassEvent.AfterRenderingPostProcessing` via URP 14 `cameraColorTargetHandle` and temporary RT blit (no RenderGraph APIs).
-   - Quantizes UVs to `_VirtualRes` (`640x360` default) so 3D edges, shadows, bloom halos, and 2D sprites share one identical pixel lattice.
-   - Applies a 4x4 Bayer ordered dither matrix coupled with shadow-weighted 5-bit quantization so tungsten gradients stipple cleanly into `#080707`.
-   - Layers horizontal halftone/scanline modulation (`_ScanlineStrength`), an elliptical edge vignette (`_VignetteStrength`), high-frequency film grain (`_GrainStrength`), and `_RedFlash` (`0..1`) driven by `BunkerDitherRendererFeature.RedFlash` for Guillotine chop shocks.
-   - Exposes `BunkerDitherRendererFeature.EffectEnabled` for clean A/B Volume/post comparison checks, and assigns `postShader` directly on the renderer feature asset so player builds never strip `Deadpress/BunkerPost`.
+1. **Heat-Driven Atmosphere (`effectiveHeat01 = clamp01(CurrentJamChance)`, `0` on `Title`)**:
+   - Drives `BunkerDitherRendererFeature.HeatLevel` and `ProceduralBunkerAudio.SetConduitHeatHum(effectiveHeat01)`.
+   - `0.00..0.18`: calm steady `#E09F3E` tungsten cone.
+   - `0.34..0.55`: damped overhead lamp-shade swing on pulls + heightened molten crucible ember glow.
+   - `0.55..0.86`: filament flicker (`#F4C16E` dips) + pulsing under-chassis `CensorRed (#C1121F)` rim light.
+2. **Global Volume (`DeadpressGlobalVolume.asset`) & Linear HDR URP (`DeadpressURP.asset`)**:
+   - ACES tonemapping, subtle bloom on filaments/molten lead/alarms, tight contrast, soft shadows.
+3. **Pixel Snap, Bayer Dither & Crisp UI Composite (`BunkerDitherRendererFeature` + `Deadpress/BunkerPost`)**:
+   - Runs at `RenderPassEvent.AfterRenderingPostProcessing` on `Main Camera` (Layer 5 excluded).
+   - Quantizes the 3D scene to `640x360` with 4x4 Bayer ordered dithering, 5-bit shadow-weighted quantization, subtle scanlines, grain, vignette, heat-driven `BloodInk`/`CensorRed` outer tension, and `RedFlash` chop shocks.
+   - Composites `_uiOverlayRT` (rendered by Layer-5 `CrispUiOverlayCamera` with `CrispUiOverlayPremultiplied = false`) at native resolution after all dither/scanline/grain stages.
+   - Toggling `BunkerDitherRendererFeature.EffectEnabled` off for A/B checks cleanly restores Layer 5 rendering on `Main Camera` so the HUD remains visible and interactive.

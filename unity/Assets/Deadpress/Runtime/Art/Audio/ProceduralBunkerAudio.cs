@@ -15,6 +15,10 @@ namespace Deadpress.ArtAudio
         private const float MaxAmplitude = 0.92f;
         private const int SfxPoolSize = 8;
         private const float TwoPi = Mathf.PI * 2f;
+        private const float ConduitHumStartHeat = 0.55f;
+        private const float ConduitHumFullHeat = 0.86f;
+        private const float ConduitHumMaxGain = 0.58f;
+        private const float ConduitHumFadeSpeed = 4.0f;
 
         [Range(0f, 1f)]
         [SerializeField] private float musicVolume = 0.55f;
@@ -26,11 +30,15 @@ namespace Deadpress.ArtAudio
         private bool _pausedDuck;
         private bool _ambientRequested;
         private int _nextPoolIndex;
+        private float _conduitHeatLevel;
+        private float _targetConduitGain;
+        private float _currentConduitGain;
 
         private AudioSource _ambientSource;
+        private AudioSource _conduitHumSource;
         private AudioSource[] _sfxPool;
-        private readonly List<AudioClip> _ownedClips = new List<AudioClip>(16);
-        private readonly List<string> _clipNames = new List<string>(16);
+        private readonly List<AudioClip> _ownedClips = new List<AudioClip>(24);
+        private readonly List<string> _clipNames = new List<string>(24);
 
         private AudioClip _ambientLoop;
         private AudioClip _leverClunk;
@@ -46,6 +54,12 @@ namespace Deadpress.ArtAudio
         private AudioClip _stampConfirm;
         private AudioClip _victoryChord;
         private AudioClip _gameOverDrone;
+        private AudioClip _stationSnapTurn;
+        private AudioClip _gearCycleClunk;
+        private AudioClip _earlyDispatchWhoosh;
+        private AudioClip _guillotineBladeRatchet;
+        private AudioClip _crucibleProstheticSmelt;
+        private AudioClip _conduitHeatHumLoop;
 
         public float MusicVolume
         {
@@ -68,12 +82,28 @@ namespace Deadpress.ArtAudio
         }
 
         public bool IsPausedDucked { get { return _pausedDuck; } }
+        public float ConduitHeatLevel { get { return _conduitHeatLevel; } }
+        public float ConduitHeatTargetGain { get { return _targetConduitGain; } }
+        public bool ConduitHeatHumActive { get { return _conduitHumSource != null && _conduitHumSource.isPlaying; } }
         public int ClipCount { get { return _ownedClips.Count; } }
         public IReadOnlyList<string> ClipNames { get { return _clipNames; } }
 
         private void Awake()
         {
             EnsureInitialized();
+        }
+
+        private void Update()
+        {
+            if (!_initialized || _conduitHumSource == null) return;
+            if (!Mathf.Approximately(_currentConduitGain, _targetConduitGain))
+            {
+                _currentConduitGain = Mathf.MoveTowards(
+                    _currentConduitGain,
+                    _targetConduitGain,
+                    Time.unscaledDeltaTime * ConduitHumFadeSpeed);
+                ApplyConduitHumState();
+            }
         }
 
         private void OnDestroy()
@@ -95,6 +125,7 @@ namespace Deadpress.ArtAudio
             _initialized = true;
 
             _ambientSource = CreateSource("AmbientBunkerSource", true);
+            _conduitHumSource = CreateSource("ConduitHeatHumSource", true);
             _sfxPool = new AudioSource[SfxPoolSize];
             for (int i = 0; i < SfxPoolSize; i++)
             {
@@ -115,10 +146,21 @@ namespace Deadpress.ArtAudio
             _stampConfirm = RegisterClip("StampConfirm", BuildStampConfirm());
             _victoryChord = RegisterClip("VictoryChord", BuildVictoryChord());
             _gameOverDrone = RegisterClip("GameOverDrone", BuildGameOverDrone());
+            _stationSnapTurn = RegisterClip("StationSnapTurn", BuildStationSnapTurn());
+            _gearCycleClunk = RegisterClip("GearCycleClunk", BuildGearCycleClunk());
+            _earlyDispatchWhoosh = RegisterClip("EarlyDispatchWhoosh", BuildEarlyDispatchWhoosh());
+            _guillotineBladeRatchet = RegisterClip("GuillotineBladeRatchet", BuildGuillotineBladeRatchet());
+            _crucibleProstheticSmelt = RegisterClip("CrucibleProstheticSmelt", BuildCrucibleProstheticSmelt());
+            _conduitHeatHumLoop = RegisterClip("ConduitHeatHumLoop", BuildConduitHeatHumLoop());
 
             if (_ambientSource != null)
             {
                 _ambientSource.clip = _ambientLoop;
+            }
+            if (_conduitHumSource != null)
+            {
+                _conduitHumSource.clip = _conduitHeatHumLoop;
+                _conduitHumSource.volume = 0f;
             }
             ApplyVolumes();
 
@@ -224,6 +266,48 @@ namespace Deadpress.ArtAudio
             PlayClip(_gameOverDrone, 0.94f, 1.0f);
         }
 
+        public void PlayStationSnapTurn(int direction)
+        {
+            float pitch = direction < 0 ? 0.93f : (direction > 0 ? 1.07f : 1.0f);
+            PlayClip(_stationSnapTurn, 0.88f, pitch);
+        }
+
+        public void PlayGearCycleClunk(bool isShortEdition)
+        {
+            float pitch = isShortEdition ? 1.18f : 0.96f;
+            float gain = isShortEdition ? 0.94f : 0.86f;
+            PlayClip(_gearCycleClunk, gain, pitch);
+        }
+
+        public void PlayEarlyDispatchWhoosh()
+        {
+            PlayClip(_earlyDispatchWhoosh, 0.92f, 1.0f);
+        }
+
+        public void PlayGuillotineBladeRatchet()
+        {
+            PlayClip(_guillotineBladeRatchet, 0.86f, 1.0f);
+        }
+
+        public void PlayCrucibleProstheticSmelt()
+        {
+            PlayClip(_crucibleProstheticSmelt, 0.92f, 1.0f);
+        }
+
+        public void SetConduitHeatHum(float heat01)
+        {
+            EnsureInitialized();
+            _conduitHeatLevel = Mathf.Clamp01(heat01);
+            float ramp = Mathf.InverseLerp(ConduitHumStartHeat, ConduitHumFullHeat, _conduitHeatLevel);
+            _targetConduitGain = ramp * ramp * (3f - 2f * ramp);
+
+            if (!Application.isPlaying)
+            {
+                _currentConduitGain = _targetConduitGain;
+            }
+            ApplyConduitHumState();
+        }
+
         private AudioSource CreateSource(string childName, bool loop)
         {
             GameObject child = new GameObject(childName);
@@ -261,6 +345,30 @@ namespace Deadpress.ArtAudio
                 {
                     if (_sfxPool[i] != null) _sfxPool[i].volume = sfx;
                 }
+            }
+            ApplyConduitHumState();
+        }
+
+        private void ApplyConduitHumState()
+        {
+            if (_conduitHumSource == null || _conduitHeatHumLoop == null) return;
+
+            float duck = _pausedDuck ? PauseDuckMultiplier : 1f;
+            float effectiveVol = _currentConduitGain * ConduitHumMaxGain * sfxVolume * duck;
+            _conduitHumSource.volume = effectiveVol;
+            _conduitHumSource.pitch = Mathf.Lerp(0.96f, 1.08f, _currentConduitGain);
+
+            bool shouldPlay = (_targetConduitGain > 0.0005f || _currentConduitGain > 0.0005f) && isActiveAndEnabled;
+            if (shouldPlay)
+            {
+                if (!_conduitHumSource.isPlaying)
+                {
+                    _conduitHumSource.Play();
+                }
+            }
+            else if (_conduitHumSource.isPlaying)
+            {
+                _conduitHumSource.Stop();
             }
         }
 
@@ -613,6 +721,265 @@ namespace Deadpress.ArtAudio
                 float n = NextSigned(ref rng);
                 lp += (n - lp) * 0.06f;
                 buf[i] = drone + lp * (1f - p) * 0.16f;
+            }
+            return buf;
+        }
+
+        private static float[] BuildStationSnapTurn()
+        {
+            int len = Mathf.RoundToInt(SampleRate * 0.26f);
+            float[] buf = new float[len];
+            uint rng = 0x1925500Du;
+            float lp = 0f;
+            float prev = 0f;
+
+            for (int i = 0; i < len; i++)
+            {
+                float t = i / (float)SampleRate;
+                float sample = 0f;
+
+                // Heavy pneumatic swivel whoosh (0.00 - 0.19s).
+                if (t < 0.20f)
+                {
+                    float p = t / 0.20f;
+                    float n = NextSigned(ref rng);
+                    float hp = n - prev * 0.62f;
+                    prev = n;
+                    float cutoff = Mathf.Lerp(0.10f, 0.34f, Mathf.Sin(Mathf.PI * p));
+                    lp += (hp - lp) * cutoff;
+                    float env = Mathf.Sin(Mathf.PI * p);
+                    float bearing = Mathf.Sin(TwoPi * Mathf.Lerp(82f, 52f, p) * t) * 0.20f;
+                    sample += (lp * 0.85f + bearing) * env;
+                }
+
+                // Iron detent stop clunk at 0.165s.
+                if (t >= 0.165f)
+                {
+                    float dt = t - 0.165f;
+                    float thud = Mathf.Sin(TwoPi * Mathf.Lerp(172f, 46f, Mathf.Clamp01(dt / 0.06f)) * dt)
+                               * Mathf.Exp(-dt * 34f) * 0.84f;
+                    float latch = (Mathf.Sin(TwoPi * 640f * dt) * 0.24f + Mathf.Sin(TwoPi * 1290f * dt) * 0.14f)
+                                * Mathf.Exp(-dt * 62f);
+                    sample += thud + latch;
+                }
+
+                buf[i] = sample;
+            }
+            return buf;
+        }
+
+        private static float[] BuildGearCycleClunk()
+        {
+            int len = Mathf.RoundToInt(SampleRate * 0.32f);
+            float[] buf = new float[len];
+            uint rng = 0x1925600Eu;
+            float prev = 0f;
+            float lp = 0f;
+            float[] toothTimes = { 0.000f, 0.048f, 0.096f };
+
+            for (int i = 0; i < len; i++)
+            {
+                float t = i / (float)SampleRate;
+                float n = NextSigned(ref rng);
+                float hp = n - prev * 0.78f;
+                prev = n;
+                float sample = 0f;
+
+                // Cast-brass gear ratchet teeth.
+                for (int k = 0; k < toothTimes.Length; k++)
+                {
+                    float tt = t - toothTimes[k];
+                    if (tt >= 0f && tt < 0.045f)
+                    {
+                        float env = Mathf.Exp(-tt * 92f);
+                        float tooth = (Mathf.Sin(TwoPi * (920f + k * 115f) * tt) * 0.34f
+                                     + Mathf.Sin(TwoPi * (1780f + k * 180f) * tt) * 0.18f
+                                     + hp * 0.42f) * env;
+                        sample += tooth;
+                    }
+                }
+
+                // Heavy notched brass engagement clunk at 0.15s.
+                if (t >= 0.15f)
+                {
+                    float ct = t - 0.15f;
+                    float body = Mathf.Sin(TwoPi * Mathf.Lerp(148f, 42f, Mathf.Clamp01(ct / 0.09f)) * ct)
+                               * Mathf.Exp(-ct * 24f) * 0.86f;
+                    lp += (n - lp) * 0.24f;
+                    float brassRing = (Mathf.Sin(TwoPi * 465f * ct) * 0.22f
+                                     + Mathf.Sin(TwoPi * 895f * ct) * 0.14f
+                                     + Mathf.Sin(TwoPi * 1410f * ct) * 0.08f)
+                                    * Mathf.Exp(-ct * 19f);
+                    sample += body + lp * Mathf.Exp(-ct * 36f) * 0.48f + brassRing;
+                }
+
+                buf[i] = sample;
+            }
+            return buf;
+        }
+
+        private static float[] BuildEarlyDispatchWhoosh()
+        {
+            int len = Mathf.RoundToInt(SampleRate * 0.58f);
+            float[] buf = new float[len];
+            uint rng = 0x1925700Fu;
+            float lp = 0f;
+            float prev = 0f;
+
+            for (int i = 0; i < len; i++)
+            {
+                float t = i / (float)SampleRate;
+                float n = NextSigned(ref rng);
+                float sample = 0f;
+
+                // Compressed-air pneumatic tube whoosh (0.00 - 0.30s).
+                if (t < 0.32f)
+                {
+                    float p = t / 0.32f;
+                    float hp = n - prev * 0.58f;
+                    prev = n;
+                    lp += (hp - lp) * Mathf.Lerp(0.18f, 0.55f, p);
+                    float env = Mathf.Sin(Mathf.PI * p) * (0.65f + 0.35f * p);
+                    float tube = Mathf.Sin(TwoPi * Mathf.Lerp(140f, 380f, p * p) * t) * 0.14f;
+                    sample += (lp * 0.90f + tube) * env;
+                }
+
+                // Pneumatic canister slam at 0.26s.
+                if (t >= 0.26f)
+                {
+                    float st = t - 0.26f;
+                    float slam = Mathf.Sin(TwoPi * Mathf.Lerp(132f, 34f, Mathf.Clamp01(st / 0.10f)) * st)
+                               * Mathf.Exp(-st * 22f) * 0.85f;
+                    float hollow = Mathf.Sin(TwoPi * 242f * st) * Mathf.Exp(-st * 28f) * 0.26f;
+                    sample += slam + hollow;
+                }
+
+                // Crisp tarnished-brass dispatch bell ping at 0.28s.
+                if (t >= 0.28f)
+                {
+                    float bt = t - 0.28f;
+                    float bell = Mathf.Sin(TwoPi * 880f * bt) * 0.44f * Mathf.Exp(-bt * 9.5f)
+                               + Mathf.Sin(TwoPi * 1778f * bt) * 0.22f * Mathf.Exp(-bt * 15f)
+                               + Mathf.Sin(TwoPi * 2790f * bt) * 0.10f * Mathf.Exp(-bt * 24f);
+                    sample += bell;
+                }
+
+                buf[i] = sample;
+            }
+            return buf;
+        }
+
+        private static float[] BuildGuillotineBladeRatchet()
+        {
+            int len = Mathf.RoundToInt(SampleRate * 0.38f);
+            float[] buf = new float[len];
+            uint rng = 0x19258010u;
+            float prev = 0f;
+            float[] clickTimes = { 0.000f, 0.088f, 0.172f, 0.252f };
+
+            for (int i = 0; i < len; i++)
+            {
+                float t = i / (float)SampleRate;
+                float n = NextSigned(ref rng);
+                float hp = n - prev * 0.84f;
+                prev = n;
+                float sample = 0f;
+
+                for (int k = 0; k < clickTimes.Length; k++)
+                {
+                    float ct = t - clickTimes[k];
+                    if (ct >= 0f && ct < 0.09f)
+                    {
+                        float f1 = 1180f + k * 120f;
+                        float f2 = 2650f + k * 185f;
+                        float snap = (Mathf.Sin(TwoPi * f1 * ct) * 0.34f
+                                    + Mathf.Sin(TwoPi * f2 * ct) * 0.22f)
+                                   * Mathf.Exp(-ct * 68f);
+                        float steel = hp * Mathf.Exp(-ct * 96f) * 0.56f;
+                        float body = Mathf.Sin(TwoPi * 210f * ct) * Mathf.Exp(-ct * 54f) * 0.26f;
+                        sample += snap + steel + body;
+                    }
+                }
+
+                buf[i] = sample;
+            }
+            return buf;
+        }
+
+        private static float[] BuildCrucibleProstheticSmelt()
+        {
+            int len = Mathf.RoundToInt(SampleRate * 0.72f);
+            float[] buf = new float[len];
+            uint rng = 0x19259011u;
+            float lp = 0f;
+            float prev = 0f;
+
+            for (int i = 0; i < len; i++)
+            {
+                float t = i / (float)SampleRate;
+                float p = t / 0.72f;
+                float n = NextSigned(ref rng);
+                float hp = n - prev * 0.68f;
+                prev = n;
+                lp += (hp - lp) * 0.40f;
+
+                // Molten lead hiss & bubbling sizzle bed.
+                float hissEnv = Mathf.Sin(Mathf.PI * p) * 0.56f;
+                float hiss = lp * hissEnv;
+                float cycle = (t * 11f) % 1f;
+                if (cycle < 0.16f)
+                {
+                    float pt = cycle / 0.16f;
+                    hiss += Mathf.Sin(TwoPi * Mathf.Lerp(210f, 590f, pt) * t) * (1f - pt) * 0.16f;
+                }
+
+                // Heavy brass anvil clink at 0.14s.
+                float anvil = 0f;
+                if (t >= 0.14f)
+                {
+                    float at = t - 0.14f;
+                    float strike = Mathf.Sin(TwoPi * Mathf.Lerp(185f, 60f, Mathf.Clamp01(at / 0.08f)) * at)
+                                 * Mathf.Exp(-at * 22f) * 0.68f;
+                    float ring = Mathf.Sin(TwoPi * 520f * at) * 0.34f * Mathf.Exp(-at * 5.2f)
+                               + Mathf.Sin(TwoPi * 1065f * at) * 0.24f * Mathf.Exp(-at * 7.8f)
+                               + Mathf.Sin(TwoPi * 1695f * at) * 0.14f * Mathf.Exp(-at * 11.5f)
+                               + Mathf.Sin(TwoPi * 2480f * at) * 0.08f * Mathf.Exp(-at * 16.0f);
+                    anvil = strike + ring;
+                }
+
+                // Secondary brass quench tick at 0.42s.
+                if (t >= 0.42f)
+                {
+                    float qt = t - 0.42f;
+                    anvil += (Mathf.Sin(TwoPi * 1120f * qt) * 0.16f + Mathf.Sin(TwoPi * 2240f * qt) * 0.08f)
+                           * Mathf.Exp(-qt * 22f);
+                }
+
+                buf[i] = hiss + anvil;
+            }
+            return buf;
+        }
+
+        private static float[] BuildConduitHeatHumLoop()
+        {
+            // 4.0s exact integer-cycle harmonics (60, 120, 180 Hz) for seamless conduit transformer hum.
+            int len = SampleRate * 4;
+            float[] buf = new float[len];
+            uint rng = 0x1925A012u;
+            float lp = 0f;
+
+            for (int i = 0; i < len; i++)
+            {
+                float t = i / (float)SampleRate;
+                float pulse = 0.88f + 0.12f * Mathf.Sin(TwoPi * 1.0f * t);
+                float hum = Mathf.Sin(TwoPi * 60f * t) * 0.44f
+                          + Mathf.Sin(TwoPi * 120f * t) * 0.26f
+                          + Mathf.Sin(TwoPi * 180f * t) * 0.16f;
+                // Subtle soft-clipped buzz + faint filtered coil hiss.
+                float buzz = Mathf.Clamp(hum * 1.35f, -0.78f, 0.78f) * 0.76f;
+                float n = NextSigned(ref rng);
+                lp += (n - lp) * 0.14f;
+                buf[i] = buzz * pulse + lp * 0.08f;
             }
             return buf;
         }

@@ -10,29 +10,56 @@ namespace Deadpress.Core
         public int RedactedCount { get; }
         public bool RedactedWarning { get; }
         public bool TriggeredBlackout { get; }
+        public int FlatDieBonusImpressions { get; }
+        public bool HalftoneTriggered { get; }
+        public bool DoubleStrikeTriggered { get; }
+        public int BloodNibBonusImpressions { get; }
+        public int RedactedConvertedCount { get; }
+        public float EffectiveEditionMult { get; }
 
         public ScoredSheet(
             IReadOnlyList<PatternHit> patternHits,
             int rawImpressions,
             int redactedCount,
             bool redactedWarning,
-            bool triggeredBlackout)
+            bool triggeredBlackout,
+            int flatDieBonusImpressions = 0,
+            bool halftoneTriggered = false,
+            bool doubleStrikeTriggered = false,
+            int bloodNibBonusImpressions = 0,
+            int redactedConvertedCount = 0,
+            float effectiveEditionMult = 1.0f)
         {
             PatternHits = patternHits ?? Array.Empty<PatternHit>();
             RawImpressions = rawImpressions;
             RedactedCount = redactedCount;
             RedactedWarning = redactedWarning;
             TriggeredBlackout = triggeredBlackout;
+            FlatDieBonusImpressions = flatDieBonusImpressions;
+            HalftoneTriggered = halftoneTriggered;
+            DoubleStrikeTriggered = doubleStrikeTriggered;
+            BloodNibBonusImpressions = bloodNibBonusImpressions;
+            RedactedConvertedCount = redactedConvertedCount;
+            EffectiveEditionMult = effectiveEditionMult;
         }
     }
 
     /// <summary>
-    /// Stateless 5x3 Linotype Press resolver: weighted cylinder rolls, clamp heat table,
-    /// Pressure + Pity Valve forcing, Column 5 near-miss detection, Redacted Bar blackouts,
-    /// and overlapping pattern scoring sorted ascending for rising-pitch cascades.
+    /// Stateless 5x3 Linotype Press resolver: weighted cylinder rolls, 5x12 drum slot
+    /// stop offsets, Type-Die passive/visible/adjacency bonuses, Censor Decrees,
+    /// Crucible prosthetics, clamp heat table, Pressure + Pity Valve forcing,
+    /// Column 5 near-miss detection, Redacted Bar blackouts, and rising-pitch cascades.
     /// </summary>
     public static class PressResolver
     {
+        private struct PendingHit
+        {
+            public PatternDef Pattern;
+            public GlyphId ReportedGlyph;
+            public IReadOnlyList<GridCoord> Cells;
+            public int BaseValue;
+        }
+
         public static int ComputePityBonus(int consecutiveMisses)
         {
             if (consecutiveMisses < 3)
@@ -91,7 +118,135 @@ namespace Deadpress.Core
             return count;
         }
 
-        public static ClampJamState GetClampJamState(int clampsOwned, bool[] heldColumns, bool isJammed = false)
+        public static bool HasAdjacentHeldColumns(bool[] heldColumns)
+        {
+            if (heldColumns == null)
+            {
+                return false;
+            }
+            int len = Math.Min(PressConstants.Cols, heldColumns.Length);
+            for (int col = 0; col < len - 1; col++)
+            {
+                if (heldColumns[col] && heldColumns[col + 1])
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        public static void ComputeDieAdjacency(
+            IReadOnlyList<GraftedDieSlot> graftedDies,
+            out int pairCount,
+            out int pressureBonus,
+            out float jamReduction)
+        {
+            pairCount = 0;
+            pressureBonus = 0;
+            jamReduction = 0f;
+
+            if (graftedDies == null || graftedDies.Count < 2)
+            {
+                return;
+            }
+
+            bool[,] occupied = new bool[PressConstants.Cols, PressConstants.DrumSlotCount];
+            for (int i = 0; i < graftedDies.Count; i++)
+            {
+                GraftedDieSlot slot = graftedDies[i];
+                if (slot == null)
+                {
+                    continue;
+                }
+                if (slot.Col >= 0 && slot.Col < PressConstants.Cols
+                    && slot.DrumSlot >= 0 && slot.DrumSlot < PressConstants.DrumSlotCount)
+                {
+                    occupied[slot.Col, slot.DrumSlot] = true;
+                }
+            }
+
+            // Same-column vertical adjacency (wrapping around the 12-slot drum) grants -5% jam heat per pair.
+            for (int col = 0; col < PressConstants.Cols; col++)
+            {
+                for (int s = 0; s < PressConstants.DrumSlotCount; s++)
+                {
+                    int next = (s + 1) % PressConstants.DrumSlotCount;
+                    if (occupied[col, s] && occupied[col, next])
+                    {
+                        pairCount += 1;
+                        jamReduction += 0.05f;
+                    }
+                }
+            }
+
+            // Cross-column horizontal adjacency at the same drum slot grants +1 Pressure per pair.
+            for (int col = 0; col < PressConstants.Cols - 1; col++)
+            {
+                for (int s = 0; s < PressConstants.DrumSlotCount; s++)
+                {
+                    if (occupied[col, s] && occupied[col + 1, s])
+                    {
+                        pairCount += 1;
+                        pressureBonus += 1;
+                    }
+                }
+            }
+        }
+
+        public static string[] BuildVisibleDieMap(IReadOnlyList<GraftedDieSlot> graftedDies, int[] drumStopOffsets)
+        {
+            string[] visible = new string[PressConstants.CellCount];
+            if (graftedDies == null || graftedDies.Count == 0)
+            {
+                return visible;
+            }
+
+            string[,] matrix = new string[PressConstants.Cols, PressConstants.DrumSlotCount];
+            for (int i = 0; i < graftedDies.Count; i++)
+            {
+                GraftedDieSlot slot = graftedDies[i];
+                if (slot == null)
+                {
+                    continue;
+                }
+                if (slot.Col >= 0 && slot.Col < PressConstants.Cols
+                    && slot.DrumSlot >= 0 && slot.DrumSlot < PressConstants.DrumSlotCount)
+                {
+                    matrix[slot.Col, slot.DrumSlot] = slot.DieId;
+                }
+            }
+
+            for (int col = 0; col < PressConstants.Cols; col++)
+            {
+                int offset = drumStopOffsets != null && col < drumStopOffsets.Length
+                    ? NormalizeDrumOffset(drumStopOffsets[col])
+                    : 0;
+                for (int row = 0; row < PressConstants.Rows; row++)
+                {
+                    int drumSlot = (offset + row) % PressConstants.DrumSlotCount;
+                    visible[col * PressConstants.Rows + row] = matrix[col, drumSlot];
+                }
+            }
+
+            return visible;
+        }
+
+        public static int NormalizeDrumOffset(int offset)
+        {
+            int mod = offset % PressConstants.DrumSlotCount;
+            if (mod < 0)
+            {
+                mod += PressConstants.DrumSlotCount;
+            }
+            return mod;
+        }
+
+        public static ClampJamState GetClampJamState(
+            int clampsOwned,
+            bool[] heldColumns,
+            bool isJammed = false,
+            CensorDecreeDef activeDecree = null,
+            float adjacencyJamReduction = 0f)
         {
             int clampedOwned = clampsOwned;
             if (clampedOwned < 0)
@@ -106,6 +261,25 @@ namespace Deadpress.Core
             bool[] clampedHolds = ClampHeldColumns(heldColumns, clampedOwned);
             int heldCount = CountHeld(clampedHolds);
             float jamChance = StarterCatalog.GetHoldJamChance(heldCount);
+
+            if (activeDecree != null)
+            {
+                if (activeDecree.Id == CensorDecreeId.AdjacentClampHeatDouble && HasAdjacentHeldColumns(clampedHolds))
+                {
+                    jamChance *= 2.0f;
+                }
+                else if (activeDecree.Id == CensorDecreeId.OverheatedInkRail && heldCount > 0)
+                {
+                    jamChance += 0.08f * heldCount;
+                }
+            }
+
+            if (adjacencyJamReduction > 0f)
+            {
+                jamChance = Math.Max(0f, jamChance - adjacencyJamReduction);
+            }
+
+            jamChance = Math.Min(0.985f, jamChance);
             int pct = (int)Math.Round(jamChance * 100f, MidpointRounding.AwayFromZero);
             string desc = "CLAMP " + heldCount + "/" + clampedOwned + " -- +" + pct + "% JAM";
             return new ClampJamState(clampedOwned, heldCount, jamChance, isJammed, desc);
@@ -139,52 +313,113 @@ namespace Deadpress.Core
             }
 
             bool[] heldColumns = ClampHeldColumns(request.HeldColumns, request.ClampsOwned);
-            ClampJamState clampJam = GetClampJamState(request.ClampsOwned, heldColumns, false);
+            int heldCount = CountHeld(heldColumns);
+            ComputeDieAdjacency(
+                request.GraftedDies,
+                out int adjPairCount,
+                out int adjPressureBonus,
+                out float adjJamReduction);
+
+            ClampJamState clampJam = GetClampJamState(
+                request.ClampsOwned,
+                heldColumns,
+                false,
+                request.ActiveDecree,
+                adjJamReduction);
             float extraJam = request.ExtraLeverJamChance > 0f ? request.ExtraLeverJamChance : 0f;
             float totalJamChance = Math.Min(0.985f, clampJam.JamChance + extraJam);
 
             float bloodInkMult = request.BloodInkMult > 0f ? request.BloodInkMult : 1.0f;
             float editionMult = request.EditionMult > 0f ? request.EditionMult : 1.0f;
 
-            if (!request.SkipJamCheck && totalJamChance > 0f && request.Rng.NextFloat() < totalJamChance)
+            int[] drumStopOffsets = new int[PressConstants.Cols];
+            for (int col = 0; col < PressConstants.Cols; col++)
             {
-                GlyphId[] jamGrid = request.PreviousGrid != null && request.PreviousGrid.Length == PressConstants.CellCount
-                    ? (GlyphId[])request.PreviousGrid.Clone()
-                    : BuildFallbackJamGrid();
-                ClampJamState jammedState = new ClampJamState(
-                    clampJam.ClampsOwned,
-                    clampJam.HeldCount,
-                    clampJam.JamChance,
-                    true,
-                    "JAMMED! " + clampJam.Description);
-
-                return new PullResult(
-                    request.PullIndex,
-                    request.Rng.SeedStep,
-                    jamGrid,
-                    heldColumns,
-                    new bool[PressConstants.CellCount],
-                    0,
-                    ComputePityBonus(request.ConsecutiveMisses),
-                    null,
-                    Array.Empty<PatternHit>(),
-                    Array.Empty<PatternId>(),
-                    false,
-                    0,
-                    false,
-                    false,
-                    false,
-                    0,
-                    0,
-                    0,
-                    0,
-                    true,
-                    jammedState,
-                    bloodInkMult,
-                    editionMult,
-                    request.ConsecutiveMisses,
-                    request.ConsecutiveHits);
+                drumStopOffsets[col] = request.PreviousDrumStopOffsets != null && col < request.PreviousDrumStopOffsets.Length
+                    ? NormalizeDrumOffset(request.PreviousDrumStopOffsets[col])
+                    : 0;
             }
+
+            bool jamShieldAbsorbed = false;
+            bool jamRolled = !request.SkipJamCheck && totalJamChance > 0f && request.Rng.NextFloat() < totalJamChance;
+            if (jamRolled)
+            {
+                if (request.JamShieldChargesRemaining > 0)
+                {
+                    jamShieldAbsorbed = true;
+                }
+                else
+                {
+                    GlyphId[] jamGrid = request.PreviousGrid != null && request.PreviousGrid.Length == PressConstants.CellCount
+                        ? (GlyphId[])request.PreviousGrid.Clone()
+                        : BuildFallbackJamGrid();
+                    string[] jamVisibleDies = BuildVisibleDieMap(request.GraftedDies, drumStopOffsets);
+                    ClampJamState jammedState = new ClampJamState(
+                        clampJam.ClampsOwned,
+                        clampJam.HeldCount,
+                        clampJam.JamChance,
+                        true,
+                        "JAMMED! " + clampJam.Description);
+
+                    return new PullResult(
+                        request.PullIndex,
+                        request.Rng.SeedStep,
+                        jamGrid,
+                        heldColumns,
+                        new bool[PressConstants.CellCount],
+                        0,
+                        ComputePityBonus(request.ConsecutiveMisses),
+                        null,
+                        Array.Empty<PatternHit>(),
+                        Array.Empty<PatternId>(),
+                        false,
+                        0,
+                        false,
+                        false,
+                        false,
+                        0,
+                        0,
+                        0,
+                        0,
+                        true,
+                        jammedState,
+                        bloodInkMult,
+                        editionMult,
+                        request.ConsecutiveMisses,
+                        request.ConsecutiveHits,
+                        drumStopOffsets,
+                        jamVisibleDies,
+                        adjPairCount,
+                        adjPressureBonus,
+                        adjJamReduction);
+                }
+            }
+
+            // Advance drum stop offsets on spinning columns; preserve on clamped columns.
+            for (int col = 0; col < PressConstants.Cols; col++)
+            {
+                if (!heldColumns[col])
+                {
+                    drumStopOffsets[col] = request.Rng.NextInt(PressConstants.DrumSlotCount);
+                }
+            }
+
+            string[] visibleDieIds = BuildVisibleDieMap(request.GraftedDies, drumStopOffsets);
+
+            List<TypeDieEffectKind> activeEffects = ExtractActiveEffects(request.GraftedDies);
+            int effectivePullIndex = request.CyclePullIndex > 0 ? request.CyclePullIndex : request.PullIndex;
+            int diePressureBonus = ComputeDiePressureBonus(activeEffects, effectivePullIndex, request.SeveredDigitCount);
+
+            bool outerTax = request.ActiveDecree != null
+                && request.ActiveDecree.Id == CensorDecreeId.OuterDrumCensorshipTax;
+            bool gagOrder = request.ActiveDecree != null
+                && request.ActiveDecree.Id == CensorDecreeId.GagOrderHeldManiculeRedacts;
+            bool leadRation = request.ActiveDecree != null
+                && request.ActiveDecree.Id == CensorDecreeId.LeadRationingUnclampedMult;
+
+            bool[] autoLockedMask = new bool[PressConstants.CellCount];
+            List<GridCoord> autoHeldDaggerCells = new List<GridCoord>();
+            bool gagOrderConverted = false;
 
             GlyphId[] grid = new GlyphId[PressConstants.CellCount];
             for (int col = 0; col < PressConstants.Cols; col++)
@@ -192,18 +427,50 @@ namespace Deadpress.Core
                 bool copyPrev = heldColumns[col]
                     && request.PreviousGrid != null
                     && request.PreviousGrid.Length == PressConstants.CellCount;
+                bool thimbleCol = request.BrassThimbleColumns != null
+                    && col < request.BrassThimbleColumns.Length
+                    && request.BrassThimbleColumns[col];
+                float colRedactedBonus = request.RedactedWeightBonus
+                    + (outerTax && (col == 0 || col == PressConstants.Cols - 1) ? 2.0f : 0f);
 
                 for (int row = 0; row < PressConstants.Rows; row++)
                 {
                     int idx = col * PressConstants.Rows + row;
-                    grid[idx] = copyPrev
-                        ? request.PreviousGrid[idx]
-                        : PickWeightedGlyph(request.Rng, request.RedactedWeightBonus);
+                    if (copyPrev)
+                    {
+                        GlyphId heldGlyph = request.PreviousGrid[idx];
+                        if (gagOrder && heldGlyph == GlyphId.Manicule)
+                        {
+                            grid[idx] = GlyphId.RedactedBar;
+                            gagOrderConverted = true;
+                        }
+                        else
+                        {
+                            grid[idx] = heldGlyph;
+                        }
+                    }
+                    else if (thimbleCol
+                        && request.PreviousGrid != null
+                        && request.PreviousGrid.Length == PressConstants.CellCount
+                        && IsDaggerFamily(request.PreviousGrid[idx]))
+                    {
+                        grid[idx] = request.PreviousGrid[idx];
+                        autoLockedMask[idx] = true;
+                        autoHeldDaggerCells.Add(new GridCoord(col, row));
+                    }
+                    else
+                    {
+                        grid[idx] = PickWeightedGlyph(request.Rng, colRedactedBonus);
+                    }
                 }
             }
 
             int pityBonus = ComputePityBonus(request.ConsecutiveMisses);
-            int pressureApplied = Math.Max(0, request.Pressure) + pityBonus;
+            int decreePressureTrim = leadRation ? heldCount : 0;
+            int pressureApplied = Math.Max(
+                0,
+                Math.Max(0, request.Pressure) + pityBonus + diePressureBonus + adjPressureBonus - decreePressureTrim);
+
             GlyphId? pressureTarget = null;
             bool[] forcedCells = new bool[PressConstants.CellCount];
 
@@ -211,20 +478,39 @@ namespace Deadpress.Core
             {
                 GlyphId target = PickWeightedGlyph(request.Rng, request.RedactedWeightBonus);
                 pressureTarget = target;
-                ApplyPressure(grid, forcedCells, pressureApplied, target, request.Rng, heldColumns);
+                ApplyPressure(grid, forcedCells, pressureApplied, target, request.Rng, heldColumns, autoLockedMask);
             }
+
+            int blackoutThreshold = request.BloodNibThresholdRaiseAvailable
+                ? PressConstants.BloodNibBlackoutThreshold
+                : PressConstants.BlackoutThreshold;
 
             ScoredSheet scored = ScoreGrid(
                 grid,
                 bloodInkMult,
                 editionMult,
-                request.FunctionalFingersRemaining);
+                request.FunctionalFingersRemaining,
+                activeEffects,
+                visibleDieIds,
+                request.ActiveDecree,
+                heldCount,
+                request.BloodNibActive,
+                blackoutThreshold);
+
+            bool bloodNibThresholdConsumed = request.BloodNibThresholdRaiseAvailable
+                && scored.RedactedCount >= PressConstants.BlackoutThreshold
+                && scored.RedactedCount < PressConstants.BloodNibBlackoutThreshold;
 
             bool bypassed = scored.TriggeredBlackout && request.BlackoutBypassArmed;
             bool wipe = scored.TriggeredBlackout && !bypassed;
             int impressionsEarned = wipe ? 0 : Math.Max(0, scored.RawImpressions);
             int impressionsBurned = wipe ? Math.Max(0, request.UnbankedImpressions) + scored.RawImpressions : 0;
-            int bonusPullsGranted = bypassed ? Math.Max(0, request.BonusPullsOnBypass) : 0;
+            int bypassPulls = Math.Max(0, request.BonusPullsOnBypass);
+            if (request.ActiveDecree != null && request.ActiveDecree.Id == CensorDecreeId.OverheatedInkRail)
+            {
+                bypassPulls = Math.Min(bypassPulls, 1);
+            }
+            int bonusPullsGranted = bypassed ? bypassPulls : 0;
 
             bool hadHit = !wipe && scored.PatternHits.Count > 0;
             int nextMisses = hadHit ? 0 : request.ConsecutiveMisses + 1;
@@ -256,16 +542,37 @@ namespace Deadpress.Core
                 false,
                 clampJam,
                 bloodInkMult,
-                editionMult,
+                scored.EffectiveEditionMult,
                 nextMisses,
-                nextHits);
+                nextHits,
+                drumStopOffsets,
+                visibleDieIds,
+                adjPairCount,
+                adjPressureBonus,
+                adjJamReduction,
+                diePressureBonus,
+                scored.FlatDieBonusImpressions,
+                scored.HalftoneTriggered,
+                scored.DoubleStrikeTriggered,
+                scored.BloodNibBonusImpressions,
+                scored.RedactedConvertedCount,
+                bloodNibThresholdConsumed,
+                jamShieldAbsorbed,
+                gagOrderConverted,
+                autoHeldDaggerCells.AsReadOnly());
         }
 
         public static ScoredSheet ScoreGrid(
             GlyphId[] grid,
             float bloodInkMult = 1.0f,
             float editionMult = 1.0f,
-            int functionalFingersRemaining = PressConstants.TotalDigits)
+            int functionalFingersRemaining = PressConstants.TotalDigits,
+            IReadOnlyList<TypeDieEffectKind> activeDieEffects = null,
+            string[] visibleDieIds = null,
+            CensorDecreeDef activeDecree = null,
+            int heldColumnCount = 0,
+            bool bloodNibActive = false,
+            int blackoutThreshold = PressConstants.BlackoutThreshold)
         {
             if (grid == null || grid.Length != PressConstants.CellCount)
             {
@@ -273,50 +580,130 @@ namespace Deadpress.Core
             }
 
             float safeBloodInk = bloodInkMult > 0f ? bloodInkMult : 1.0f;
-            float safeEdition = editionMult > 0f ? editionMult : 1.0f;
+            float baseEdition = editionMult > 0f ? editionMult : 1.0f;
+
+            int leadTypeCaseCount = CountEffect(activeDieEffects, TypeDieEffectKind.LeadTypeCase);
+            int halftoneCount = CountEffect(activeDieEffects, TypeDieEffectKind.HalftoneScreen);
+            bool doubleStrikeRoller = CountEffect(activeDieEffects, TypeDieEffectKind.DoubleStrikeRoller) > 0;
+            int censorsRazorCount = CountEffect(activeDieEffects, TypeDieEffectKind.CensorsRazor);
+            bool undergroundPamphlet = CountEffect(activeDieEffects, TypeDieEffectKind.UndergroundPamphlet) > 0;
+            bool smugglersChase = CountEffect(activeDieEffects, TypeDieEffectKind.SmugglersChase) > 0;
+
+            int redactedCount = 0;
+            for (int i = 0; i < grid.Length; i++)
+            {
+                if (grid[i] == GlyphId.RedactedBar)
+                {
+                    redactedCount += 1;
+                }
+            }
+
+            int safeThreshold = blackoutThreshold > 0 ? blackoutThreshold : PressConstants.BlackoutThreshold;
+            bool warning = redactedCount > 0 && redactedCount < safeThreshold;
+            bool blackout = redactedCount >= safeThreshold;
+
+            float safeEdition = baseEdition;
+            if (censorsRazorCount > 0 && redactedCount > 0 && redactedCount < PressConstants.BlackoutThreshold)
+            {
+                safeEdition += 0.50f * redactedCount * censorsRazorCount;
+            }
+
+            bool outerTaxActive = activeDecree != null
+                && activeDecree.Id == CensorDecreeId.OuterDrumCensorshipTax;
+            bool leadRationUnclamped = activeDecree != null
+                && activeDecree.Id == CensorDecreeId.LeadRationingUnclampedMult
+                && heldColumnCount == 0;
+            bool overheatedRail = activeDecree != null
+                && activeDecree.Id == CensorDecreeId.OverheatedInkRail;
 
             List<PatternDef> sortedPatterns = new List<PatternDef>(StarterCatalog.Patterns);
             sortedPatterns.Sort((a, b) => a.CascadeOrder.CompareTo(b.CascadeOrder));
 
-            List<PatternHit> rawHits = new List<PatternHit>();
+            List<PendingHit> pendingHits = new List<PendingHit>();
             for (int p = 0; p < sortedPatterns.Count; p++)
             {
                 PatternDef pattern = sortedPatterns[p];
                 for (int s = 0; s < pattern.Shapes.Count; s++)
                 {
                     IReadOnlyList<GridCoord> shape = pattern.Shapes[s];
-                    if (!TryResolveShapeGlyph(grid, shape, out GlyphId target, out bool isDaggerPair))
+                    if (!TryResolveShapeGlyph(grid, shape, undergroundPamphlet, out GlyphId target, out bool isDaggerPair))
                     {
                         continue;
                     }
-                    if (!ShapeMatches(grid, shape, target, isDaggerPair))
+                    if (!ShapeMatches(grid, shape, target, isDaggerPair, undergroundPamphlet))
                     {
                         continue;
                     }
 
                     int baseValue = ComputeGlyphBaseValue(target, isDaggerPair, functionalFingersRemaining);
-                    int score = (int)Math.Round(
-                        baseValue * pattern.Multiplier * safeBloodInk * safeEdition,
-                        MidpointRounding.AwayFromZero);
-                    if (score < 0)
+                    if (leadTypeCaseCount > 0
+                        && (target == GlyphId.SectionMark || target == GlyphId.Ampersand))
                     {
-                        score = 0;
+                        baseValue += 2 * leadTypeCaseCount;
+                    }
+
+                    // Visible-slot die bonus: each landed grafted die inside this scoring pattern adds +2 base value.
+                    if (visibleDieIds != null && visibleDieIds.Length == PressConstants.CellCount)
+                    {
+                        for (int c = 0; c < shape.Count; c++)
+                        {
+                            if (!string.IsNullOrEmpty(visibleDieIds[shape[c].FlatIndex]))
+                            {
+                                baseValue += 2;
+                            }
+                        }
                     }
 
                     GlyphId reportedGlyph = isDaggerPair ? GlyphId.DoubleDagger : target;
-                    rawHits.Add(new PatternHit(
-                        pattern.Id,
-                        pattern.Key,
-                        pattern.Name,
-                        reportedGlyph,
-                        shape,
-                        baseValue,
-                        pattern.Multiplier,
-                        safeBloodInk,
-                        safeEdition,
-                        score,
-                        0));
+                    pendingHits.Add(new PendingHit
+                    {
+                        Pattern = pattern,
+                        ReportedGlyph = reportedGlyph,
+                        Cells = shape,
+                        BaseValue = baseValue
+                    });
                 }
+            }
+
+            bool halftoneTriggered = halftoneCount > 0 && pendingHits.Count >= 3;
+            float globalPatternFactor = 1.0f;
+            if (leadRationUnclamped)
+            {
+                globalPatternFactor *= 1.5f;
+            }
+            if (halftoneTriggered)
+            {
+                globalPatternFactor *= 1.5f;
+            }
+
+            List<PatternHit> rawHits = new List<PatternHit>(pendingHits.Count);
+            for (int i = 0; i < pendingHits.Count; i++)
+            {
+                PendingHit ph = pendingHits[i];
+                float effPatternMult = ph.Pattern.Multiplier * globalPatternFactor;
+                double rawScore = ph.BaseValue * effPatternMult * safeBloodInk * safeEdition;
+                if (outerTaxActive && AreAllCellsInnerColumns(ph.Cells))
+                {
+                    rawScore *= 1.20;
+                }
+                int score = (int)Math.Round(rawScore, MidpointRounding.AwayFromZero);
+                if (score < 0)
+                {
+                    score = 0;
+                }
+
+                rawHits.Add(new PatternHit(
+                    ph.Pattern.Id,
+                    ph.Pattern.Key,
+                    ph.Pattern.Name,
+                    ph.ReportedGlyph,
+                    ph.Cells,
+                    ph.BaseValue,
+                    effPatternMult,
+                    safeBloodInk,
+                    safeEdition,
+                    score,
+                    0));
             }
 
             // Sort ascending by cascade order, then score, then pattern id for rising-pitch chimes.
@@ -336,7 +723,7 @@ namespace Deadpress.Core
                 return ((int)a.PatternId).CompareTo((int)b.PatternId);
             });
 
-            List<PatternHit> indexedHits = new List<PatternHit>(rawHits.Count);
+            List<PatternHit> indexedHits = new List<PatternHit>(rawHits.Count + (doubleStrikeRoller ? 1 : 0));
             int totalRaw = 0;
             for (int i = 0; i < rawHits.Count; i++)
             {
@@ -356,24 +743,59 @@ namespace Deadpress.Core
                 totalRaw += h.Score;
             }
 
-            int redactedCount = 0;
-            for (int i = 0; i < grid.Length; i++)
+            bool doubleStrikeTriggered = doubleStrikeRoller && indexedHits.Count > 0;
+            if (doubleStrikeTriggered)
             {
-                if (grid[i] == GlyphId.RedactedBar)
-                {
-                    redactedCount += 1;
-                }
+                PatternHit last = indexedHits[indexedHits.Count - 1];
+                indexedHits.Add(new PatternHit(
+                    last.PatternId,
+                    last.PatternKey,
+                    last.PatternName,
+                    last.GlyphId,
+                    last.Cells,
+                    last.GlyphBaseValue,
+                    last.PatternMult,
+                    last.BloodInkMult,
+                    last.EditionMult,
+                    last.Score,
+                    indexedHits.Count));
+                totalRaw += last.Score;
             }
 
-            bool warning = redactedCount > 0 && redactedCount < PressConstants.BlackoutThreshold;
-            bool blackout = redactedCount >= PressConstants.BlackoutThreshold;
+            int flatDieBonus = 0;
+            int bloodNibBonus = 0;
+            int redactedConverted = 0;
+
+            if (!blackout)
+            {
+                if (smugglersChase && indexedHits.Count > 0 && redactedCount == 0)
+                {
+                    flatDieBonus += 10;
+                }
+                if (overheatedRail && indexedHits.Count > 0 && redactedCount == 0)
+                {
+                    flatDieBonus += 10;
+                }
+                if (bloodNibActive && redactedCount > 0)
+                {
+                    redactedConverted = redactedCount;
+                    bloodNibBonus = redactedCount * PressConstants.BloodNibRedactedFlatBonus;
+                }
+                totalRaw += flatDieBonus + bloodNibBonus;
+            }
 
             return new ScoredSheet(
                 indexedHits.AsReadOnly(),
                 totalRaw,
                 redactedCount,
                 warning,
-                blackout);
+                blackout,
+                flatDieBonus,
+                halftoneTriggered,
+                doubleStrikeTriggered,
+                bloodNibBonus,
+                redactedConverted,
+                safeEdition);
         }
 
         /// <summary>
@@ -428,13 +850,13 @@ namespace Deadpress.Core
                         continue;
                     }
 
-                    if (!TryResolveShapeGlyph(grid, earlierCells, out GlyphId target, out bool isDaggerPair))
+                    if (!TryResolveShapeGlyph(grid, earlierCells, false, out GlyphId target, out bool isDaggerPair))
                     {
                         continue;
                     }
 
                     bool pairAllowed = isDaggerPair || IsDaggerFamily(target);
-                    if (!ShapeMatches(grid, earlierCells, target, pairAllowed))
+                    if (!ShapeMatches(grid, earlierCells, target, pairAllowed, false))
                     {
                         continue;
                     }
@@ -443,7 +865,7 @@ namespace Deadpress.Core
                     for (int c = 0; c < col5Cells.Count; c++)
                     {
                         GlyphId cell = grid[col5Cells[c].FlatIndex];
-                        if (!CellCountsAs(cell, target, pairAllowed))
+                        if (!CellCountsAs(cell, target, pairAllowed, false))
                         {
                             missingOnCol5 += 1;
                         }
@@ -459,13 +881,101 @@ namespace Deadpress.Core
             return near;
         }
 
+        private static List<TypeDieEffectKind> ExtractActiveEffects(IReadOnlyList<GraftedDieSlot> graftedDies)
+        {
+            if (graftedDies == null || graftedDies.Count == 0)
+            {
+                return new List<TypeDieEffectKind>(0);
+            }
+            List<TypeDieEffectKind> list = new List<TypeDieEffectKind>(graftedDies.Count);
+            for (int i = 0; i < graftedDies.Count; i++)
+            {
+                if (graftedDies[i] != null)
+                {
+                    list.Add(graftedDies[i].EffectKind);
+                }
+            }
+            return list;
+        }
+
+        private static int CountEffect(IReadOnlyList<TypeDieEffectKind> effects, TypeDieEffectKind target)
+        {
+            if (effects == null || effects.Count == 0)
+            {
+                return 0;
+            }
+            int count = 0;
+            for (int i = 0; i < effects.Count; i++)
+            {
+                if (effects[i] == target)
+                {
+                    count += 1;
+                }
+            }
+            return count;
+        }
+
+        private static int ComputeDiePressureBonus(
+            IReadOnlyList<TypeDieEffectKind> effects,
+            int effectivePullIndex,
+            int severedDigitCount)
+        {
+            if (effects == null || effects.Count == 0)
+            {
+                return 0;
+            }
+            int bonus = 0;
+            for (int i = 0; i < effects.Count; i++)
+            {
+                switch (effects[i])
+                {
+                    case TypeDieEffectKind.BrassCaliper:
+                        if (effectivePullIndex == 1)
+                        {
+                            bonus += 2;
+                        }
+                        break;
+                    case TypeDieEffectKind.SteamRegulator:
+                        if (effectivePullIndex > 0 && (effectivePullIndex % 3) == 0)
+                        {
+                            bonus += 4;
+                        }
+                        break;
+                    case TypeDieEffectKind.BoilerGovernor:
+                        bonus += 1;
+                        break;
+                    case TypeDieEffectKind.IronKnuckleBlock:
+                        if (severedDigitCount >= 2)
+                        {
+                            bonus += severedDigitCount / 2;
+                        }
+                        break;
+                }
+            }
+            return bonus;
+        }
+
+        private static bool AreAllCellsInnerColumns(IReadOnlyList<GridCoord> cells)
+        {
+            for (int i = 0; i < cells.Count; i++)
+            {
+                int col = cells[i].Col;
+                if (col < 1 || col > PressConstants.Cols - 2)
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+
         private static void ApplyPressure(
             GlyphId[] grid,
             bool[] forcedCells,
             int pressure,
             GlyphId target,
             SeededRng rng,
-            bool[] heldColumns)
+            bool[] heldColumns,
+            bool[] autoLockedMask)
         {
             List<int> openIndices = new List<int>(PressConstants.CellCount);
             for (int col = 0; col < PressConstants.Cols; col++)
@@ -476,7 +986,12 @@ namespace Deadpress.Core
                 }
                 for (int row = 0; row < PressConstants.Rows; row++)
                 {
-                    openIndices.Add(col * PressConstants.Rows + row);
+                    int idx = col * PressConstants.Rows + row;
+                    if (autoLockedMask != null && autoLockedMask[idx])
+                    {
+                        continue;
+                    }
+                    openIndices.Add(idx);
                 }
             }
 
@@ -529,13 +1044,17 @@ namespace Deadpress.Core
             return id == GlyphId.Dagger || id == GlyphId.DoubleDagger;
         }
 
-        private static bool CellCountsAs(GlyphId cell, GlyphId target, bool pairMode)
+        private static bool CellCountsAs(GlyphId cell, GlyphId target, bool pairMode, bool redactedWildForDaggers)
         {
             if (cell == target)
             {
                 return true;
             }
             if (cell == GlyphId.Manicule && target != GlyphId.RedactedBar)
+            {
+                return true;
+            }
+            if (redactedWildForDaggers && cell == GlyphId.RedactedBar && IsDaggerFamily(target))
             {
                 return true;
             }
@@ -549,6 +1068,7 @@ namespace Deadpress.Core
         private static bool TryResolveShapeGlyph(
             GlyphId[] grid,
             IReadOnlyList<GridCoord> shape,
+            bool redactedWildForDaggers,
             out GlyphId target,
             out bool isDaggerPair)
         {
@@ -556,6 +1076,7 @@ namespace Deadpress.Core
             isDaggerPair = false;
 
             bool hasManicule = false;
+            bool hasRedacted = false;
             bool hasConcrete = false;
             bool hasDag = false;
             bool hasDdag = false;
@@ -568,7 +1089,12 @@ namespace Deadpress.Core
                 GlyphId id = grid[shape[i].FlatIndex];
                 if (id == GlyphId.RedactedBar)
                 {
-                    return false;
+                    if (!redactedWildForDaggers)
+                    {
+                        return false;
+                    }
+                    hasRedacted = true;
+                    continue;
                 }
                 if (id == GlyphId.Manicule)
                 {
@@ -600,6 +1126,22 @@ namespace Deadpress.Core
                 }
             }
 
+            if (hasRedacted)
+            {
+                if (!hasConcrete || !allConcreteDaggers)
+                {
+                    return false;
+                }
+                if (hasDag && hasDdag)
+                {
+                    target = GlyphId.Dagger;
+                    isDaggerPair = true;
+                    return true;
+                }
+                target = firstConcrete;
+                return true;
+            }
+
             if (hasConcrete)
             {
                 if (allConcreteDaggers && hasDag && hasDdag)
@@ -629,11 +1171,12 @@ namespace Deadpress.Core
             GlyphId[] grid,
             IReadOnlyList<GridCoord> shape,
             GlyphId target,
-            bool pairMode)
+            bool pairMode,
+            bool redactedWildForDaggers)
         {
             for (int i = 0; i < shape.Count; i++)
             {
-                if (!CellCountsAs(grid[shape[i].FlatIndex], target, pairMode))
+                if (!CellCountsAs(grid[shape[i].FlatIndex], target, pairMode, redactedWildForDaggers))
                 {
                     return false;
                 }

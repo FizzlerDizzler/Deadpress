@@ -8,15 +8,23 @@ namespace Deadpress.Core
         public const int Cols = 5;
         public const int Rows = 3;
         public const int CellCount = Cols * Rows;
+        public const int DrumSlotCount = 12;
+        public const int TypeDieOffersPerEdition = 3;
         public const int MinClamps = 2;
         public const int MaxClamps = 5;
         public const int BlackoutThreshold = 3;
+        public const int BloodNibBlackoutThreshold = 4;
+        public const int BloodNibRedactedFlatBonus = 12;
         public const int DefaultPressure = 3;
         public const int OvertimePulls = 4;
         public const int Cycle3MissFingers = 2;
         public const int MaxDigitsPerHand = 5;
         public const int TotalDigits = MaxDigitsPerHand * 2;
+        public const int ProstheticStampCost = 2;
         public const float BloodInkPerSeveredDigit = 0.15f;
+        public const float TourniquetBloodInkPerSeveredDigit = 0.30f;
+        public const int BloodInkOverdriveFingerThreshold = 8;
+        public const float BloodInkOverdrivePerStack = 0.25f;
         public const float DaggerPairMultiplier = 1.6f;
         public const float Col5NearMissSlowRollThreshold = 0.65f;
         public const float ProofCheckCycle1Ratio = 0.25f;
@@ -93,6 +101,14 @@ namespace Deadpress.Core
         BrassSplint = 2
     }
 
+    public enum ProstheticKind
+    {
+        None = 0,
+        BrassThimble = 1,
+        IronKnuckleSplint = 2,
+        BloodNib = 3
+    }
+
     public enum HandPenaltyKind
     {
         None = 0,
@@ -110,6 +126,40 @@ namespace Deadpress.Core
         BrassClamp = 2,
         ExtraPulls = 3,
         BypassFuse = 4
+    }
+
+    public enum TypeDieArchetype
+    {
+        Pressure = 0,
+        InkScaling = 1,
+        CrucibleFlesh = 2,
+        Sabotage = 3
+    }
+
+    public enum TypeDieEffectKind
+    {
+        BrassCaliper = 0,
+        SteamRegulator = 1,
+        BoilerGovernor = 2,
+        LeadTypeCase = 3,
+        HalftoneScreen = 4,
+        DoubleStrikeRoller = 5,
+        SlagLadle = 6,
+        IronKnuckleBlock = 7,
+        TourniquetClamp = 8,
+        CensorsRazor = 9,
+        UndergroundPamphlet = 10,
+        SmugglersChase = 11
+    }
+
+    public enum CensorDecreeId
+    {
+        AdjacentClampHeatDouble = 0,
+        LeadRationingUnclampedMult = 1,
+        GagOrderHeldManiculeRedacts = 2,
+        OuterDrumCensorshipTax = 3,
+        ShortShiftMandate = 4,
+        OverheatedInkRail = 5
     }
 
     [Serializable]
@@ -239,6 +289,147 @@ namespace Deadpress.Core
     }
 
     [Serializable]
+    public sealed class TypeDieDef
+    {
+        public string Id { get; }
+        public string Name { get; }
+        public TypeDieArchetype Archetype { get; }
+        public TypeDieEffectKind EffectKind { get; }
+        public int StampCost { get; }
+        public string Description { get; }
+        public string FlavorText { get; }
+
+        public TypeDieDef(
+            string id,
+            string name,
+            TypeDieArchetype archetype,
+            TypeDieEffectKind effectKind,
+            int stampCost,
+            string description,
+            string flavorText)
+        {
+            Id = id;
+            Name = name;
+            Archetype = archetype;
+            EffectKind = effectKind;
+            StampCost = stampCost;
+            Description = description;
+            FlavorText = flavorText;
+        }
+    }
+
+    [Serializable]
+    public sealed class TypeDieOffer
+    {
+        public string Id { get; }
+        public string Name { get; }
+        public TypeDieArchetype Archetype { get; }
+        public int StampCost { get; }
+        public string Description { get; }
+        public string FlavorText { get; }
+        public bool Purchased { get; }
+        public bool CanAfford { get; }
+
+        public TypeDieOffer(
+            string id,
+            string name,
+            TypeDieArchetype archetype,
+            int stampCost,
+            string description,
+            string flavorText,
+            bool purchased,
+            bool canAfford)
+        {
+            Id = id;
+            Name = name;
+            Archetype = archetype;
+            StampCost = stampCost;
+            Description = description;
+            FlavorText = flavorText;
+            Purchased = purchased;
+            CanAfford = canAfford;
+        }
+    }
+
+    [Serializable]
+    public sealed class GraftedDieSlot
+    {
+        public int Col { get; }
+        public int DrumSlot { get; }
+        public string DieId { get; }
+        public string Name { get; }
+        public TypeDieArchetype Archetype { get; }
+        public TypeDieEffectKind EffectKind { get; }
+        public string Description { get; }
+
+        public GraftedDieSlot(
+            int col,
+            int drumSlot,
+            string dieId,
+            string name,
+            TypeDieArchetype archetype,
+            TypeDieEffectKind effectKind,
+            string description)
+        {
+            Col = col;
+            DrumSlot = drumSlot;
+            DieId = dieId;
+            Name = name;
+            Archetype = archetype;
+            EffectKind = effectKind;
+            Description = description;
+        }
+    }
+
+    [Serializable]
+    public sealed class CensorDecreeDef
+    {
+        public CensorDecreeId Id { get; }
+        public string Title { get; }
+        public string PenaltyTag { get; }
+        public string RuleSummary { get; }
+        public string Severity { get; }
+
+        public CensorDecreeDef(
+            CensorDecreeId id,
+            string title,
+            string penaltyTag,
+            string ruleSummary,
+            string severity)
+        {
+            Id = id;
+            Title = title;
+            PenaltyTag = penaltyTag;
+            RuleSummary = ruleSummary;
+            Severity = severity;
+        }
+    }
+
+    [Serializable]
+    public sealed class ProstheticOffer
+    {
+        public ProstheticKind Kind { get; }
+        public string Name { get; }
+        public string Description { get; }
+        public int StampCost { get; }
+        public bool CanAfford { get; }
+
+        public ProstheticOffer(
+            ProstheticKind kind,
+            string name,
+            string description,
+            int stampCost,
+            bool canAfford)
+        {
+            Kind = kind;
+            Name = name;
+            Description = description;
+            StampCost = stampCost;
+            CanAfford = canAfford;
+        }
+    }
+
+    [Serializable]
     public readonly struct ClampJamState
     {
         public readonly int ClampsOwned;
@@ -305,6 +496,8 @@ namespace Deadpress.Core
         private readonly GlyphId[] _grid;
         private readonly bool[] _heldColumns;
         private readonly bool[] _forcedCells;
+        private readonly int[] _drumStopOffsets;
+        private readonly string[] _visibleDieIds;
 
         public int PullIndex { get; }
         public int SeedStep { get; }
@@ -328,6 +521,21 @@ namespace Deadpress.Core
         public float EditionMult { get; }
         public int ConsecutiveMisses { get; }
         public int ConsecutiveHits { get; }
+        public IReadOnlyList<int> DrumStopOffsets { get; }
+        public int ActiveVisibleDieCount { get; }
+        public int AdjacentDiePairCount { get; }
+        public int AdjacencyPressureBonus { get; }
+        public float AdjacencyJamReduction { get; }
+        public int DiePressureBonus { get; }
+        public int FlatDieBonusImpressions { get; }
+        public bool HalftoneTriggered { get; }
+        public bool DoubleStrikeTriggered { get; }
+        public int BloodNibBonusImpressions { get; }
+        public int RedactedConvertedCount { get; }
+        public bool BloodNibThresholdConsumed { get; }
+        public bool JamShieldAbsorbed { get; }
+        public bool GagOrderConvertedManicule { get; }
+        public IReadOnlyList<GridCoord> AutoHeldDaggerCells { get; }
 
         public PullResult(
             int pullIndex,
@@ -354,7 +562,22 @@ namespace Deadpress.Core
             float bloodInkMult,
             float editionMult,
             int consecutiveMisses,
-            int consecutiveHits)
+            int consecutiveHits,
+            int[] drumStopOffsets = null,
+            string[] visibleDieIds = null,
+            int adjacentDiePairCount = 0,
+            int adjacencyPressureBonus = 0,
+            float adjacencyJamReduction = 0f,
+            int diePressureBonus = 0,
+            int flatDieBonusImpressions = 0,
+            bool halftoneTriggered = false,
+            bool doubleStrikeTriggered = false,
+            int bloodNibBonusImpressions = 0,
+            int redactedConvertedCount = 0,
+            bool bloodNibThresholdConsumed = false,
+            bool jamShieldAbsorbed = false,
+            bool gagOrderConvertedManicule = false,
+            IReadOnlyList<GridCoord> autoHeldDaggerCells = null)
         {
             if (grid == null || grid.Length != PressConstants.CellCount)
             {
@@ -367,6 +590,21 @@ namespace Deadpress.Core
             _forcedCells = forcedCells != null && forcedCells.Length == PressConstants.CellCount
                 ? (bool[])forcedCells.Clone()
                 : new bool[PressConstants.CellCount];
+            _drumStopOffsets = drumStopOffsets != null && drumStopOffsets.Length == PressConstants.Cols
+                ? (int[])drumStopOffsets.Clone()
+                : new int[PressConstants.Cols];
+            _visibleDieIds = visibleDieIds != null && visibleDieIds.Length == PressConstants.CellCount
+                ? (string[])visibleDieIds.Clone()
+                : new string[PressConstants.CellCount];
+
+            int activeCount = 0;
+            for (int i = 0; i < _visibleDieIds.Length; i++)
+            {
+                if (!string.IsNullOrEmpty(_visibleDieIds[i]))
+                {
+                    activeCount += 1;
+                }
+            }
 
             PullIndex = pullIndex;
             SeedStep = seedStep;
@@ -390,6 +628,21 @@ namespace Deadpress.Core
             EditionMult = editionMult;
             ConsecutiveMisses = consecutiveMisses;
             ConsecutiveHits = consecutiveHits;
+            DrumStopOffsets = Array.AsReadOnly(_drumStopOffsets);
+            ActiveVisibleDieCount = activeCount;
+            AdjacentDiePairCount = adjacentDiePairCount;
+            AdjacencyPressureBonus = adjacencyPressureBonus;
+            AdjacencyJamReduction = adjacencyJamReduction;
+            DiePressureBonus = diePressureBonus;
+            FlatDieBonusImpressions = flatDieBonusImpressions;
+            HalftoneTriggered = halftoneTriggered;
+            DoubleStrikeTriggered = doubleStrikeTriggered;
+            BloodNibBonusImpressions = bloodNibBonusImpressions;
+            RedactedConvertedCount = redactedConvertedCount;
+            BloodNibThresholdConsumed = bloodNibThresholdConsumed;
+            JamShieldAbsorbed = jamShieldAbsorbed;
+            GagOrderConvertedManicule = gagOrderConvertedManicule;
+            AutoHeldDaggerCells = autoHeldDaggerCells ?? Array.Empty<GridCoord>();
         }
 
         public GlyphId GetCell(int col, int row)
@@ -402,6 +655,17 @@ namespace Deadpress.Core
         {
             ValidateCoord(col, row);
             return _forcedCells[col * PressConstants.Rows + row];
+        }
+
+        public string GetVisibleSlotDieId(int col, int row)
+        {
+            ValidateCoord(col, row);
+            return _visibleDieIds[col * PressConstants.Rows + row];
+        }
+
+        public bool IsCellDieActive(int col, int row)
+        {
+            return !string.IsNullOrEmpty(GetVisibleSlotDieId(col, row));
         }
 
         public bool IsColHeld(int col)
@@ -421,6 +685,11 @@ namespace Deadpress.Core
         public bool[] ToHeldColumnsCopy()
         {
             return (bool[])_heldColumns.Clone();
+        }
+
+        public int[] ToDrumStopOffsetsCopy()
+        {
+            return (int[])_drumStopOffsets.Clone();
         }
 
         private static void ValidateCoord(int col, int row)
@@ -444,14 +713,27 @@ namespace Deadpress.Core
         public readonly DigitStatus Status;
         public readonly int SeveredAtEdition;
         public readonly int SeveredAtCycle;
+        public readonly ProstheticKind Prosthetic;
 
         public DigitState(HandSide side, int index, DigitStatus status, int severedAtEdition, int severedAtCycle)
+            : this(side, index, status, severedAtEdition, severedAtCycle, ProstheticKind.None)
+        {
+        }
+
+        public DigitState(
+            HandSide side,
+            int index,
+            DigitStatus status,
+            int severedAtEdition,
+            int severedAtCycle,
+            ProstheticKind prosthetic)
         {
             Side = side;
             Index = index;
             Status = status;
             SeveredAtEdition = severedAtEdition;
             SeveredAtCycle = severedAtCycle;
+            Prosthetic = prosthetic;
         }
 
         public bool IsFunctional
@@ -634,6 +916,8 @@ namespace Deadpress.Core
     [Serializable]
     public sealed class SliceSnapshot
     {
+        private readonly string[] _visibleDieIds;
+
         public RunPhase Phase { get; }
         public uint Seed { get; }
         public int EditionNumber { get; }
@@ -676,6 +960,19 @@ namespace Deadpress.Core
         public int TotalPullsThisRun { get; }
         public int EditionsCleared { get; }
         public int BestPullScore { get; }
+        public IReadOnlyList<int> DrumStopOffsets { get; }
+        public IReadOnlyList<TypeDieOffer> TypeDieOffers { get; }
+        public IReadOnlyList<TypeDieDef> UnassignedDies { get; }
+        public IReadOnlyList<GraftedDieSlot> GraftedDies { get; }
+        public CensorDecreeDef ActiveDecree { get; }
+        public IReadOnlyList<ProstheticOffer> ProstheticOffers { get; }
+        public int UnSplintedStubCount { get; }
+        public int BloodInkOverdriveStacks { get; }
+        public float BloodInkOverdriveBonus { get; }
+        public bool IsBloodInkOverdrive { get; }
+        public int JamShieldChargesRemaining { get; }
+        public bool CanLockInEarly { get; }
+        public int EarlyLockInBonusStamps { get; }
 
         public SliceSnapshot(
             RunPhase phase,
@@ -718,7 +1015,21 @@ namespace Deadpress.Core
             int consecutiveHits,
             int totalPullsThisRun,
             int editionsCleared,
-            int bestPullScore)
+            int bestPullScore,
+            IReadOnlyList<int> drumStopOffsets = null,
+            string[] visibleDieIds = null,
+            IReadOnlyList<TypeDieOffer> typeDieOffers = null,
+            IReadOnlyList<TypeDieDef> unassignedDies = null,
+            IReadOnlyList<GraftedDieSlot> graftedDies = null,
+            CensorDecreeDef activeDecree = null,
+            IReadOnlyList<ProstheticOffer> prostheticOffers = null,
+            int unSplintedStubCount = 0,
+            int bloodInkOverdriveStacks = 0,
+            float bloodInkOverdriveBonus = 0f,
+            bool isBloodInkOverdrive = false,
+            int jamShieldChargesRemaining = 0,
+            bool canLockInEarly = false,
+            int earlyLockInBonusStamps = 0)
         {
             Phase = phase;
             Seed = seed;
@@ -762,6 +1073,40 @@ namespace Deadpress.Core
             TotalPullsThisRun = totalPullsThisRun;
             EditionsCleared = editionsCleared;
             BestPullScore = bestPullScore;
+            DrumStopOffsets = drumStopOffsets ?? Array.AsReadOnly(new int[PressConstants.Cols]);
+            _visibleDieIds = visibleDieIds != null && visibleDieIds.Length == PressConstants.CellCount
+                ? (string[])visibleDieIds.Clone()
+                : new string[PressConstants.CellCount];
+            TypeDieOffers = typeDieOffers ?? Array.Empty<TypeDieOffer>();
+            UnassignedDies = unassignedDies ?? Array.Empty<TypeDieDef>();
+            GraftedDies = graftedDies ?? Array.Empty<GraftedDieSlot>();
+            ActiveDecree = activeDecree;
+            ProstheticOffers = prostheticOffers ?? Array.Empty<ProstheticOffer>();
+            UnSplintedStubCount = unSplintedStubCount;
+            BloodInkOverdriveStacks = bloodInkOverdriveStacks;
+            BloodInkOverdriveBonus = bloodInkOverdriveBonus;
+            IsBloodInkOverdrive = isBloodInkOverdrive;
+            JamShieldChargesRemaining = jamShieldChargesRemaining;
+            CanLockInEarly = canLockInEarly;
+            EarlyLockInBonusStamps = earlyLockInBonusStamps;
+        }
+
+        public string GetVisibleSlotDieId(int col, int row)
+        {
+            if (col < 0 || col >= PressConstants.Cols)
+            {
+                throw new ArgumentOutOfRangeException(nameof(col));
+            }
+            if (row < 0 || row >= PressConstants.Rows)
+            {
+                throw new ArgumentOutOfRangeException(nameof(row));
+            }
+            return _visibleDieIds[col * PressConstants.Rows + row];
+        }
+
+        public bool IsCellDieActive(int col, int row)
+        {
+            return !string.IsNullOrEmpty(GetVisibleSlotDieId(col, row));
         }
     }
 
@@ -769,6 +1114,7 @@ namespace Deadpress.Core
     {
         public SeededRng Rng { get; set; }
         public int PullIndex { get; set; }
+        public int CyclePullIndex { get; set; }
         public int Pressure { get; set; } = PressConstants.DefaultPressure;
         public int ConsecutiveMisses { get; set; }
         public int ConsecutiveHits { get; set; }
@@ -778,11 +1124,19 @@ namespace Deadpress.Core
         public int ClampsOwned { get; set; } = PressConstants.MinClamps;
         public bool[] HeldColumns { get; set; }
         public GlyphId[] PreviousGrid { get; set; }
+        public int[] PreviousDrumStopOffsets { get; set; }
         public float RedactedWeightBonus { get; set; }
         public float ExtraLeverJamChance { get; set; }
         public bool BlackoutBypassArmed { get; set; }
         public int BonusPullsOnBypass { get; set; } = 2;
         public int FunctionalFingersRemaining { get; set; } = PressConstants.TotalDigits;
+        public int SeveredDigitCount { get; set; }
         public bool SkipJamCheck { get; set; }
+        public GraftedDieSlot[] GraftedDies { get; set; }
+        public CensorDecreeDef ActiveDecree { get; set; }
+        public bool[] BrassThimbleColumns { get; set; }
+        public int JamShieldChargesRemaining { get; set; }
+        public bool BloodNibActive { get; set; }
+        public bool BloodNibThresholdRaiseAvailable { get; set; }
     }
 }

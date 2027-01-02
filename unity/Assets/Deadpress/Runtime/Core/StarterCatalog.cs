@@ -5,6 +5,7 @@ namespace Deadpress.Core
 {
     /// <summary>
     /// Starter vertical-slice catalog matching DEADPRESS glyphs.json, patterns.json,
+    /// 12 craftable Type-Dies, 6 Censor Decrees, 3 Crucible Prosthetics,
     /// clamp jam heat table, cycle modes, and 3-edition slice quotas.
     /// </summary>
     public static class StarterCatalog
@@ -115,6 +116,146 @@ namespace Deadpress.Core
                 "Thick black censor ink smear")
         };
 
+        private static readonly TypeDieDef[] TypeDieDefs =
+        {
+            new TypeDieDef(
+                "brass_caliper",
+                "Brass Caliper",
+                TypeDieArchetype.Pressure,
+                TypeDieEffectKind.BrassCaliper,
+                1,
+                "+2 Pressure on Pull 1.",
+                "The first bite of the cylinder is always the deepest."),
+            new TypeDieDef(
+                "steam_regulator",
+                "Steam Regulator",
+                TypeDieArchetype.Pressure,
+                TypeDieEffectKind.SteamRegulator,
+                2,
+                "+4 Pressure every 3rd pull.",
+                "A brass valve that coughs when the boiler sulks."),
+            new TypeDieDef(
+                "boiler_governor",
+                "Boiler Governor",
+                TypeDieArchetype.Pressure,
+                TypeDieEffectKind.BoilerGovernor,
+                1,
+                "+1 Pressure on every pull.",
+                "Weighted brass balls spin steady while the pipes beg for mercy."),
+            new TypeDieDef(
+                "lead_type_case",
+                "Lead Type-Case",
+                TypeDieArchetype.InkScaling,
+                TypeDieEffectKind.LeadTypeCase,
+                1,
+                "+2 base value to Section Mark and Ampersand.",
+                "The case remembers every masthead it has set."),
+            new TypeDieDef(
+                "halftone_screen",
+                "Halftone Screen",
+                TypeDieArchetype.InkScaling,
+                TypeDieEffectKind.HalftoneScreen,
+                2,
+                "x1.5 Pattern Mult if 3+ patterns score in one pull.",
+                "Dots become a picture only when they crowd."),
+            new TypeDieDef(
+                "double_strike_roller",
+                "Double-Strike Roller",
+                TypeDieArchetype.InkScaling,
+                TypeDieEffectKind.DoubleStrikeRoller,
+                2,
+                "The last scored pattern each pull scores twice.",
+                "The roller comes back for the wet ink."),
+            new TypeDieDef(
+                "slag_ladle",
+                "Slag Ladle",
+                TypeDieArchetype.CrucibleFlesh,
+                TypeDieEffectKind.SlagLadle,
+                1,
+                "+2 Brass Stamps when smelting/crafting a Crucible prosthetic.",
+                "Waste metal still spends."),
+            new TypeDieDef(
+                "iron_knuckle_block",
+                "Iron Knuckle Block",
+                TypeDieArchetype.CrucibleFlesh,
+                TypeDieEffectKind.IronKnuckleBlock,
+                2,
+                "+1 Pressure per 2 severed biological digits.",
+                "Where flesh gives out, cast iron remembers how to lean."),
+            new TypeDieDef(
+                "tourniquet_clamp",
+                "Tourniquet Clamp",
+                TypeDieArchetype.CrucibleFlesh,
+                TypeDieEffectKind.TourniquetClamp,
+                3,
+                "Blood-Ink base per severed digit becomes +0.30x instead of +0.15x.",
+                "The ink trough drinks faster when the clamp is tight."),
+            new TypeDieDef(
+                "censors_razor",
+                "Censor's Razor",
+                TypeDieArchetype.Sabotage,
+                TypeDieEffectKind.CensorsRazor,
+                2,
+                "+0.50x Edition Mult per Redacted Bar on sheet if count < 3.",
+                "A little censorship sells. Too much burns the run."),
+            new TypeDieDef(
+                "underground_pamphlet",
+                "Underground Pamphlet",
+                TypeDieArchetype.Sabotage,
+                TypeDieEffectKind.UndergroundPamphlet,
+                3,
+                "Redacted Bars count as wild for Dagger and Double-Dagger patterns.",
+                "What they black out, the dagger still prints."),
+            new TypeDieDef(
+                "smugglers_chase",
+                "Smuggler's Chase",
+                TypeDieArchetype.Sabotage,
+                TypeDieEffectKind.SmugglersChase,
+                2,
+                "+10 flat Impressions on scoring pull with 0 Redacted Bars.",
+                "Double-walled lockup that clears customs without a smear.")
+        };
+
+        private static readonly CensorDecreeDef[] CensorDecreeDefs =
+        {
+            new CensorDecreeDef(
+                CensorDecreeId.AdjacentClampHeatDouble,
+                "ADJACENT LOCK-BAR SURGE",
+                "ADJ HOLD x2 JAM",
+                "Adjacent clamped columns double clamp jam heat (x2.0).",
+                "strict"),
+            new CensorDecreeDef(
+                CensorDecreeId.LeadRationingUnclampedMult,
+                "LEAD RATIONING ORDER",
+                "0 HELD x1.5 / -1P HOLD",
+                "0 clamped columns grants x1.5 Pattern Mult; each clamped column trims -1 Pressure.",
+                "strict"),
+            new CensorDecreeDef(
+                CensorDecreeId.GagOrderHeldManiculeRedacts,
+                "BUREAU GAG ORDER",
+                "HELD -> REDACTS",
+                "Any Manicule held in a clamped column converts into a Redacted Bar on the next pull.",
+                "strict"),
+            new CensorDecreeDef(
+                CensorDecreeId.OuterDrumCensorshipTax,
+                "OUTER DRUM CENSORSHIP TAX",
+                "OUTER +2 RED / MID +20%",
+                "Outer columns 1 and 5 gain +2.0 Redacted Bar weight; inner-column (2-4) patterns gain +20% score.",
+                "strict"),
+            new CensorDecreeDef(
+                CensorDecreeId.ShortShiftMandate,
+                "SHORT-SHIFT MANDATE",
+                "FULL 5P / SHORT +4S +1P",
+                "Full Press has 5 pulls instead of 6; Short Edition grants 4 Brass Stamps and +1 Pressure.",
+                "advisory"),
+            new CensorDecreeDef(
+                CensorDecreeId.OverheatedInkRail,
+                "OVERHEATED INK RAIL",
+                "+8% JAM/HOLD / CLEAN +10",
+                "+8% jam heat per clamped column, Bypass Fuse bonus pulls reduced to +1, clean 0-Redacted scoring pulls gain +10 IMP.",
+                "lethal")
+        };
+
         private static readonly PatternDef[] PatternDefs = BuildPatterns();
 
         private static readonly CycleModeConfig[] CycleModes =
@@ -143,6 +284,8 @@ namespace Deadpress.Core
         private static readonly Dictionary<GlyphId, GlyphDef> GlyphById = BuildGlyphById();
         private static readonly Dictionary<string, GlyphDef> GlyphByKey = BuildGlyphByKey();
         private static readonly Dictionary<PatternId, PatternDef> PatternById = BuildPatternById();
+        private static readonly Dictionary<string, TypeDieDef> TypeDieById = BuildTypeDieById();
+        private static readonly Dictionary<CensorDecreeId, CensorDecreeDef> DecreeById = BuildDecreeById();
 
         public static IReadOnlyList<GlyphDef> Glyphs
         {
@@ -152,6 +295,16 @@ namespace Deadpress.Core
         public static IReadOnlyList<PatternDef> Patterns
         {
             get { return PatternDefs; }
+        }
+
+        public static IReadOnlyList<TypeDieDef> TypeDies
+        {
+            get { return TypeDieDefs; }
+        }
+
+        public static IReadOnlyList<CensorDecreeDef> CensorDecrees
+        {
+            get { return CensorDecreeDefs; }
         }
 
         public static IReadOnlyList<CycleModeConfig> Modes
@@ -182,6 +335,113 @@ namespace Deadpress.Core
         public static PatternDef GetPattern(PatternId id)
         {
             return PatternById[id];
+        }
+
+        public static bool TryGetTypeDie(string dieId, out TypeDieDef def)
+        {
+            if (string.IsNullOrEmpty(dieId))
+            {
+                def = null;
+                return false;
+            }
+            return TypeDieById.TryGetValue(dieId.Trim().ToLowerInvariant(), out def);
+        }
+
+        public static TypeDieDef GetTypeDie(string dieId)
+        {
+            if (TryGetTypeDie(dieId, out TypeDieDef def))
+            {
+                return def;
+            }
+            throw new KeyNotFoundException("Unknown Type-Die id: " + dieId);
+        }
+
+        public static CensorDecreeDef GetCensorDecree(CensorDecreeId id)
+        {
+            return DecreeById[id];
+        }
+
+        public static CensorDecreeDef[] RollRunDecrees(uint seed)
+        {
+            CensorDecreeDef[] pool = (CensorDecreeDef[])CensorDecreeDefs.Clone();
+            SeededRng decreeRng = new SeededRng(seed ^ 0x9E3779B9u);
+            decreeRng.Shuffle(pool);
+
+            CensorDecreeDef[] chosen = new CensorDecreeDef[PressConstants.TotalEditions];
+            for (int i = 0; i < chosen.Length; i++)
+            {
+                chosen[i] = pool[i % pool.Length];
+            }
+            return chosen;
+        }
+
+        public static TypeDieDef[] RollTypeDieDefsForEdition(uint seed, int editionNumber)
+        {
+            TypeDieDef[] pool = (TypeDieDef[])TypeDieDefs.Clone();
+            uint edHash = unchecked(seed ^ (0x85EBCA6Bu * (uint)Math.Max(1, editionNumber)) ^ 0xC2B2AE35u);
+            SeededRng offerRng = new SeededRng(edHash);
+            offerRng.Shuffle(pool);
+
+            int count = Math.Min(PressConstants.TypeDieOffersPerEdition, pool.Length);
+            TypeDieDef[] rolled = new TypeDieDef[count];
+            for (int i = 0; i < count; i++)
+            {
+                rolled[i] = pool[i];
+            }
+            return rolled;
+        }
+
+        public static TypeDieOffer[] CreateTypeDieOffers(
+            IReadOnlyList<TypeDieDef> defs,
+            int brassStamps,
+            ISet<string> purchasedIds)
+        {
+            if (defs == null || defs.Count == 0)
+            {
+                return Array.Empty<TypeDieOffer>();
+            }
+            TypeDieOffer[] offers = new TypeDieOffer[defs.Count];
+            for (int i = 0; i < defs.Count; i++)
+            {
+                TypeDieDef d = defs[i];
+                bool purchased = purchasedIds != null && purchasedIds.Contains(d.Id);
+                offers[i] = new TypeDieOffer(
+                    d.Id,
+                    d.Name,
+                    d.Archetype,
+                    d.StampCost,
+                    d.Description,
+                    d.FlavorText,
+                    purchased,
+                    !purchased && brassStamps >= d.StampCost);
+            }
+            return offers;
+        }
+
+        public static ProstheticOffer[] CreateProstheticOffers(int brassStamps, int unSplintedStubCount)
+        {
+            bool canForge = unSplintedStubCount > 0 && brassStamps >= PressConstants.ProstheticStampCost;
+            return new[]
+            {
+                new ProstheticOffer(
+                    ProstheticKind.BrassThimble,
+                    "Brass Thimble",
+                    "Restores grip and auto-locks Dagger/Double-Dagger cells in mapped col without clamp heat.",
+                    PressConstants.ProstheticStampCost,
+                    canForge),
+                new ProstheticOffer(
+                    ProstheticKind.IronKnuckleSplint,
+                    "Iron Knuckle Splint",
+                    "Restores grip and absorbs 1 column or lever jam per cycle.",
+                    PressConstants.ProstheticStampCost,
+                    canForge),
+                new ProstheticOffer(
+                    ProstheticKind.BloodNib,
+                    "Blood Nib",
+                    "Restores grip, converts Redacted Bars into +12 IMP each, and raises blackout threshold to 4 once per cycle.",
+                    PressConstants.ProstheticStampCost,
+                    canForge)
+            };
         }
 
         public static CycleModeConfig GetCycleModeConfig(CycleMode mode)
@@ -315,6 +575,26 @@ namespace Deadpress.Core
             return map;
         }
 
+        private static Dictionary<string, TypeDieDef> BuildTypeDieById()
+        {
+            Dictionary<string, TypeDieDef> map = new Dictionary<string, TypeDieDef>(TypeDieDefs.Length);
+            for (int i = 0; i < TypeDieDefs.Length; i++)
+            {
+                map[TypeDieDefs[i].Id.ToLowerInvariant()] = TypeDieDefs[i];
+            }
+            return map;
+        }
+
+        private static Dictionary<CensorDecreeId, CensorDecreeDef> BuildDecreeById()
+        {
+            Dictionary<CensorDecreeId, CensorDecreeDef> map = new Dictionary<CensorDecreeId, CensorDecreeDef>(CensorDecreeDefs.Length);
+            for (int i = 0; i < CensorDecreeDefs.Length; i++)
+            {
+                map[CensorDecreeDefs[i].Id] = CensorDecreeDefs[i];
+            }
+            return map;
+        }
+
         private static PatternDef[] BuildPatterns()
         {
             List<IReadOnlyList<GridCoord>> row3Shapes = new List<IReadOnlyList<GridCoord>>();
@@ -444,7 +724,7 @@ namespace Deadpress.Core
                 });
             }
 
-            // Note: matches patterns.json id "frame_10" which covers the 12-cell outer perimeter ring.
+            // Matches patterns.json id "frame_10" which covers the 12-cell outer perimeter ring.
             IReadOnlyList<GridCoord>[] frameShapes =
             {
                 new[]

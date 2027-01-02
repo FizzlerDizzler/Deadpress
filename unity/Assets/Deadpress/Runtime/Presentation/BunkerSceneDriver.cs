@@ -7,8 +7,8 @@ using UnityEngine.SceneManagement;
 namespace Deadpress.Presentation
 {
     /// <summary>
-    /// Root scene coordinator wiring Core simulation, procedural art/audio, 3D rig,
-    /// Input System bindings, and 4-state shell HUD.
+    /// Root scene coordinator wiring Core simulation, procedural art/audio, 3-station 3D rig,
+    /// Input System bindings, heat-driven lighting/audio, and modal-free slim HUD.
     /// </summary>
     [DisallowMultipleComponent]
     public class BunkerSceneDriver : MonoBehaviour
@@ -28,6 +28,10 @@ namespace Deadpress.Presentation
         private bool _isMuted;
         private float _savedMusicVol = 0.55f;
         private float _savedSfxVol = 0.85f;
+        private float _effectiveHeat01;
+        private CycleMode _pendingCycleMode = CycleMode.FullPress;
+        private string _selectedUnassignedDieId = string.Empty;
+        private ProstheticKind _selectedProstheticMold = ProstheticKind.None;
         private bool _initialized;
 
         public VerticalSliceRunController Controller
@@ -60,6 +64,31 @@ namespace Deadpress.Presentation
             get { return _isPaused; }
         }
 
+        public float EffectiveHeat01
+        {
+            get { return _effectiveHeat01; }
+        }
+
+        public CycleMode PendingCycleMode
+        {
+            get { return _pendingCycleMode; }
+        }
+
+        public string SelectedUnassignedDieId
+        {
+            get { return _selectedUnassignedDieId; }
+        }
+
+        public ProstheticKind SelectedProstheticMold
+        {
+            get { return _selectedProstheticMold; }
+        }
+
+        public BunkerStation CurrentStation
+        {
+            get { return rig != null ? rig.CurrentStation : BunkerStation.CenterPress; }
+        }
+
         private void Awake()
         {
             InitializeIfNeeded();
@@ -89,6 +118,12 @@ namespace Deadpress.Presentation
             UnsubscribeEvents();
             Time.timeScale = 1f;
             BunkerDitherRendererFeature.RedFlash = 0f;
+            BunkerDitherRendererFeature.HeatLevel = 0f;
+
+            if (bunkerAudio != null)
+            {
+                bunkerAudio.SetConduitHeatHum(0f);
+            }
 
             if (_textures != null)
             {
@@ -102,6 +137,9 @@ namespace Deadpress.Presentation
             InitializeIfNeeded();
             _isPaused = false;
             _chopInFlight = false;
+            _pendingCycleMode = CycleMode.FullPress;
+            _selectedUnassignedDieId = string.Empty;
+            _selectedProstheticMold = ProstheticKind.None;
             Time.timeScale = 1f;
             BunkerDitherRendererFeature.RedFlash = 0f;
 
@@ -115,14 +153,69 @@ namespace Deadpress.Presentation
             if (rig != null)
             {
                 rig.ResetVisuals();
+                rig.SetCycleModePreview(_pendingCycleMode);
+                rig.SetSelectedDieAndMold(_selectedUnassignedDieId, _selectedProstheticMold);
+                rig.SnapToStation(BunkerStation.CenterPress, true);
             }
 
             _controller.StartNewRun(seed);
             if (hud != null)
             {
                 hud.SetScreen(ShellScreen.Playing, true);
+                hud.ClearHoverTooltip();
+                hud.SetStationContext(BunkerStation.CenterPress, false);
             }
             ForceSyncVisuals();
+        }
+
+        public void SnapToStation(BunkerStation station, bool immediate = false)
+        {
+            InitializeIfNeeded();
+            if (rig != null)
+            {
+                rig.SnapToStation(station, immediate);
+            }
+            if (hud != null)
+            {
+                bool guil = _controller != null && _controller.Phase == RunPhase.GuillotineChoice;
+                hud.SetStationContext(station, guil);
+            }
+            if (immediate)
+            {
+                RenderCrispUiNow();
+            }
+        }
+
+        public void TurnStation(int delta)
+        {
+            if (_isPaused || _chopInFlight || _controller == null)
+            {
+                return;
+            }
+            if (_controller.Phase == RunPhase.Title
+                || _controller.Phase == RunPhase.Victory
+                || _controller.Phase == RunPhase.GameOver
+                || _controller.Phase == RunPhase.GuillotineChoice)
+            {
+                return;
+            }
+            if (rig != null)
+            {
+                rig.TurnStation(delta);
+                if (hud != null)
+                {
+                    hud.ClearHoverTooltip();
+                    hud.SetStationContext(rig.CurrentStation, false);
+                }
+            }
+        }
+
+        public void RenderCrispUiNow()
+        {
+            if (hud != null)
+            {
+                hud.RenderCrispUiNow();
+            }
         }
 
         public void ForceSyncVisuals()
@@ -133,8 +226,13 @@ namespace Deadpress.Presentation
             }
 
             SliceSnapshot snap = _controller.GetSnapshot();
+            PushHeatAtmosphere(snap);
+            ValidateSelectionsAgainstSnapshot(snap);
+
             if (rig != null)
             {
+                rig.SetCycleModePreview(_pendingCycleMode);
+                rig.SetSelectedDieAndMold(_selectedUnassignedDieId, _selectedProstheticMold);
                 rig.ShowGridImmediate(snap);
             }
             if (hud != null)
@@ -155,7 +253,11 @@ namespace Deadpress.Presentation
                 {
                     hud.SetScreen(ShellScreen.Playing, true);
                 }
+                hud.SetStationContext(
+                    rig != null ? rig.CurrentStation : BunkerStation.CenterPress,
+                    snap.Phase == RunPhase.GuillotineChoice);
                 hud.ApplySnapshot(snap, false);
+                hud.RenderCrispUiNow();
             }
         }
 
@@ -175,6 +277,7 @@ namespace Deadpress.Presentation
 
             Time.timeScale = 1f;
             BunkerDitherRendererFeature.RedFlash = 0f;
+            BunkerDitherRendererFeature.HeatLevel = 0f;
 
             _textures = new ProceduralNoirTextures((int)defaultSeed);
             _controller = new VerticalSliceRunController();
@@ -185,6 +288,7 @@ namespace Deadpress.Presentation
                 _savedMusicVol = bunkerAudio.MusicVolume;
                 _savedSfxVol = bunkerAudio.SfxVolume;
                 bunkerAudio.SetPausedDuck(false);
+                bunkerAudio.SetConduitHeatHum(0f);
             }
 
             if (rig != null)
@@ -192,6 +296,8 @@ namespace Deadpress.Presentation
                 rig.SetAudio(bunkerAudio);
                 rig.BuildRig(_textures);
                 rig.ResetVisuals();
+                rig.SetCycleModePreview(_pendingCycleMode);
+                rig.SetSelectedDieAndMold(_selectedUnassignedDieId, _selectedProstheticMold);
             }
 
             if (hud != null)
@@ -201,7 +307,9 @@ namespace Deadpress.Presentation
                 hud.SetMuteState(_isMuted);
                 hud.SetAudioSliderValues(_savedMusicVol, _savedSfxVol);
                 hud.SetDitherToggleValue(BunkerDitherRendererFeature.EffectEnabled);
+                hud.SetStationContext(BunkerStation.CenterPress, false);
                 hud.ApplySnapshot(_controller.GetSnapshot(), false);
+                hud.RenderCrispUiNow();
             }
 
             SubscribeEvents();
@@ -215,17 +323,24 @@ namespace Deadpress.Presentation
                 _controller.ClampToggled += OnClampToggled;
                 _controller.CycleModeSelected += OnCycleModeSelected;
                 _controller.UpgradePurchased += OnUpgradePurchased;
+                _controller.TypeDiePurchased += OnTypeDiePurchased;
+                _controller.TypeDieGrafted += OnTypeDieGrafted;
+                _controller.ProstheticCrafted += OnProstheticCrafted;
+                _controller.EarlyDispatchLockedIn += OnEarlyDispatchLockedIn;
                 _controller.RunEnded += OnRunEnded;
             }
 
             if (inputController != null)
             {
                 inputController.PullPressed += OnPullRequested;
+                inputController.EarlyDispatchPressed += OnEarlyDispatchRequested;
                 inputController.ClampKeyPressed += OnClampRequested;
                 inputController.PausePressed += OnPauseToggleRequested;
-                inputController.ToggleCycleLeftPressed += OnToggleCycleLeft;
-                inputController.ToggleCycleRightPressed += OnToggleCycleRight;
+                inputController.TurnLeftPressed += OnTurnLeftRequested;
+                inputController.TurnRightPressed += OnTurnRightRequested;
                 inputController.PointerClickedWorld += OnPointerClickedWorld;
+                inputController.PointerHoveredWorld += OnPointerHoveredWorld;
+                inputController.PointerHoverCleared += OnPointerHoverCleared;
             }
 
             if (hud != null)
@@ -238,11 +353,9 @@ namespace Deadpress.Presentation
                 hud.QuitClicked += OnQuitRequested;
                 hud.PlayAgainClicked += OnRestartScene;
                 hud.PullClicked += OnPullRequested;
+                hud.EarlyDispatchClicked += OnEarlyDispatchRequested;
                 hud.ClampClicked += OnClampRequested;
-                hud.CycleModeClicked += OnCycleModeSelectedFromHud;
-                hud.GuillotineDigitClicked += OnGuillotineDigitChosen;
-                hud.BuyUpgradeClicked += OnBuyUpgradeClicked;
-                hud.NextEditionClicked += OnNextEditionClicked;
+                hud.StationTurnClicked += OnStationTurnClicked;
                 hud.MusicVolumeChanged += OnMusicVolumeChanged;
                 hud.SfxVolumeChanged += OnSfxVolumeChanged;
                 hud.DitherToggled += OnDitherToggled;
@@ -257,17 +370,24 @@ namespace Deadpress.Presentation
                 _controller.ClampToggled -= OnClampToggled;
                 _controller.CycleModeSelected -= OnCycleModeSelected;
                 _controller.UpgradePurchased -= OnUpgradePurchased;
+                _controller.TypeDiePurchased -= OnTypeDiePurchased;
+                _controller.TypeDieGrafted -= OnTypeDieGrafted;
+                _controller.ProstheticCrafted -= OnProstheticCrafted;
+                _controller.EarlyDispatchLockedIn -= OnEarlyDispatchLockedIn;
                 _controller.RunEnded -= OnRunEnded;
             }
 
             if (inputController != null)
             {
                 inputController.PullPressed -= OnPullRequested;
+                inputController.EarlyDispatchPressed -= OnEarlyDispatchRequested;
                 inputController.ClampKeyPressed -= OnClampRequested;
                 inputController.PausePressed -= OnPauseToggleRequested;
-                inputController.ToggleCycleLeftPressed -= OnToggleCycleLeft;
-                inputController.ToggleCycleRightPressed -= OnToggleCycleRight;
+                inputController.TurnLeftPressed -= OnTurnLeftRequested;
+                inputController.TurnRightPressed -= OnTurnRightRequested;
                 inputController.PointerClickedWorld -= OnPointerClickedWorld;
+                inputController.PointerHoveredWorld -= OnPointerHoveredWorld;
+                inputController.PointerHoverCleared -= OnPointerHoverCleared;
             }
 
             if (hud != null)
@@ -280,11 +400,9 @@ namespace Deadpress.Presentation
                 hud.QuitClicked -= OnQuitRequested;
                 hud.PlayAgainClicked -= OnRestartScene;
                 hud.PullClicked -= OnPullRequested;
+                hud.EarlyDispatchClicked -= OnEarlyDispatchRequested;
                 hud.ClampClicked -= OnClampRequested;
-                hud.CycleModeClicked -= OnCycleModeSelectedFromHud;
-                hud.GuillotineDigitClicked -= OnGuillotineDigitChosen;
-                hud.BuyUpgradeClicked -= OnBuyUpgradeClicked;
-                hud.NextEditionClicked -= OnNextEditionClicked;
+                hud.StationTurnClicked -= OnStationTurnClicked;
                 hud.MusicVolumeChanged -= OnMusicVolumeChanged;
                 hud.SfxVolumeChanged -= OnSfxVolumeChanged;
                 hud.DitherToggled -= OnDitherToggled;
@@ -294,6 +412,56 @@ namespace Deadpress.Presentation
         private bool IsBusy()
         {
             return _chopInFlight || (rig != null && rig.IsAnimating);
+        }
+
+        private void PushHeatAtmosphere(SliceSnapshot snap)
+        {
+            if (snap == null || snap.Phase == RunPhase.Title)
+            {
+                _effectiveHeat01 = 0f;
+            }
+            else
+            {
+                _effectiveHeat01 = Mathf.Clamp01(snap.CurrentJamChance);
+            }
+
+            BunkerDitherRendererFeature.HeatLevel = _effectiveHeat01;
+            if (bunkerAudio != null)
+            {
+                bunkerAudio.SetConduitHeatHum(_effectiveHeat01);
+            }
+            if (rig != null)
+            {
+                rig.SetHeatLevel(_effectiveHeat01);
+            }
+        }
+
+        private void ValidateSelectionsAgainstSnapshot(SliceSnapshot snap)
+        {
+            if (snap == null)
+            {
+                return;
+            }
+
+            if (!string.IsNullOrEmpty(_selectedUnassignedDieId))
+            {
+                bool found = false;
+                if (snap.UnassignedDies != null)
+                {
+                    for (int i = 0; i < snap.UnassignedDies.Count; i++)
+                    {
+                        if (string.Equals(snap.UnassignedDies[i].Id, _selectedUnassignedDieId, System.StringComparison.OrdinalIgnoreCase))
+                        {
+                            found = true;
+                            break;
+                        }
+                    }
+                }
+                if (!found)
+                {
+                    _selectedUnassignedDieId = string.Empty;
+                }
+            }
         }
 
         private void OnBeginShiftClicked()
@@ -368,9 +536,11 @@ namespace Deadpress.Presentation
         {
             Time.timeScale = 1f;
             BunkerDitherRendererFeature.RedFlash = 0f;
+            BunkerDitherRendererFeature.HeatLevel = 0f;
             if (bunkerAudio != null)
             {
                 bunkerAudio.SetPausedDuck(false);
+                bunkerAudio.SetConduitHeatHum(0f);
             }
 
             int idx = SceneManager.GetActiveScene().buildIndex;
@@ -388,9 +558,11 @@ namespace Deadpress.Presentation
         {
             Time.timeScale = 1f;
             BunkerDitherRendererFeature.RedFlash = 0f;
+            BunkerDitherRendererFeature.HeatLevel = 0f;
             if (bunkerAudio != null)
             {
                 bunkerAudio.SetPausedDuck(false);
+                bunkerAudio.SetConduitHeatHum(0f);
             }
 #if UNITY_WEBGL
             int idx = SceneManager.GetActiveScene().buildIndex;
@@ -407,6 +579,21 @@ namespace Deadpress.Presentation
 #endif
         }
 
+        private void OnTurnLeftRequested()
+        {
+            TurnStation(-1);
+        }
+
+        private void OnTurnRightRequested()
+        {
+            TurnStation(1);
+        }
+
+        private void OnStationTurnClicked(int delta)
+        {
+            TurnStation(delta);
+        }
+
         private void OnPullRequested()
         {
             if (_isPaused || IsBusy() || _controller == null)
@@ -420,8 +607,15 @@ namespace Deadpress.Presentation
             }
             if (_controller.Phase == RunPhase.EditionCleared)
             {
-                _controller.ContinueAfterProofCheck();
+                TriggerAdvanceEdition();
                 return;
+            }
+            if (_controller.Phase == RunPhase.CycleSelect)
+            {
+                if (!_controller.SelectCycleMode(_pendingCycleMode))
+                {
+                    return;
+                }
             }
 
             PullResult result = _controller.PullPress();
@@ -432,6 +626,14 @@ namespace Deadpress.Presentation
 
             if (rig != null)
             {
+                if (rig.CurrentStation != BunkerStation.CenterPress)
+                {
+                    rig.SnapToStation(BunkerStation.CenterPress, false);
+                    if (hud != null)
+                    {
+                        hud.SetStationContext(BunkerStation.CenterPress, false);
+                    }
+                }
                 if (hud != null)
                 {
                     hud.ApplySnapshot(_controller.GetSnapshot(), true);
@@ -452,6 +654,28 @@ namespace Deadpress.Presentation
             }
         }
 
+        private void OnEarlyDispatchRequested()
+        {
+            if (_isPaused || IsBusy() || _controller == null)
+            {
+                return;
+            }
+            if (!_controller.CanLockInEarly)
+            {
+                return;
+            }
+
+            if (rig != null)
+            {
+                rig.TriggerEarlyDispatchPlunger();
+            }
+            if (bunkerAudio != null)
+            {
+                bunkerAudio.PlayEarlyDispatchWhoosh();
+            }
+            _controller.LockInDispatchEarly();
+        }
+
         private void OnClampRequested(int col)
         {
             if (_isPaused || IsBusy() || _controller == null)
@@ -461,37 +685,50 @@ namespace Deadpress.Presentation
             _controller.ToggleClamp(col);
         }
 
-        private void OnToggleCycleLeft()
+        private void OnPointerHoveredWorld(Vector2 screenPos)
         {
-            if (_isPaused || IsBusy() || _controller == null)
+            if (_isPaused || IsBusy() || _controller == null || rig == null || hud == null)
             {
                 return;
             }
-            if (_controller.Phase == RunPhase.CycleSelect)
+            if (_controller.Phase == RunPhase.Title
+                || _controller.Phase == RunPhase.Victory
+                || _controller.Phase == RunPhase.GameOver)
             {
-                _controller.SelectCycleMode(CycleMode.FullPress);
+                rig.SetHoveredMarker(null, null);
+                hud.ClearHoverTooltip();
+                return;
+            }
+
+            SliceSnapshot snap = _controller.GetSnapshot();
+            InteractableMarker marker;
+            rig.TryRaycastInteractable(screenPos, out marker);
+
+            string title;
+            string detail;
+            bool alert;
+            rig.SetHoveredMarker(marker, snap, out title, out detail, out alert);
+
+            if (marker != null && (!string.IsNullOrEmpty(title) || !string.IsNullOrEmpty(detail)))
+            {
+                hud.SetHoverTooltip(title, detail, alert);
+            }
+            else
+            {
+                hud.ClearHoverTooltip();
             }
         }
 
-        private void OnToggleCycleRight()
+        private void OnPointerHoverCleared()
         {
-            if (_isPaused || IsBusy() || _controller == null)
+            if (rig != null)
             {
-                return;
+                rig.SetHoveredMarker(null, null);
             }
-            if (_controller.Phase == RunPhase.CycleSelect)
+            if (hud != null)
             {
-                _controller.SelectCycleMode(CycleMode.ShortEdition);
+                hud.ClearHoverTooltip();
             }
-        }
-
-        private void OnCycleModeSelectedFromHud(CycleMode mode)
-        {
-            if (_isPaused || IsBusy() || _controller == null)
-            {
-                return;
-            }
-            _controller.SelectCycleMode(mode);
         }
 
         private void OnPointerClickedWorld(Vector2 screenPos)
@@ -500,48 +737,214 @@ namespace Deadpress.Presentation
             {
                 return;
             }
-            if (_controller.Phase != RunPhase.ReadyToPull && _controller.Phase != RunPhase.Overtime)
+            if (_controller.Phase == RunPhase.Title
+                || _controller.Phase == RunPhase.Victory
+                || _controller.Phase == RunPhase.GameOver)
             {
                 return;
             }
 
-            int clampCol;
-            bool hitLever;
-            if (!rig.TryRaycastInteractable(screenPos, out clampCol, out hitLever))
+            InteractableMarker marker;
+            if (!rig.TryRaycastInteractable(screenPos, out marker) || marker == null)
             {
                 return;
             }
 
-            if (hitLever)
+            switch (marker.kind)
             {
-                OnPullRequested();
-            }
-            else if (clampCol >= 0)
-            {
-                _controller.ToggleClamp(clampCol);
+                case InteractableKind.Clamp:
+                    _controller.ToggleClamp(marker.columnIndex);
+                    break;
+
+                case InteractableKind.Lever:
+                    OnPullRequested();
+                    break;
+
+                case InteractableKind.CycleGearLever:
+                    ToggleCycleGearMode();
+                    break;
+
+                case InteractableKind.EarlyDispatchPlunger:
+                    OnEarlyDispatchRequested();
+                    break;
+
+                case InteractableKind.GuillotineFinger:
+                    TriggerGuillotineChopOnDigit(marker.handSide, marker.digitIndex);
+                    break;
+
+                case InteractableKind.ShopUpgrade:
+                    if (!string.IsNullOrEmpty(marker.itemId))
+                    {
+                        _controller.BuyStampUpgrade(marker.itemId);
+                    }
+                    break;
+
+                case InteractableKind.ShopTypeDie:
+                    if (!string.IsNullOrEmpty(marker.itemId))
+                    {
+                        _controller.BuyTypeDie(marker.itemId);
+                    }
+                    break;
+
+                case InteractableKind.AdvanceEditionLever:
+                    TriggerAdvanceEdition();
+                    break;
+
+                case InteractableKind.UnassignedDie:
+                    SelectUnassignedDie(marker.itemId);
+                    break;
+
+                case InteractableKind.DrumGraftSocket:
+                    TryGraftSelectedDie(marker.columnIndex);
+                    break;
+
+                case InteractableKind.ProstheticMold:
+                    SelectProstheticMold(marker.prostheticKind);
+                    break;
+
+                case InteractableKind.CrucibleStumpTarget:
+                    TryCraftProstheticOnStump(marker.handSide, marker.digitIndex);
+                    break;
+
+                case InteractableKind.DecreeSlip:
+                    if (bunkerAudio != null)
+                    {
+                        bunkerAudio.PlayStampConfirm();
+                    }
+                    break;
             }
         }
 
-        private void OnGuillotineDigitChosen(HandSide side, int digitIndex)
+        private void ToggleCycleGearMode()
         {
-            if (_isPaused || IsBusy() || _controller == null)
+            if (_controller.Phase != RunPhase.CycleSelect)
+            {
+                if (hud != null)
+                {
+                    hud.SetHoverTooltip("GEAR LEVER", "Available between cycles to switch Full/Short edition.", false);
+                }
+                return;
+            }
+
+            _pendingCycleMode = _pendingCycleMode == CycleMode.FullPress
+                ? CycleMode.ShortEdition
+                : CycleMode.FullPress;
+
+            if (rig != null)
+            {
+                rig.SetCycleModePreview(_pendingCycleMode);
+            }
+            if (bunkerAudio != null)
+            {
+                bunkerAudio.PlayGearCycleClunk(_pendingCycleMode == CycleMode.ShortEdition);
+            }
+            RefreshHudAndRig();
+        }
+
+        private void TriggerAdvanceEdition()
+        {
+            if (_controller.Phase != RunPhase.EditionCleared)
             {
                 return;
             }
+            if (bunkerAudio != null)
+            {
+                bunkerAudio.PlayEarlyDispatchWhoosh();
+            }
+            if (_controller.ContinueAfterProofCheck())
+            {
+                if (rig != null)
+                {
+                    rig.SnapToStation(BunkerStation.CenterPress, false);
+                }
+                if (hud != null)
+                {
+                    hud.SetStationContext(BunkerStation.CenterPress, false);
+                }
+            }
+        }
+
+        private void SelectUnassignedDie(string dieId)
+        {
+            if (string.IsNullOrEmpty(dieId))
+            {
+                return;
+            }
+            _selectedUnassignedDieId = string.Equals(_selectedUnassignedDieId, dieId, System.StringComparison.OrdinalIgnoreCase)
+                ? string.Empty
+                : dieId;
+            if (rig != null)
+            {
+                rig.SetSelectedDieAndMold(_selectedUnassignedDieId, _selectedProstheticMold);
+            }
+            if (bunkerAudio != null)
+            {
+                bunkerAudio.PlayClampClick(!string.IsNullOrEmpty(_selectedUnassignedDieId));
+            }
+            RefreshHudAndRig();
+        }
+
+        private void TryGraftSelectedDie(int col)
+        {
+            if (string.IsNullOrEmpty(_selectedUnassignedDieId))
+            {
+                if (hud != null)
+                {
+                    hud.SetHoverTooltip("DRUM SOCKET", "Select an unassigned Type-Die from the oak rack first.", false);
+                }
+                return;
+            }
+            _controller.GraftTypeDieToColumn(_selectedUnassignedDieId, col);
+        }
+
+        private void SelectProstheticMold(ProstheticKind kind)
+        {
+            if (kind == ProstheticKind.None)
+            {
+                return;
+            }
+            _selectedProstheticMold = _selectedProstheticMold == kind ? ProstheticKind.None : kind;
+            if (rig != null)
+            {
+                rig.SetSelectedDieAndMold(_selectedUnassignedDieId, _selectedProstheticMold);
+            }
+            if (bunkerAudio != null)
+            {
+                bunkerAudio.PlayClampClick(_selectedProstheticMold != ProstheticKind.None);
+            }
+            RefreshHudAndRig();
+        }
+
+        private void TryCraftProstheticOnStump(HandSide side, int digitIndex)
+        {
+            if (_selectedProstheticMold == ProstheticKind.None)
+            {
+                if (hud != null)
+                {
+                    hud.SetHoverTooltip("STUMP ANVIL", "Select a Prosthetic Mold (2 ST) beside the crucible first.", false);
+                }
+                return;
+            }
+            _controller.CraftCrucibleProsthetic(side, digitIndex, _selectedProstheticMold);
+        }
+
+        private void TriggerGuillotineChopOnDigit(HandSide side, int digitIndex)
+        {
             if (_controller.Phase != RunPhase.GuillotineChoice)
             {
                 return;
             }
 
-            _chopInFlight = true;
-            if (hud != null)
+            DigitState digit = _controller.Hands.GetDigit(side, digitIndex);
+            if (!digit.IsFunctional)
             {
-                hud.SetModalInteractable(false);
-                hud.ApplySnapshot(_controller.GetSnapshot(), true);
+                return;
             }
 
+            _chopInFlight = true;
             if (rig != null)
             {
+                rig.SetHoveredMarker(null, null);
                 rig.TriggerGuillotineChop(side, digitIndex, () =>
                 {
                     _chopInFlight = false;
@@ -558,24 +961,6 @@ namespace Deadpress.Presentation
                 _controller.ChooseGuillotineSever(side, digitIndex);
                 RefreshHudAndRig();
             }
-        }
-
-        private void OnBuyUpgradeClicked(string upgradeId)
-        {
-            if (_isPaused || IsBusy() || _controller == null)
-            {
-                return;
-            }
-            _controller.BuyStampUpgrade(upgradeId);
-        }
-
-        private void OnNextEditionClicked()
-        {
-            if (_isPaused || IsBusy() || _controller == null)
-            {
-                return;
-            }
-            _controller.ContinueAfterProofCheck();
         }
 
         private void OnMusicVolumeChanged(float v)
@@ -609,16 +994,27 @@ namespace Deadpress.Presentation
         private void OnDitherToggled(bool enabled)
         {
             BunkerDitherRendererFeature.EffectEnabled = enabled;
+            if (hud != null)
+            {
+                hud.SyncOverlayCameraMode(enabled);
+            }
         }
 
         private void OnControllerStateChanged(SliceSnapshot snap)
         {
+            PushHeatAtmosphere(snap);
+            ValidateSelectionsAgainstSnapshot(snap);
+
             if (rig != null)
             {
+                rig.SetSelectedDieAndMold(_selectedUnassignedDieId, _selectedProstheticMold);
                 rig.UpdateFromSnapshot(snap);
             }
             if (hud != null)
             {
+                hud.SetStationContext(
+                    rig != null ? rig.CurrentStation : BunkerStation.CenterPress,
+                    snap.Phase == RunPhase.GuillotineChoice);
                 hud.ApplySnapshot(snap, IsBusy());
             }
         }
@@ -633,6 +1029,11 @@ namespace Deadpress.Presentation
 
         private void OnCycleModeSelected(CycleMode mode)
         {
+            _pendingCycleMode = mode;
+            if (rig != null)
+            {
+                rig.SetCycleModePreview(mode);
+            }
             if (bunkerAudio != null)
             {
                 bunkerAudio.PlayStampConfirm();
@@ -640,6 +1041,51 @@ namespace Deadpress.Presentation
         }
 
         private void OnUpgradePurchased(UpgradeOffer offer)
+        {
+            if (bunkerAudio != null)
+            {
+                bunkerAudio.PlayStampConfirm();
+            }
+        }
+
+        private void OnTypeDiePurchased(TypeDieOffer offer)
+        {
+            if (offer != null)
+            {
+                _selectedUnassignedDieId = offer.Id;
+                if (rig != null)
+                {
+                    rig.SetSelectedDieAndMold(_selectedUnassignedDieId, _selectedProstheticMold);
+                }
+            }
+            if (bunkerAudio != null)
+            {
+                bunkerAudio.PlayStampConfirm();
+            }
+        }
+
+        private void OnTypeDieGrafted(GraftedDieSlot slot)
+        {
+            _selectedUnassignedDieId = string.Empty;
+            if (rig != null)
+            {
+                rig.SetSelectedDieAndMold(_selectedUnassignedDieId, _selectedProstheticMold);
+            }
+            if (bunkerAudio != null)
+            {
+                bunkerAudio.PlayCrucibleProstheticSmelt();
+            }
+        }
+
+        private void OnProstheticCrafted(HandSide side, int digitIndex, ProstheticKind kind)
+        {
+            if (bunkerAudio != null)
+            {
+                bunkerAudio.PlayCrucibleProstheticSmelt();
+            }
+        }
+
+        private void OnEarlyDispatchLockedIn(int bonusStamps)
         {
             if (bunkerAudio != null)
             {
@@ -673,12 +1119,19 @@ namespace Deadpress.Presentation
                 return;
             }
             SliceSnapshot snap = _controller.GetSnapshot();
+            PushHeatAtmosphere(snap);
+            ValidateSelectionsAgainstSnapshot(snap);
+
             if (rig != null)
             {
+                rig.SetSelectedDieAndMold(_selectedUnassignedDieId, _selectedProstheticMold);
                 rig.UpdateFromSnapshot(snap);
             }
             if (hud != null)
             {
+                hud.SetStationContext(
+                    rig != null ? rig.CurrentStation : BunkerStation.CenterPress,
+                    snap.Phase == RunPhase.GuillotineChoice);
                 hud.ApplySnapshot(snap, IsBusy());
             }
         }

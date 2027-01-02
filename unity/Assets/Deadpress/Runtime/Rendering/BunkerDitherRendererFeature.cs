@@ -7,6 +7,9 @@ namespace Deadpress.Rendering
     public sealed class BunkerDitherRendererFeature : ScriptableRendererFeature
     {
         public static float RedFlash { get; set; } = 0f;
+        public static float HeatLevel { get; set; } = 0f;
+        public static RenderTexture CrispUiOverlayTexture { get; set; }
+        public static bool CrispUiOverlayPremultiplied { get; set; } = false;
         public static bool EffectEnabled { get; set; } = true;
 
         [Header("Shader Reference")]
@@ -19,6 +22,7 @@ namespace Deadpress.Rendering
         [Range(4f, 64f)] public float colorLevels = 32f;
         [Range(0f, 1f)] public float scanlineStrength = 0.08f;
         [Range(0f, 1.5f)] public float vignetteStrength = 0.28f;
+        [Range(0f, 1.5f)] public float maxHeatVignetteStrength = 0.48f;
         [Range(0f, 0.5f)] public float grainStrength = 0.045f;
 
         private Material _material;
@@ -82,10 +86,16 @@ namespace Deadpress.Rendering
             private static readonly int ColorLevelsId = Shader.PropertyToID("_ColorLevels");
             private static readonly int ScanlineStrengthId = Shader.PropertyToID("_ScanlineStrength");
             private static readonly int VignetteStrengthId = Shader.PropertyToID("_VignetteStrength");
+            private static readonly int MaxHeatVignetteStrengthId = Shader.PropertyToID("_MaxHeatVignetteStrength");
             private static readonly int GrainStrengthId = Shader.PropertyToID("_GrainStrength");
+            private static readonly int HeatLevelId = Shader.PropertyToID("_HeatLevel");
             private static readonly int RedFlashId = Shader.PropertyToID("_RedFlash");
             private static readonly int VoidColorId = Shader.PropertyToID("_VoidColor");
             private static readonly int FlashColorId = Shader.PropertyToID("_FlashColor");
+            private static readonly int BloodColorId = Shader.PropertyToID("_BloodColor");
+            private static readonly int UiOverlayTexId = Shader.PropertyToID("_UiOverlayTex");
+            private static readonly int HasUiOverlayId = Shader.PropertyToID("_HasUiOverlay");
+            private static readonly int UiOverlayPremultipliedId = Shader.PropertyToID("_UiOverlayPremultiplied");
 
             private readonly BunkerDitherRendererFeature _feature;
             private Material _material;
@@ -108,22 +118,38 @@ namespace Deadpress.Rendering
                 if (renderingData.cameraData.isPreviewCamera || renderingData.cameraData.isSceneViewCamera)
                     return;
 
+                RenderTexture uiOverlay = CrispUiOverlayTexture;
+                bool hasUiOverlay = uiOverlay != null && uiOverlay.IsCreated();
+                RenderTexture camTarget = renderingData.cameraData.camera != null
+                    ? renderingData.cameraData.camera.targetTexture
+                    : null;
+                if (hasUiOverlay && ReferenceEquals(camTarget, uiOverlay))
+                    return;
+
                 RTHandle source = renderingData.cameraData.renderer.cameraColorTargetHandle;
                 if (source == null)
                     return;
 
                 float resX = Mathf.Max(64f, _feature.virtualResolution.x);
                 float resY = Mathf.Max(64f, _feature.virtualResolution.y);
+                float baseVignette = Mathf.Max(0f, _feature.vignetteStrength);
+                float maxHeatVignette = Mathf.Max(baseVignette, _feature.maxHeatVignetteStrength);
 
                 _material.SetVector(VirtualResId, new Vector4(resX, resY, 1f / resX, 1f / resY));
                 _material.SetFloat(DitherStrengthId, _feature.ditherStrength);
                 _material.SetFloat(ColorLevelsId, Mathf.Max(4f, _feature.colorLevels));
                 _material.SetFloat(ScanlineStrengthId, _feature.scanlineStrength);
-                _material.SetFloat(VignetteStrengthId, _feature.vignetteStrength);
+                _material.SetFloat(VignetteStrengthId, baseVignette);
+                _material.SetFloat(MaxHeatVignetteStrengthId, maxHeatVignette);
                 _material.SetFloat(GrainStrengthId, _feature.grainStrength);
+                _material.SetFloat(HeatLevelId, Mathf.Clamp01(HeatLevel));
                 _material.SetFloat(RedFlashId, Mathf.Clamp01(RedFlash));
                 _material.SetColor(VoidColorId, DeadpressPalette.BunkerVoid);
                 _material.SetColor(FlashColorId, DeadpressPalette.CensorRed);
+                _material.SetColor(BloodColorId, DeadpressPalette.BloodInk);
+                _material.SetTexture(UiOverlayTexId, hasUiOverlay ? (Texture)uiOverlay : Texture2D.blackTexture);
+                _material.SetFloat(HasUiOverlayId, hasUiOverlay ? 1f : 0f);
+                _material.SetFloat(UiOverlayPremultipliedId, CrispUiOverlayPremultiplied ? 1f : 0f);
 
                 RenderTextureDescriptor descriptor = renderingData.cameraData.cameraTargetDescriptor;
                 descriptor.depthBufferBits = 0;

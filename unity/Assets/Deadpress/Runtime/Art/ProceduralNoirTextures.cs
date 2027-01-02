@@ -108,7 +108,9 @@ namespace Deadpress.ArtAudio
 
         private readonly int _seed;
         private readonly Shader _urpLitShader;
+        private readonly Shader _urpLitAlphaClipShader;
         private readonly Shader _urpUnlitShader;
+        private readonly WoodcutPrintArt _woodcutArt;
 
         private readonly List<Texture2D> _ownedTextures = new List<Texture2D>(48);
         private readonly List<Sprite> _ownedSprites = new List<Sprite>(20);
@@ -141,13 +143,45 @@ namespace Deadpress.ArtAudio
         public Sprite BrassSplintSprite { get; private set; }
         public Sprite GuillotineBladeCutoutSprite { get; private set; }
 
+        public WoodcutPrintArt WoodcutArt { get { return _woodcutArt; } }
+
+        public Sprite WoodcutLeftPalmSprite { get { return _woodcutArt.WoodcutLeftPalmSprite; } }
+        public Sprite WoodcutRightPalmSprite { get { return _woodcutArt.WoodcutRightPalmSprite; } }
+        public Sprite WoodcutFingerIntactSprite { get { return _woodcutArt.WoodcutFingerIntactSprite; } }
+        public Sprite WoodcutBandagedStubSprite { get { return _woodcutArt.WoodcutBandagedStubSprite; } }
+        public Sprite WoodcutBrassThimbleSprite { get { return _woodcutArt.WoodcutBrassThimbleSprite; } }
+        public Sprite WoodcutIronKnuckleSplintSprite { get { return _woodcutArt.WoodcutIronKnuckleSplintSprite; } }
+        public Sprite WoodcutBloodNibSprite { get { return _woodcutArt.WoodcutBloodNibSprite; } }
+
+        public Material WoodcutLeftPalmMaterial { get { return _woodcutArt.WoodcutLeftPalmMaterial; } }
+        public Material WoodcutRightPalmMaterial { get { return _woodcutArt.WoodcutRightPalmMaterial; } }
+        public Material WoodcutFingerIntactMaterial { get { return _woodcutArt.WoodcutFingerIntactMaterial; } }
+        public Material WoodcutBandagedStubMaterial { get { return _woodcutArt.WoodcutBandagedStubMaterial; } }
+        public Material WoodcutBrassThimbleMaterial { get { return _woodcutArt.WoodcutBrassThimbleMaterial; } }
+        public Material WoodcutIronKnuckleSplintMaterial { get { return _woodcutArt.WoodcutIronKnuckleSplintMaterial; } }
+        public Material WoodcutBloodNibMaterial { get { return _woodcutArt.WoodcutBloodNibMaterial; } }
+
+        public Material DecreeOrderSlipMaterial { get { return _woodcutArt.DecreeOrderSlipMaterial; } }
+        public Sprite DecreeOrderSlipSprite { get { return _woodcutArt.DecreeOrderSlipSprite; } }
+        public Material BloodInkStainDecalMaterial { get { return _woodcutArt.BloodInkStainDecalMaterial; } }
+        public Sprite BloodInkStainDecalSprite { get { return _woodcutArt.BloodInkStainDecalSprite; } }
+        public IReadOnlyDictionary<string, Material> TypeDieFaceplateMaterials
+        {
+            get { return _woodcutArt.TypeDieFaceplateMaterials; }
+        }
+
         public static IReadOnlyList<string> MaterialKeys { get { return OrderedMaterialKeys; } }
         public static IReadOnlyList<string> GlyphKeys { get { return OrderedGlyphKeys; } }
         public static IReadOnlyList<string> ForegroundSpriteKeys { get { return OrderedForegroundKeys; } }
+        public static IReadOnlyList<string> WoodcutHandKeys { get { return WoodcutPrintArt.HandKeys; } }
+        public static IReadOnlyList<string> TypeDieArchetypeKeys { get { return WoodcutPrintArt.ArchetypeKeys; } }
 
         public int MaterialCount { get { return _materials.Count; } }
         public int GlyphCount { get { return _glyphSprites.Count; } }
         public int ForegroundSpriteCount { get { return _foregroundSprites.Count; } }
+        public int WoodcutHandCount { get { return _woodcutArt.HandCount; } }
+        public int ProofPlateCount { get { return _woodcutArt.ProofPlateCount; } }
+        public int TypeDieFaceplateCount { get { return _woodcutArt.TypeDieFaceplateCount; } }
 
         public ProceduralNoirTextures(int seed = 1924)
         {
@@ -178,10 +212,25 @@ namespace Deadpress.ArtAudio
                 _urpLitShader = _urpUnlitShader;
             }
 
+            _urpLitAlphaClipShader = Shader.Find("Universal Render Pipeline/Lit");
+            if (_urpLitAlphaClipShader == null)
+            {
+                Material keepAlphaClip = Resources.Load<Material>("ShaderKeepers/KeepLitAlphaClip");
+                if (keepAlphaClip != null)
+                {
+                    _urpLitAlphaClipShader = keepAlphaClip.shader;
+                }
+            }
+            if (_urpLitAlphaClipShader == null)
+            {
+                _urpLitAlphaClipShader = _urpLitShader;
+            }
+
             RegisterGlyphAliases();
             BuildPbrMaterials();
             BuildGlyphSpritesAndMaterials();
             BuildForegroundSprites();
+            _woodcutArt = new WoodcutPrintArt(_seed, _urpLitShader, _urpLitAlphaClipShader, _urpUnlitShader, NormalizeGlyphKey);
         }
 
         public Material GetMaterial(string key)
@@ -246,6 +295,73 @@ namespace Deadpress.ArtAudio
             return LeftPalmSprite;
         }
 
+        public Sprite GetWoodcutHandSprite(string key)
+        {
+            return _woodcutArt.GetHandSprite(key);
+        }
+
+        public Texture2D GetWoodcutHandTexture(string key)
+        {
+            return _woodcutArt.GetHandTexture(key);
+        }
+
+        public Material GetWoodcutHandMaterial(string key)
+        {
+            return _woodcutArt.GetHandMaterial(key);
+        }
+
+        public Material GetHandHoverMaterial(string key)
+        {
+            return _woodcutArt.GetHandHoverMaterial(key);
+        }
+
+        public Material CreateCensorRedHoverVariant(Material source, string variantName = null)
+        {
+            return _woodcutArt.CreateCensorRedHoverVariant(source, variantName);
+        }
+
+        public Texture2D GetProofPlateTexture(string glyphKey, bool hasGraftedDie)
+        {
+            return _woodcutArt.GetProofPlateTexture(glyphKey, hasGraftedDie);
+        }
+
+        public Sprite GetProofPlateSprite(string glyphKey, bool hasGraftedDie)
+        {
+            return _woodcutArt.GetProofPlateSprite(glyphKey, hasGraftedDie);
+        }
+
+        public Sprite GetProofPlateSprite(int glyphIndex, bool hasGraftedDie)
+        {
+            int idx = WrapGlyphIndex(glyphIndex);
+            return _woodcutArt.GetProofPlateSprite(OrderedGlyphKeys[idx], hasGraftedDie);
+        }
+
+        public Material GetProofPlateMaterial(string glyphKey, bool hasGraftedDie)
+        {
+            return _woodcutArt.GetProofPlateMaterial(glyphKey, hasGraftedDie);
+        }
+
+        public Material GetProofPlateMaterial(int glyphIndex, bool hasGraftedDie)
+        {
+            int idx = WrapGlyphIndex(glyphIndex);
+            return _woodcutArt.GetProofPlateMaterial(OrderedGlyphKeys[idx], hasGraftedDie);
+        }
+
+        public Material GetTypeDieFaceplateMaterial(string archetypeKey)
+        {
+            return _woodcutArt.GetTypeDieFaceplateMaterial(archetypeKey);
+        }
+
+        public Sprite GetTypeDieFaceplateSprite(string archetypeKey)
+        {
+            return _woodcutArt.GetTypeDieFaceplateSprite(archetypeKey);
+        }
+
+        public Texture2D GetTypeDieFaceplateTexture(string archetypeKey)
+        {
+            return _woodcutArt.GetTypeDieFaceplateTexture(archetypeKey);
+        }
+
         public static int WrapGlyphIndex(int glyphIndex)
         {
             int count = OrderedGlyphKeys.Length;
@@ -266,6 +382,11 @@ namespace Deadpress.ArtAudio
         {
             if (_disposed) return;
             _disposed = true;
+
+            if (_woodcutArt != null)
+            {
+                _woodcutArt.Dispose();
+            }
 
             for (int i = 0; i < _ownedSprites.Count; i++)
             {

@@ -14,13 +14,14 @@ using UnityEngine.SceneManagement;
 namespace Deadpress.Editor
 {
     /// <summary>
-    /// Builds and registers the DEADPRESS vertical slice scene (PrintBunkerSlice.unity).
+    /// Builds and registers the DEADPRESS 3-station vertical slice scene (PrintBunkerSlice.unity).
     /// </summary>
     public static class DeadpressSceneBuilder
     {
         public const string SceneDirectory = "Assets/Deadpress/Scenes";
         public const string ScenePath = "Assets/Deadpress/Scenes/PrintBunkerSlice.unity";
         public const string VolumeProfilePath = "Assets/Deadpress/Settings/DeadpressGlobalVolume.asset";
+        private const int UiLayer = 5;
 
         [MenuItem("Deadpress/Build Print Bunker Scene")]
         public static void BuildAndSaveScene()
@@ -41,7 +42,7 @@ namespace Deadpress.Editor
             }
             volume.sharedProfile = profile;
 
-            // Main Camera
+            // Main Camera (excludes UI Layer 5 so CrispUiOverlayCamera composites HUD post-dither)
             GameObject camGo = new GameObject("Main Camera");
             camGo.tag = "MainCamera";
             camGo.transform.position = LinotypeTabletopRig.DefaultCameraPosition;
@@ -51,9 +52,10 @@ namespace Deadpress.Editor
             cam.clearFlags = CameraClearFlags.SolidColor;
             cam.backgroundColor = DeadpressPalette.BunkerVoid;
             cam.nearClipPlane = 0.05f;
-            cam.farClipPlane = 40f;
+            cam.farClipPlane = 45f;
             cam.fieldOfView = 42f;
             cam.allowHDR = true;
+            cam.cullingMask = ~(1 << UiLayer);
 
             UniversalAdditionalCameraData camData = camGo.AddComponent<UniversalAdditionalCameraData>();
             camData.renderPostProcessing = true;
@@ -61,7 +63,7 @@ namespace Deadpress.Editor
             camGo.AddComponent<AudioListener>();
 
             // EventSystem using the Input System UI module; keep disabled and clear all
-            // Reset() default action references so DefaultInputActions is not serialized.
+            // Reset() default action references so DefaultInputActions is not serialized for WebGL 1.7.0.
             GameObject esGo = new GameObject("EventSystem");
             esGo.AddComponent<EventSystem>();
             InputSystemUIInputModule uiModule = esGo.AddComponent<InputSystemUIInputModule>();
@@ -78,7 +80,7 @@ namespace Deadpress.Editor
             uiModule.trackedDevicePosition = null;
             uiModule.trackedDeviceOrientation = null;
 
-            // Root coordinator
+            // Root coordinator hosting procedural audio, 3-station rig, input controller, HUD, and driver.
             GameObject rootGo = new GameObject("DeadpressRoot");
             ProceduralBunkerAudio audio = rootGo.AddComponent<ProceduralBunkerAudio>();
             LinotypeTabletopRig rig = rootGo.AddComponent<LinotypeTabletopRig>();
@@ -103,7 +105,7 @@ namespace Deadpress.Editor
             RegisterBuildScene(ScenePath);
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
-            Debug.Log("[DEADPRESS] Built and saved scene at " + ScenePath + " (registered as build index 0).");
+            Debug.Log("[DEADPRESS] Built and saved 3-station scene at " + ScenePath + " (registered as build index 0).");
         }
 
         private static void RegisterBuildScene(string path)

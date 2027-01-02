@@ -5,13 +5,16 @@ namespace Deadpress.Core
 {
     /// <summary>
     /// Tracks the 10-digit guillotine state (5 Left, 5 Right), Blood-Ink multiplier
-    /// (+15% per severed digit with no cap, persisting even if splinted), and
-    /// escalating hand penalties for lever drag, clamp holds, jams, and usability.
+    /// (+15% per severed digit base, +30% with Tourniquet Clamp), Blood-Ink Overdrive
+    /// (+0.25x per un-splinted missing digit below 8 effective digits), Crucible
+    /// prosthetics, and escalating hand penalties.
     /// </summary>
     public sealed class HandGuillotineState
     {
         private readonly DigitState[] _leftDigits = new DigitState[PressConstants.MaxDigitsPerHand];
         private readonly DigitState[] _rightDigits = new DigitState[PressConstants.MaxDigitsPerHand];
+        private int _jamShieldChargesRemaining;
+        private bool _bloodNibThresholdChargeUsed;
 
         public HandGuillotineState()
         {
@@ -22,9 +25,17 @@ namespace Deadpress.Core
         {
             for (int i = 0; i < PressConstants.MaxDigitsPerHand; i++)
             {
-                _leftDigits[i] = new DigitState(HandSide.Left, i, DigitStatus.Intact, 0, 0);
-                _rightDigits[i] = new DigitState(HandSide.Right, i, DigitStatus.Intact, 0, 0);
+                _leftDigits[i] = new DigitState(HandSide.Left, i, DigitStatus.Intact, 0, 0, ProstheticKind.None);
+                _rightDigits[i] = new DigitState(HandSide.Right, i, DigitStatus.Intact, 0, 0, ProstheticKind.None);
             }
+            _jamShieldChargesRemaining = 0;
+            _bloodNibThresholdChargeUsed = false;
+        }
+
+        public void BeginCycle()
+        {
+            _jamShieldChargesRemaining = CountProsthetic(ProstheticKind.IronKnuckleSplint);
+            _bloodNibThresholdChargeUsed = false;
         }
 
         public int SeveredCount
@@ -47,8 +58,65 @@ namespace Deadpress.Core
             }
         }
 
+        public int UnSplintedStubCount
+        {
+            get
+            {
+                int count = 0;
+                for (int i = 0; i < PressConstants.MaxDigitsPerHand; i++)
+                {
+                    if (_leftDigits[i].Status == DigitStatus.BandagedStub && _leftDigits[i].Prosthetic == ProstheticKind.None)
+                    {
+                        count += 1;
+                    }
+                    if (_rightDigits[i].Status == DigitStatus.BandagedStub && _rightDigits[i].Prosthetic == ProstheticKind.None)
+                    {
+                        count += 1;
+                    }
+                }
+                return count;
+            }
+        }
+
+        public int BloodInkOverdriveStacks
+        {
+            get
+            {
+                int unSplintedStubs = UnSplintedStubCount;
+                int effective = PressConstants.TotalDigits - unSplintedStubs;
+                return Math.Max(0, PressConstants.BloodInkOverdriveFingerThreshold - effective);
+            }
+        }
+
+        public float BloodInkOverdriveBonus
+        {
+            get
+            {
+                return (float)Math.Round(
+                    BloodInkOverdriveStacks * PressConstants.BloodInkOverdrivePerStack,
+                    4,
+                    MidpointRounding.AwayFromZero);
+            }
+        }
+
+        public bool IsBloodInkOverdrive
+        {
+            get { return BloodInkOverdriveStacks > 0; }
+        }
+
+        public int JamShieldChargesRemaining
+        {
+            get { return _jamShieldChargesRemaining; }
+        }
+
+        public bool BloodNibThresholdAvailable
+        {
+            get { return HasProsthetic(ProstheticKind.BloodNib) && !_bloodNibThresholdChargeUsed; }
+        }
+
         /// <summary>
-        /// Uncapped multiplier: 1.0f + 0.15f * severedCount. Persists even after splinting.
+        /// Uncapped base Blood-Ink multiplier: 1.0f + 0.15f * severedCount.
+        /// Persists even after splinting. Use GetBloodInkMult(bool) for Tourniquet + Overdrive.
         /// </summary>
         public float BloodInkMult
         {
@@ -56,6 +124,18 @@ namespace Deadpress.Core
             {
                 return 1.0f + PressConstants.BloodInkPerSeveredDigit * SeveredCount;
             }
+        }
+
+        /// <summary>
+        /// Full effective Blood-Ink multiplier including Tourniquet Clamp (+0.30/digit)
+        /// and Blood-Ink Overdrive (+0.25 per un-splinted missing digit below 8 effective digits).
+        /// </summary>
+        public float GetBloodInkMult(bool tourniquetActive)
+        {
+            float perDigit = tourniquetActive
+                ? PressConstants.TourniquetBloodInkPerSeveredDigit
+                : PressConstants.BloodInkPerSeveredDigit;
+            return 1.0f + perDigit * SeveredCount + BloodInkOverdriveBonus;
         }
 
         public int LeftFunctionalCount
@@ -134,6 +214,61 @@ namespace Deadpress.Core
             return indices.ToArray();
         }
 
+        public int CountProsthetic(ProstheticKind kind)
+        {
+            if (kind == ProstheticKind.None)
+            {
+                return 0;
+            }
+            int count = 0;
+            for (int i = 0; i < PressConstants.MaxDigitsPerHand; i++)
+            {
+                if (_leftDigits[i].Status == DigitStatus.BrassSplint && _leftDigits[i].Prosthetic == kind)
+                {
+                    count += 1;
+                }
+                if (_rightDigits[i].Status == DigitStatus.BrassSplint && _rightDigits[i].Prosthetic == kind)
+                {
+                    count += 1;
+                }
+            }
+            return count;
+        }
+
+        public bool HasProsthetic(ProstheticKind kind)
+        {
+            return CountProsthetic(kind) > 0;
+        }
+
+        public bool[] GetBrassThimbleColumnMask()
+        {
+            bool[] mask = new bool[PressConstants.Cols];
+            for (int i = 0; i < PressConstants.Cols; i++)
+            {
+                bool leftHas = _leftDigits[i].Status == DigitStatus.BrassSplint
+                    && _leftDigits[i].Prosthetic == ProstheticKind.BrassThimble;
+                bool rightHas = _rightDigits[i].Status == DigitStatus.BrassSplint
+                    && _rightDigits[i].Prosthetic == ProstheticKind.BrassThimble;
+                mask[i] = leftHas || rightHas;
+            }
+            return mask;
+        }
+
+        public bool TryConsumeJamShield()
+        {
+            if (_jamShieldChargesRemaining <= 0)
+            {
+                return false;
+            }
+            _jamShieldChargesRemaining -= 1;
+            return true;
+        }
+
+        public void MarkBloodNibThresholdUsed()
+        {
+            _bloodNibThresholdChargeUsed = true;
+        }
+
         public SeverPenaltySummary SeverDigit(HandSide side, int digitIndex, int edition = 1, int cycle = 1)
         {
             ValidateIndex(digitIndex);
@@ -144,7 +279,14 @@ namespace Deadpress.Core
                     "Digit " + side + "[" + digitIndex + "] is already severed.");
             }
 
-            hand[digitIndex] = new DigitState(side, digitIndex, DigitStatus.BandagedStub, edition, cycle);
+            if (hand[digitIndex].Status == DigitStatus.BrassSplint
+                && hand[digitIndex].Prosthetic == ProstheticKind.IronKnuckleSplint
+                && _jamShieldChargesRemaining > 0)
+            {
+                _jamShieldChargesRemaining -= 1;
+            }
+
+            hand[digitIndex] = new DigitState(side, digitIndex, DigitStatus.BandagedStub, edition, cycle, ProstheticKind.None);
             HandPenaltyState penalties = GetPenalties();
             HandPenaltyKind handPenalty = side == HandSide.Right
                 ? penalties.RightPenalty
@@ -183,7 +325,7 @@ namespace Deadpress.Core
         }
 
         /// <summary>
-        /// Restores functional grip to a severed digit while keeping BloodInkMult intact.
+        /// Restores functional grip to a severed digit while keeping base BloodInkMult intact.
         /// </summary>
         public bool ApplyBrassSplint(HandSide side, int digitIndex)
         {
@@ -199,7 +341,42 @@ namespace Deadpress.Core
                 digitIndex,
                 DigitStatus.BrassSplint,
                 current.SeveredAtEdition,
-                current.SeveredAtCycle);
+                current.SeveredAtCycle,
+                ProstheticKind.None);
+            return true;
+        }
+
+        /// <summary>
+        /// Fits a Crucible prosthetic onto an un-splinted BandagedStub digit.
+        /// Restores functional grip and activates the prosthetic's press effect.
+        /// </summary>
+        public bool ApplyProsthetic(HandSide side, int digitIndex, ProstheticKind kind)
+        {
+            if (kind == ProstheticKind.None)
+            {
+                return false;
+            }
+            ValidateIndex(digitIndex);
+            DigitState[] hand = GetHandArray(side);
+            DigitState current = hand[digitIndex];
+            if (current.Status != DigitStatus.BandagedStub)
+            {
+                return false;
+            }
+
+            hand[digitIndex] = new DigitState(
+                side,
+                digitIndex,
+                DigitStatus.BrassSplint,
+                current.SeveredAtEdition,
+                current.SeveredAtCycle,
+                kind);
+
+            if (kind == ProstheticKind.IronKnuckleSplint)
+            {
+                _jamShieldChargesRemaining += 1;
+            }
+
             return true;
         }
 

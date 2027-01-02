@@ -8,8 +8,8 @@ namespace Deadpress.Presentation
 {
     /// <summary>
     /// Programmatic InputActionAsset controller for DEADPRESS.
-    /// Uses InputAction callbacks exclusively and defers
-    /// EventSystem pointer checks strictly to Update().
+    /// Uses InputAction callbacks exclusively, keeps a composite-free BunkerUI map for WebGL 1.7.0,
+    /// and defers all EventSystem pointer checks strictly to Update().
     /// </summary>
     [DisallowMultipleComponent]
     public class BunkerInputController : MonoBehaviour
@@ -21,22 +21,29 @@ namespace Deadpress.Presentation
         private InputActionReference[] _uiActionRefs;
 
         private InputAction _pullAction;
+        private InputAction _earlyDispatchAction;
         private InputAction[] _clampActions;
         private InputAction _pauseAction;
-        private InputAction _toggleCycleLeftAction;
-        private InputAction _toggleCycleRightAction;
+        private InputAction _turnLeftAction;
+        private InputAction _turnRightAction;
         private InputAction _pointerPressAction;
         private InputAction _pointerPosAction;
 
         private bool _pendingPointerClick;
         private Vector2 _pendingPointerPos;
+        private bool _pointerPosInitialized;
+        private Vector2 _lastHoverPos;
+        private bool _lastHoverOverUi;
 
         public event Action PullPressed;
+        public event Action EarlyDispatchPressed;
         public event Action<int> ClampKeyPressed;
         public event Action PausePressed;
-        public event Action ToggleCycleLeftPressed;
-        public event Action ToggleCycleRightPressed;
+        public event Action TurnLeftPressed;
+        public event Action TurnRightPressed;
         public event Action<Vector2> PointerClickedWorld;
+        public event Action<Vector2> PointerHoveredWorld;
+        public event Action PointerHoverCleared;
 
         public InputActionAsset ActionAsset
         {
@@ -64,6 +71,8 @@ namespace Deadpress.Presentation
             }
             UnsubscribeCallbacks();
             _pendingPointerClick = false;
+            _pointerPosInitialized = false;
+            _lastHoverOverUi = false;
         }
 
         private void OnDestroy()
@@ -189,13 +198,38 @@ namespace Deadpress.Presentation
 
         private void Update()
         {
+            bool pointerOverUi = EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
+
+            if (_pointerPosAction != null && _gameplayMap != null && _gameplayMap.enabled)
+            {
+                Vector2 pos = _pointerPosAction.ReadValue<Vector2>();
+                if (pointerOverUi)
+                {
+                    if (!_lastHoverOverUi)
+                    {
+                        _lastHoverOverUi = true;
+                        PointerHoverCleared?.Invoke();
+                    }
+                }
+                else
+                {
+                    if (!_pointerPosInitialized || _lastHoverOverUi || (pos - _lastHoverPos).sqrMagnitude >= 0.25f)
+                    {
+                        _pointerPosInitialized = true;
+                        _lastHoverOverUi = false;
+                        _lastHoverPos = pos;
+                        PointerHoveredWorld?.Invoke(pos);
+                    }
+                }
+            }
+
             if (!_pendingPointerClick)
             {
                 return;
             }
 
             _pendingPointerClick = false;
-            if (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject())
+            if (pointerOverUi)
             {
                 return;
             }
@@ -217,7 +251,10 @@ namespace Deadpress.Presentation
 
             _pullAction = _gameplayMap.AddAction("Pull", InputActionType.Button);
             _pullAction.AddBinding("<Keyboard>/space");
-            _pullAction.AddBinding("<Keyboard>/enter");
+
+            _earlyDispatchAction = _gameplayMap.AddAction("EarlyDispatch", InputActionType.Button);
+            _earlyDispatchAction.AddBinding("<Keyboard>/enter");
+            _earlyDispatchAction.AddBinding("<Keyboard>/l");
 
             _clampActions = new InputAction[5];
             _clampActions[0] = CreateKeyAction("Clamp1", "<Keyboard>/1");
@@ -227,8 +264,16 @@ namespace Deadpress.Presentation
             _clampActions[4] = CreateKeyAction("Clamp5", "<Keyboard>/5");
 
             _pauseAction = CreateKeyAction("Pause", "<Keyboard>/escape");
-            _toggleCycleLeftAction = CreateKeyAction("ToggleCycleLeft", "<Keyboard>/a");
-            _toggleCycleRightAction = CreateKeyAction("ToggleCycleRight", "<Keyboard>/d");
+
+            _turnLeftAction = _gameplayMap.AddAction("TurnLeft", InputActionType.Button);
+            _turnLeftAction.AddBinding("<Keyboard>/q");
+            _turnLeftAction.AddBinding("<Keyboard>/a");
+            _turnLeftAction.AddBinding("<Keyboard>/leftArrow");
+
+            _turnRightAction = _gameplayMap.AddAction("TurnRight", InputActionType.Button);
+            _turnRightAction.AddBinding("<Keyboard>/e");
+            _turnRightAction.AddBinding("<Keyboard>/d");
+            _turnRightAction.AddBinding("<Keyboard>/rightArrow");
 
             _pointerPressAction = _gameplayMap.AddAction("PointerPress", InputActionType.Button);
             _pointerPressAction.AddBinding("<Pointer>/press");
@@ -253,11 +298,14 @@ namespace Deadpress.Presentation
             }
 
             _pullAction.performed += OnPullPerformed;
+            _earlyDispatchAction.performed += OnEarlyDispatchPerformed;
             _pauseAction.performed += OnPausePerformed;
-            _toggleCycleLeftAction.performed += OnToggleCycleLeftPerformed;
-            _toggleCycleRightAction.performed += OnToggleCycleRightPerformed;
+            _turnLeftAction.performed += OnTurnLeftPerformed;
+            _turnRightAction.performed += OnTurnRightPerformed;
             _pointerPressAction.performed += OnPointerPressPerformed;
             _pointerPressAction.canceled += OnPointerPressCanceled;
+            _pointerPosAction.performed += OnPointerPosPerformed;
+            _pointerPosAction.canceled += OnPointerPosCanceled;
 
             _clampActions[0].performed += OnClamp1Performed;
             _clampActions[1].performed += OnClamp2Performed;
@@ -274,11 +322,14 @@ namespace Deadpress.Presentation
             }
 
             _pullAction.performed -= OnPullPerformed;
+            _earlyDispatchAction.performed -= OnEarlyDispatchPerformed;
             _pauseAction.performed -= OnPausePerformed;
-            _toggleCycleLeftAction.performed -= OnToggleCycleLeftPerformed;
-            _toggleCycleRightAction.performed -= OnToggleCycleRightPerformed;
+            _turnLeftAction.performed -= OnTurnLeftPerformed;
+            _turnRightAction.performed -= OnTurnRightPerformed;
             _pointerPressAction.performed -= OnPointerPressPerformed;
             _pointerPressAction.canceled -= OnPointerPressCanceled;
+            _pointerPosAction.performed -= OnPointerPosPerformed;
+            _pointerPosAction.canceled -= OnPointerPosCanceled;
 
             if (_clampActions != null && _clampActions.Length == 5)
             {
@@ -293,6 +344,11 @@ namespace Deadpress.Presentation
         private void OnPullPerformed(InputAction.CallbackContext ctx)
         {
             PullPressed?.Invoke();
+        }
+
+        private void OnEarlyDispatchPerformed(InputAction.CallbackContext ctx)
+        {
+            EarlyDispatchPressed?.Invoke();
         }
 
         private void OnClamp1Performed(InputAction.CallbackContext ctx)
@@ -325,14 +381,14 @@ namespace Deadpress.Presentation
             PausePressed?.Invoke();
         }
 
-        private void OnToggleCycleLeftPerformed(InputAction.CallbackContext ctx)
+        private void OnTurnLeftPerformed(InputAction.CallbackContext ctx)
         {
-            ToggleCycleLeftPressed?.Invoke();
+            TurnLeftPressed?.Invoke();
         }
 
-        private void OnToggleCycleRightPerformed(InputAction.CallbackContext ctx)
+        private void OnTurnRightPerformed(InputAction.CallbackContext ctx)
         {
-            ToggleCycleRightPressed?.Invoke();
+            TurnRightPressed?.Invoke();
         }
 
         private void OnPointerPressPerformed(InputAction.CallbackContext ctx)
@@ -344,7 +400,17 @@ namespace Deadpress.Presentation
 
         private void OnPointerPressCanceled(InputAction.CallbackContext ctx)
         {
-            // Reserved for future press-and-hold lever interactions.
+            // Reserved for press-and-hold lever interactions.
+        }
+
+        private void OnPointerPosPerformed(InputAction.CallbackContext ctx)
+        {
+            _lastHoverPos = ctx.ReadValue<Vector2>();
+        }
+
+        private void OnPointerPosCanceled(InputAction.CallbackContext ctx)
+        {
+            _pointerPosInitialized = false;
         }
     }
 }
